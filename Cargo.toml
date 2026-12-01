@@ -1,0 +1,42 @@
+[package]
+name = "seviathvrm"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "SeviathVRM: type a prompt or give a picture, get a rigged, textured anime character as a VRM file"
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+dirs = "6"
+eframe = "0.36"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif", "tga"] }
+png = "0.18"
+quick-xml = "0.42.0"
+rayon = "1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+rfd = "0.17.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ttf-parser = "0.25"
+trash = "5.2.9"
+zip = { version = "9.0.2", default-features = false, features = ["deflate"] }
+openh264 = "0.9.9"
+minimp4 = "0.1.2"
+sha2 = "0.10"
+spade = "2.15.1"
+rodio = { version = "0.20.1", default-features = false, features = ["symphonia-all"] }
+midir = "0.11.1"
+gilrs = "0.11.2"
+tungstenite = "0.30.0"
+ureq = { version = "2", features = ["json"] }
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Memory", "Win32_Security"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.36", features = ["wgpu", "snapshot", "eframe"] }
+image = { version = "0.25", default-features = false, features = ["ico", "png"] }
+
+[build-dependencies]
+winresource = "0.1"

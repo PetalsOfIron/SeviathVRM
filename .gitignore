@@ -1,0 +1,6 @@
+target/
+*.log
+__pycache__/
+templates/*.vrm
+samples/
+*.vrm
