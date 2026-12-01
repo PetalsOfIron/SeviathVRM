@@ -19,4 +19,6 @@ SeviathVRM is free software: you can redistribute it and/or modify it under the 
 - Characters you make with the app are yours; the GPL covers the program code, not your output.
 - The picture model, the other AI models and the VRoid-made parts keep their own licences (Animagine XL 4.0: CreativeML Open RAIL++-M; Real-ESRGAN: BSD-3; HairDeck: Apache-2.0; SAM 3 and DINOv3: Meta licences you accept yourself). Third-party libraries and fonts keep their own GPL-compatible licences.
 
-**Created by Seviath** — <https://x.com/SnakeSeviath>
+## Information
+
+**Created by Seviath** — X (art): <https://x.com/SnakeSeviath> · <https://x.com/SMadNa5>
