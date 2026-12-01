@@ -802,7 +802,7 @@ mod tests {
 /// A real VTuber PSD from the user's folder, when it is on this computer: it must open, and the layers are listed.
 #[test]
 fn a_real_vtuber_psd_opens() {
-    let path = std::path::PathBuf::from(r"C:\Users\user\Downloads\art\Finished2D3D\Sellablebeija.psd");
+    let path = std::path::PathBuf::from(r"C:\Users\user\Downloads\art\example.psd");
     if !path.exists() {
         return;
     }
