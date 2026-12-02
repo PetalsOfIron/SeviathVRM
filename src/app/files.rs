@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Everything about files in the app: New / Open / Save / Save as / Export / Import picture,
-// background saving and loading, autosave recovery copies, the "save changes?" guard,
-// the New project dialog and the project manager.
-
 use crate::widgets::HelpExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -22,7 +18,6 @@ use crate::settings::Settings;
 use crate::theme::*;
 use crate::widgets;
 
-/// What to do once unsaved changes are dealt with.
 #[derive(Clone)]
 pub enum Pending {
     New(NewProject),
@@ -50,7 +45,7 @@ pub enum ManagerTab {
 }
 
 pub struct FileState {
-    /// The .seviath file this document belongs to (None = not saved yet, or opened from PSD/ORA/picture).
+
     pub path: Option<PathBuf>,
     pub name: String,
     pub saved_generation: u64,
@@ -108,7 +103,6 @@ fn stem(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into())
 }
 
-/// Load any supported file into a document (runs on a background thread).
 fn load_any(path: &Path) -> Result<(Document, bool), String> {
     match kind_of(path).as_str() {
         "seviath" => project::load(path).map(|d| (d, true)),
@@ -151,7 +145,6 @@ fn doc_from_state(w: u32, h: u32, s: DocState) -> Document {
     d
 }
 
-/// Keep only the newest `keep` recovery copies.
 fn prune_recovery(dir: &Path, keep: usize) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     let mut files: Vec<(SystemTime, PathBuf)> = rd
@@ -204,7 +197,6 @@ impl SeviathApp {
         self.files.job = Some(Job { label: label.into(), handle: std::thread::spawn(f) });
     }
 
-    /// Do `p` now, or ask about unsaved changes first.
     pub(super) fn request(&mut self, p: Pending) {
         if self.is_dirty() {
             self.files.pending = Some(p);
@@ -261,7 +253,6 @@ impl SeviathApp {
         }
     }
 
-    /// Save to the project file, or ask where when there is none yet.
     pub(super) fn save(&mut self, then: Option<Pending>) {
         match self.files.path.clone() {
             Some(p) => self.save_to(p, then),
@@ -287,7 +278,7 @@ impl SeviathApp {
     }
 
     fn save_to(&mut self, path: PathBuf, then: Option<Pending>) {
-        // a floating transform is put down first, so nothing is missing from the file
+
         self.draw.apply_transform();
         let state = self.draw.doc.snapshot();
         let (w, h) = (self.draw.doc.w, self.draw.doc.h);
@@ -359,10 +350,9 @@ impl SeviathApp {
         }
     }
 
-    /// Every frame: finished jobs, autosave, dropped files, window title, close guard.
     pub(super) fn files_tick(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
-        // finished background work
+
         if self.files.job.as_ref().is_some_and(|j| j.handle.is_finished()) {
             let job = self.files.job.take().unwrap();
             match job.handle.join().unwrap_or_else(|_| Err("Something went wrong (the job crashed).".into())) {
@@ -391,11 +381,11 @@ impl SeviathApp {
         if self.files.job.is_some() {
             ctx.request_repaint_after_secs(0.1);
         }
-        // project files dropped on the window
+
         for p in std::mem::take(&mut self.draw.open_requests) {
             self.request(Pending::Open(p));
         }
-        // autosave: a recovery copy every few minutes while there are changes
+
         let minutes = self.draw.doc.meta.autosave_minutes.unwrap_or(self.settings.autosave_minutes);
         if self.persist
             && minutes > 0.0
@@ -428,13 +418,13 @@ impl SeviathApp {
                 Ok(Done::Autosaved)
             });
         }
-        // window title: name, * when there are unsaved changes
+
         let title = format!("{}{} — SeviathStudio", self.files.name, if self.is_dirty() { " *" } else { "" });
         if title != self.files.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.files.title = title;
         }
-        // closing the window
+
         if ctx.input(|i| i.viewport().close_requested()) && !self.files.close_ok {
             if self.is_dirty() || self.files.job.is_some() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -447,14 +437,13 @@ impl SeviathApp {
         if self.files.close_ok && self.files.job.is_none() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        // a pending close waits for a running save, then closes
+
         if matches!(self.files.pending, Some(Pending::Close)) && !self.is_dirty() && self.files.job.is_none() {
             self.files.pending = None;
             self.files.close_ok = true;
         }
     }
 
-    /// "Save changes to …?" before replacing or closing a document with unsaved work.
     pub(super) fn unsaved_dialog(&mut self, ctx: &egui::Context) {
         if self.files.pending.is_none() || !self.is_dirty() {
             if let Some(p) = self.files.pending.take() {
@@ -496,7 +485,7 @@ impl SeviathApp {
             }
             2 => {
                 let p = self.files.pending.take().unwrap();
-                // forget the changes: count as saved
+
                 self.files.saved_generation = self.history.generation;
                 self.perform(p);
             }
@@ -504,8 +493,6 @@ impl SeviathApp {
             _ => {}
         }
     }
-
-    // ---------- Project manager ----------
 
     fn thumb(&mut self, ctx: &egui::Context, path: &Path, modified: SystemTime, budget: &mut u32) -> Option<egui::TextureId> {
         if let Some((m, t)) = self.files.thumbs.get(path) {
@@ -532,7 +519,6 @@ impl SeviathApp {
         self.files.manager_query = q.into();
     }
 
-    /// Size, DPI, tags and notes of a project, read once and remembered until the file changes.
     fn project_info(&mut self, path: &Path, modified: SystemTime) -> Option<project::Info> {
         if let Some((m, i)) = self.files.infos.get(path) {
             if *m == modified {
@@ -549,7 +535,7 @@ impl SeviathApp {
             return;
         }
         let mut open = true;
-        let mut action: Option<(u8, PathBuf)> = None; // 0 open, 1 duplicate, 2 trash, 3 show, 4 rename-start
+        let mut action: Option<(u8, PathBuf)> = None;
         egui::Window::new(RichText::new("Projects").strong())
             .open(&mut open)
             .default_size(vec2(820.0, 560.0))
@@ -779,12 +765,10 @@ impl SeviathApp {
         }
     }
 
-    /// The File menu in the top bar.
     pub(super) fn file_menu(&mut self, ui: &mut Ui) {
         self.hover_menu(ui, "File", false, |s, ui| s.file_items(ui));
     }
 
-    /// What the File menu lists: opening, saving, exporting and the windows of the project.
     fn file_items(&mut self, ui: &mut Ui) {
         let now = ui.input(|i| i.time);
         {

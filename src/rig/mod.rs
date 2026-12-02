@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The rig: art meshes (a layer cut into triangles), changers that bend them (Rotation and Warp so far),
-// parameters (sliders like "head turn") and keyforms (the shape a changer has at certain slider values).
-// `pose` turns slider values into changer shapes, `deformed` moves a mesh by its changers. The renderer
-// (raster.rs) draws the layers through the moved meshes.
-
-// the automatic rigging of the flat picture is not in the program any more (every layer is rigged by hand); it only builds the characters the tests start from
 #[cfg(test)]
 pub mod autorig;
 pub mod changers;
@@ -31,45 +25,42 @@ pub use changers::PathSpot;
 
 pub type Id = u32;
 
-/// A layer cut into triangles. Vertices are page positions at rest; the layer's pixels are looked up at
-/// the rest position, so moving a vertex drags the picture with it.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct ArtMesh {
     pub id: Id,
     pub layer: LayerId,
     pub verts: Vec<[f32; 2]>,
     pub tris: Vec<[u32; 3]>,
-    /// The changer that moves this mesh.
+
     pub parent: Option<Id>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Kind {
-    /// Turns everything around a point.
+
     Rotation { pivot: [f32; 2] },
-    /// A grid of control points over a rectangle (x0, y0, x1, y1); moving a point bends the picture.
+
     Warp { rect: [f32; 4], cols: u32, rows: u32 },
-    /// A curve with control points; the picture near it bends along the curve (hair strands, tails, ribbons).
-    /// `width`: how far from the curve the picture follows it fully; it fades out over the same distance again.
+
     Line { pts: Vec<[f32; 2]>, width: f32 },
-    /// A soft push: everything within `radius` of the centre moves, most in the middle (cheeks, eyes, belly).
+
     Soft { center: [f32; 2], radius: f32 },
-    /// Several curves put anywhere on a part, each dragged at its own spots (Live2D and Inochi path deformers, but many).
+
     Paths { paths: Vec<PathSpot> },
-    /// Puppet-warp pins: drag a pin and the picture follows smoothly; pins you leave alone hold it still.
+
     Pins { pts: Vec<[f32; 2]> },
-    /// Shifts everything (Inochi translate).
+
     Move,
-    /// Stretches everything about a point (Inochi scale, Live2D rotation scale).
+
     Scale { center: [f32; 2] },
-    /// Turns everything over, through flat (Live2D reflect).
+
     Flip { center: [f32; 2], vertical: bool },
-    /// Opacity of everything in it (Live2D keyform and part opacity).
+
     Fade,
-    /// Moves everything forward or back in the stack of layers (Live2D draw order, Inochi z-sort).
+
     Order,
-    /// A wave that runs through everything, moved along by a slider.
+
     Wave { center: [f32; 2] },
 }
 
@@ -78,7 +69,7 @@ pub struct Changer {
     pub id: Id,
     pub name: String,
     pub kind: Kind,
-    /// A changer inside another one follows it.
+
     pub parent: Option<Id>,
 }
 
@@ -89,17 +80,16 @@ pub struct Param {
     pub min: f32,
     pub max: f32,
     pub default: f32,
-    /// The Live2D id of the slider ("ParamAngleX"), for the files of a Live2D model; empty when it has none.
+
     #[serde(default)]
     pub cid: String,
-    /// The name of the slider in other languages (language, name): a program that shows the sliders reads the code (`cid`), a person reads the name in their
-    /// own language.
+
     #[serde(default)]
     pub names: Vec<(String, String)>,
 }
 
 impl Param {
-    /// The name to show for a language (the name the slider has when it has none in that language).
+
     pub fn shown(&self, language: &str) -> &str {
         if language.is_empty() {
             return &self.name;
@@ -108,25 +98,24 @@ impl Param {
     }
 }
 
-/// The shape of a changer: degrees for a Rotation, the offsets of the control points for a Warp.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Form {
     Rot { deg: f32 },
     Warp { offsets: Vec<[f32; 2]> },
-    /// How far each control point of a Line moved, and how much the picture turns at each point (degrees; empty = none).
+
     Line {
         offsets: Vec<[f32; 2]>,
         #[serde(default)]
         turns: Vec<f32>,
     },
-    /// How far a Soft changer pushes, and how much it grows (0.2 = 20% bigger in the middle).
+
     Soft { offset: [f32; 2], grow: f32 },
-    /// The numbers of Move, Scale, Flip, Fade, Order and Wave (see `changers::val_names`).
+
     Vals { v: Vec<f32> },
-    /// How far each pin moved.
+
     Pins { offsets: Vec<[f32; 2]> },
-    /// How far each point of each curve moved, and how much the picture turns at each point.
+
     Paths {
         offsets: Vec<Vec<[f32; 2]>>,
         #[serde(default)]
@@ -134,17 +123,16 @@ pub enum Form {
     },
 }
 
-/// How a value moves between two keys.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ease {
     #[default]
     Linear,
-    /// Slow at both ends.
+
     Smooth,
-    /// Slow to start.
+
     In,
-    /// Slow to finish.
+
     Out,
 }
 
@@ -171,8 +159,6 @@ impl Ease {
     }
 }
 
-/// A changer's shapes at chosen values of one parameter (or of two, as a grid).
-/// `keys[axis]` are the slider values, `forms` has one shape per combination (the second axis is the outer loop).
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Binding {
     pub changer: Id,
@@ -183,29 +169,26 @@ pub struct Binding {
     pub ease: Ease,
 }
 
-/// Two-bone inverse kinematics: sliders for where the tip (a hand, a foot) should be, and the two Rotation changers
-/// (upper and lower, the lower one inside the upper) turn so the tip gets there, as far as the bones reach.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Ik {
     pub upper: Id,
     pub lower: Id,
-    /// Rest positions: the root (shoulder), the joint (elbow) and the tip (hand).
+
     pub root: [f32; 2],
     pub joint: [f32; 2],
     pub tip: [f32; 2],
-    /// Sliders: how far the tip is moved to the right and down, in page pixels.
+
     pub px: Id,
     pub py: Id,
 }
 
-/// The turns (degrees, on top of the rest) that bring the tip of a two-bone arm to `target`.
 pub fn solve_two_bone(root: [f32; 2], joint: [f32; 2], tip: [f32; 2], target: [f32; 2]) -> (f32, f32) {
     let v1 = [joint[0] - root[0], joint[1] - root[1]];
     let v2 = [tip[0] - joint[0], tip[1] - joint[1]];
     let (l1, l2) = (v1[0].hypot(v1[1]).max(1e-3), v2[0].hypot(v2[1]).max(1e-3));
     let rest1 = v1[1].atan2(v1[0]);
     let rest_rel = v2[1].atan2(v2[0]) - rest1;
-    // which way the elbow bends
+
     let s = if v1[0] * v2[1] - v1[1] * v2[0] >= 0.0 { 1.0 } else { -1.0 };
     let t = [target[0] - root[0], target[1] - root[1]];
     let t_len = t[0].hypot(t[1]);
@@ -231,18 +214,16 @@ pub fn solve_two_bone(root: [f32; 2], joint: [f32; 2], tip: [f32; 2], target: [f
     (wrap(th1 - rest1).to_degrees(), wrap((th2 - th1) - rest_rel).to_degrees())
 }
 
-/// A named set of slider values (a pose you made and want back).
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct SavedPose {
     pub name: String,
-    /// (slider, value); sliders not listed are at their default.
+
     pub values: Vec<(Id, f32)>,
-    /// A model state: which layers were shown (layer, shown) when the pose was kept. Empty: the pose does not touch the layers.
+
     #[serde(default)]
     pub layers: Vec<(u64, bool)>,
 }
 
-/// A recording of slider values over time: one entry per frame, `fps` frames a second.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Clip {
     pub name: String,
@@ -255,7 +236,6 @@ impl Clip {
         self.frames.len() as f32 / self.fps.max(1.0)
     }
 
-    /// The frame to show `t` seconds in (the clip loops).
     pub fn frame_at(&self, t: f32) -> Option<&Vec<(Id, f32)>> {
         if self.frames.is_empty() {
             return None;
@@ -265,8 +245,6 @@ impl Clip {
     }
 }
 
-/// Two sliders joined into one square pad (like eyeball left-right and up-down, or mouth form and mouth open).
-/// The first slider is the pad's horizontal line, the second its vertical line.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Pad {
     pub name: String,
@@ -274,7 +252,6 @@ pub struct Pad {
     pub y: Id,
 }
 
-/// What the automatic rigging made (older projects have it; nothing in the program makes it any more). Things in `locked` are left alone when it runs again.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AutoGroup {
@@ -283,7 +260,6 @@ pub struct AutoGroup {
     pub params: Vec<Id>,
 }
 
-/// Everything the automation made (all groups together), the groups it came in, and what you locked.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AutoRig {
@@ -300,47 +276,41 @@ impl AutoRig {
     }
 }
 
-/// A mesh group: the picture of one part (the driver, a face) carries the pictures of other parts (a mole, a blush, brows) as it bends: each point of a member
-/// moves by what the driver moves at that place, on top of what the member does itself.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct MeshGroup {
     pub name: String,
-    /// The mesh that carries.
+
     pub driver: Id,
-    /// The meshes that ride on it.
+
     pub members: Vec<Id>,
-    /// 0 = not carried, 1 = moves exactly with the driver.
+
     pub strength: f32,
 }
 
-/// A seam: vertices of two meshes that sit together at rest are pulled together when the meshes move apart.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Glue {
     pub a: Id,
     pub b: Id,
-    /// (vertex of a, vertex of b)
+
     pub pairs: Vec<[u32; 2]>,
-    /// 0 = loose, 1 = fully joined
+
     pub weight: f32,
 }
 
-/// A temporary point on the picture to measure from or to put a pivot on. It is kept in the project, but it is never put in an exported model.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Anchor {
     pub name: String,
     pub pos: [f32; 2],
 }
 
-/// A zone of the picture that takes clicks (a head to pat, a cheek to poke): a box or an oval of the page, in front of everything, that can follow a changer
-/// (so it moves with the head), and the expression or the clip that should start when it is clicked. Nothing of it is drawn into the picture.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct HitArea {
     pub name: String,
-    /// Left, top, right, bottom on the page, when everything is at rest.
+
     pub rect: [f32; 4],
     pub round: bool,
     pub follow: Option<Id>,
-    /// The name of an expression or a clip to play when it is clicked (empty: nothing starts by itself, the program that shows the model decides).
+
     #[serde(default)]
     pub plays: String,
 }
@@ -351,7 +321,6 @@ impl HitArea {
     }
 }
 
-/// Is the point inside the polygon?
 pub fn inside_polygon(poly: &[[f32; 2]], p: [f32; 2]) -> bool {
     let mut inside = false;
     let mut j = poly.len().wrapping_sub(1);
@@ -373,58 +342,54 @@ pub struct Rig {
     pub params: Vec<Param>,
     pub bindings: Vec<Binding>,
     pub glues: Vec<Glue>,
-    /// Meshes that carry other meshes.
+
     pub groups: Vec<MeshGroup>,
     pub iks: Vec<Ik>,
     pub pads: Vec<Pad>,
     pub poses: Vec<SavedPose>,
     pub clips: Vec<Clip>,
-    /// The uncut mode: one mesh over a group of layers, moved by bones with painted weights.
+
     pub skin: Option<skin::Skin>,
-    /// What the automatic rigging made (and what you locked).
+
     pub auto: Option<AutoRig>,
-    /// Things that swing and lag (hair, cloth, chains), each moving one Line changer.
+
     pub physics: Vec<physics::PhysChain>,
     pub colliders: Vec<physics::Collider>,
     pub world: physics::World,
-    /// Warp changers that bend smoothly (a curve through the control points) instead of in straight cells.
+
     pub smooth: Vec<Id>,
-    /// Live2D style physics that moves sliders (from a model's physics file), and what else came with the runtime files of a model:
-    /// its expressions, its motions as they were, and the settings VTube Studio saved for it.
+
     pub param_physics: paramphys::ParamPhysics,
-    /// The zones that take clicks.
+
     pub hit_areas: Vec<HitArea>,
-    /// The language the names of the sliders are shown in (empty: the names they have).
+
     pub language: String,
-    /// Temporary points (not exported).
+
     pub anchors: Vec<Anchor>,
-    /// Changers that are locked: their pivot and their shapes cannot be edited by accident (they still move with their sliders).
+
     pub locked: Vec<Id>,
-    /// Text the program that shows the model can read (JSON is best): which chat command starts which expression, the hand bounds, a game event. The model
-    /// carries it; this program does nothing with it.
+
     pub metadata: String,
     pub expressions: Vec<crate::import::runtime::Expression>,
     pub live_motions: Vec<crate::import::runtime::Motion>,
     pub vtube: Option<crate::import::runtime::Vtube>,
-    /// The timeline of the character (Animate tab).
+
     pub anim: crate::anim::Animation,
-    /// How tracking (the face from a camera, a phone or a program) moves the sliders (Stream tab).
+
     pub tracking: crate::track::TrackMapping,
-    /// Expressions made in this program (sliders saved under a name) and the keys, pad buttons and MIDI notes that switch expressions.
+
     pub own_exprs: Vec<crate::expressions::OwnExpr>,
     pub hotkeys: Vec<crate::hotkeys::Binding>,
-    /// Views of the character (front, side, back) that one slider switches between.
+
     pub views: views::Views,
-    /// Layers that are cut to the shape of a part (a skin patch to the face), so they never go outside it.
+
     pub clip_to: Vec<(LayerId, crate::parts::Part)>,
     next_id: Id,
 }
 
-/// The slider values now (a parameter that isn't set sits at its default).
 #[derive(Clone, Debug, Default)]
 pub struct Values(pub HashMap<Id, f32>);
 
-/// What every changer looks like for a set of slider values.
 #[derive(Clone, Debug, Default)]
 pub struct Pose {
     pub rot: HashMap<Id, f32>,
@@ -434,7 +399,7 @@ pub struct Pose {
     pub vals: HashMap<Id, Vec<f32>>,
     pub pins: HashMap<Id, Vec<[f32; 2]>>,
     pub paths: HashMap<Id, Vec<Vec<[f32; 2]>>>,
-    /// The turn at every point of a Line, and of every curve of a Path changer.
+
     pub line_turns: HashMap<Id, Vec<f32>>,
     pub path_turns: HashMap<Id, Vec<Vec<f32>>>,
 }
@@ -443,7 +408,6 @@ pub const MAX_WARP: u32 = 24;
 pub const MAX_LINE_POINTS: usize = 24;
 const MAX_DEPTH: usize = 16;
 
-/// Where a value falls between sorted keys: (lower, upper, share of the upper).
 pub fn axis_weights(keys: &[f32], v: f32) -> (usize, usize, f32) {
     if keys.is_empty() {
         return (0, 0, 0.0);
@@ -460,7 +424,6 @@ pub fn axis_weights(keys: &[f32], v: f32) -> (usize, usize, f32) {
     (i, i + 1, if span > 1e-9 { (v - keys[i]) / span } else { 0.0 })
 }
 
-/// Two lists of turns (empty = all zero) blended; empty when both are.
 fn lerp_turns(a: &[f32], b: &[f32], n: usize, t: f32) -> Vec<f32> {
     if a.is_empty() && b.is_empty() {
         return Vec::new();
@@ -471,13 +434,11 @@ fn lerp_turns(a: &[f32], b: &[f32], n: usize, t: f32) -> Vec<f32> {
     }).collect()
 }
 
-/// How much a triangle is stretched or squeezed: 0 when its area is what it was at rest, going to 1 as it becomes twice as big, or half, or more.
 pub fn stress(rest_area: f32, now_area: f32) -> f32 {
     let ratio = (now_area.max(1e-4) / rest_area.max(1e-4)).max(1e-4);
     (ratio.ln().abs() / std::f32::consts::LN_2).clamp(0.0, 1.0)
 }
 
-/// The keys with `extra` more between every two of them.
 fn densify(keys: &[f32], extra: usize) -> Vec<f32> {
     let mut out = Vec::with_capacity(keys.len() * (extra + 1));
     for w in keys.windows(2) {
@@ -507,7 +468,6 @@ pub(crate) fn lerp_form(a: &Form, b: &Form, t: f32) -> Form {
     }
 }
 
-/// A smooth curve through the control points (Catmull-Rom), `per` samples between neighbours.
 pub fn curve_samples(pts: &[[f32; 2]], per: usize) -> Vec<[f32; 2]> {
     let n = pts.len();
     if n < 2 {
@@ -528,14 +488,13 @@ pub fn curve_samples(pts: &[[f32; 2]], per: usize) -> Vec<[f32; 2]> {
     out
 }
 
-/// Move a point along with a bent curve: it keeps its place along the curve and its distance to the side.
 pub(crate) fn bend_along(rest: &[[f32; 2]], offsets: &[[f32; 2]], turns: &[f32], width: f32, p: [f32; 2]) -> ([f32; 2], f32) {
     if rest.len() < 2 || offsets.len() != rest.len() {
         return (p, 0.0);
     }
     let moved: Vec<[f32; 2]> = rest.iter().zip(offsets).map(|(a, o)| [a[0] + o[0], a[1] + o[1]]).collect();
     let (r, d) = (curve_samples(rest, 8), curve_samples(&moved, 8));
-    // the nearest place on the rest curve
+
     let (mut best, mut best_i, mut best_u) = (f32::MAX, 0usize, 0.0f32);
     for i in 0..r.len() - 1 {
         let (a, b) = (r[i], r[i + 1]);
@@ -552,14 +511,14 @@ pub(crate) fn bend_along(rest: &[[f32; 2]], offsets: &[[f32; 2]], turns: &[f32],
     let (a, b) = (r[best_i], r[best_i + 1]);
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let len = (dx * dx + dy * dy).sqrt().max(1e-6);
-    // which side of the curve the point is on (the normal is the tangent turned a quarter)
+
     let side = ((p[0] - (a[0] + dx * best_u)) * (-dy / len) + (p[1] - (a[1] + dy * best_u)) * (dx / len)).signum() * best;
     let (da, db) = (d[best_i], d[best_i + 1]);
     let along = [da[0] + (db[0] - da[0]) * best_u, da[1] + (db[1] - da[1]) * best_u];
     let (tx, ty) = (db[0] - da[0], db[1] - da[1]);
     let tl = (tx * tx + ty * ty).sqrt().max(1e-6);
     let mut new = [along[0] + (-ty / tl) * side, along[1] + (tx / tl) * side];
-    // the picture turns about the curve by the turn at this place (between the turns of the two control points around it)
+
     if turns.len() == rest.len() {
         let at = (best_i as f32 + best_u) / 8.0;
         let k = (at.floor() as usize).min(rest.len() - 2);
@@ -571,7 +530,7 @@ pub(crate) fn bend_along(rest: &[[f32; 2]], offsets: &[[f32; 2]], turns: &[f32],
             new = [along[0] + vx * c - vy * s, along[1] + vx * s + vy * c];
         }
     }
-    // full strength close to the curve, fading out beyond `width`
+
     let w = width.max(1.0);
     let fade = if best <= w {
         1.0
@@ -626,7 +585,6 @@ impl Rig {
         id
     }
 
-    /// The rest-position control points of a Warp (row by row).
     pub fn warp_rest(rect: [f32; 4], cols: u32, rows: u32) -> Vec<[f32; 2]> {
         let mut v = Vec::with_capacity(((cols + 1) * (rows + 1)) as usize);
         for r in 0..=rows {
@@ -637,8 +595,6 @@ impl Rig {
         v
     }
 
-    /// Give a Warp changer a finer (or coarser) grid: every shape saved for it is taken over, the new points on the old surface. False when the
-    /// changer is not a Warp or the size is not allowed.
     pub fn resize_warp(&mut self, cid: Id, cols: u32, rows: u32) -> bool {
         if !(1..=MAX_WARP).contains(&cols) || !(1..=MAX_WARP).contains(&rows) {
             return false;
@@ -658,7 +614,7 @@ impl Rig {
                     let mut out = Vec::with_capacity(((cols + 1) * (rows + 1)) as usize);
                     for r in 0..=rows {
                         for cc in 0..=cols {
-                            // where the new point is on the old grid
+
                             let (x, y) = (cc as f32 / cols as f32 * old_c as f32, r as f32 / rows as f32 * old_r as f32);
                             let (x0, y0) = ((x.floor() as u32).min(old_c), (y.floor() as u32).min(old_r));
                             let (x1, y1) = ((x0 + 1).min(old_c), (y0 + 1).min(old_r));
@@ -674,7 +630,6 @@ impl Rig {
         true
     }
 
-    /// The shape a changer has when nothing is moved.
     pub fn rest_form(&self, changer: Id) -> Option<Form> {
         Some(match &self.changer(changer)?.kind {
             Kind::Rotation { .. } => Form::Rot { deg: 0.0 },
@@ -687,8 +642,6 @@ impl Rig {
         })
     }
 
-    /// A slider that turns a Rotation: at `min` it is turned by `-deg_at_max`, at the default not at all,
-    /// at `max` by `deg_at_max` (use a negative number to turn the other way).
     pub fn bind_rotation(&mut self, changer: Id, param: Id, deg_at_max: f32) {
         let Some(p) = self.param(param).cloned() else { return };
         let (lo, hi) = (p.min, p.max);
@@ -700,8 +653,6 @@ impl Rig {
         self.bindings.push(Binding { changer, params: vec![param], keys: vec![keys], forms, ease: Ease::Linear });
     }
 
-    /// Add the shape of a changer at the current value of a parameter as a keyform (replacing one at the same value).
-    /// For a changer that has no binding with this parameter yet, one is made with the rest shape at the default.
     pub fn set_keyform(&mut self, changer: Id, param: Id, at: f32, form: Form) {
         let Some(p) = self.param(param).cloned() else { return };
         let Some(rest) = self.rest_form(changer) else { return };
@@ -742,7 +693,7 @@ impl Rig {
                 Some(lerp_form(&top, &bottom, ty))
             }
             n if n <= 6 && b.keys.len() == n => {
-                // three or more sliders: the shapes at the 2^n corners of the cell the values are in, mixed one slider at a time
+
                 let mut stride = vec![1usize; n];
                 for k in 1..n {
                     stride[k] = stride[k - 1] * b.keys[k - 1].len();
@@ -767,7 +718,6 @@ impl Rig {
         }
     }
 
-    /// Every changer's shape for these slider values (all bindings of a changer add up).
     pub fn pose(&self, vals: &Values) -> Pose {
         let mut pose = Pose::default();
         for b in &self.bindings {
@@ -852,7 +802,6 @@ impl Rig {
         pose
     }
 
-    /// Does a shape of a movement fit a changer (a turn fits a turning changer, the points of a warp fit a warp of the same grid...)?
     fn form_fits(form: &Form, kind: &Kind, like: &Kind) -> bool {
         match (form, kind) {
             (Form::Rot { .. }, Kind::Rotation { .. }) => true,
@@ -866,9 +815,6 @@ impl Rig {
         }
     }
 
-    /// The other changers move the same way as this one, with the same sliders and the same keys: the movement of `from` is copied to every changer of `to`
-    /// that it fits (the same kind, the same number of points). With `mirror` the movement is turned to the other side (an arm on the other side turns the other way). What a
-    /// target did with these sliders before is replaced. Returns how many changers got it.
     pub fn copy_movement(&mut self, from: Id, to: &[Id], mirror: bool) -> usize {
         let Some(src) = self.changer(from).map(|c| c.kind.clone()) else { return 0 };
         let sources: Vec<Binding> = self.bindings.iter().filter(|b| b.changer == from).cloned().collect();
@@ -897,9 +843,6 @@ impl Rig {
         done
     }
 
-    /// The keyforms of a changer made for one slider are moved to another slider (rigged on the wrong one, or mirrored onto the same slider and the other eye has its
-    /// own): `params` says which keyforms, `at` which of its sliders changes. The keys are stretched from the range of the old slider to the range of the new one.
-    /// What the changer already did with the new sliders is replaced. Returns whether anything moved.
     pub fn retarget_param(&mut self, changer: Id, params: &[Id], at: usize, to: Id) -> bool {
         let (Some(old), Some(new)) = (params.get(at).and_then(|p| self.param(*p)).cloned(), self.param(to).cloned()) else { return false };
         if old.id == new.id || params.contains(&to) {
@@ -917,8 +860,6 @@ impl Rig {
         true
     }
 
-    /// The keyforms of one slider (or pair) are moved from a changer to another one that fits (rigged on the wrong eye): the first one is left without them.
-    /// With `mirror` they are turned to the other side on the way. What the other one did with these sliders is replaced. Returns whether anything moved.
     pub fn move_movement(&mut self, from: Id, params: &[Id], to: Id, mirror: bool) -> bool {
         if from == to {
             return false;
@@ -940,14 +881,11 @@ impl Rig {
         true
     }
 
-    /// The changers the keyforms of `from` for these sliders would fit on.
     pub fn changers_that_fit(&self, from: Id, params: &[Id]) -> Vec<Id> {
         let (Some(src), Some(b)) = (self.changer(from).map(|c| c.kind.clone()), self.bindings.iter().find(|b| b.changer == from && b.params == params)) else { return Vec::new() };
         self.changers.iter().filter(|c| c.id != from && b.forms.iter().all(|f| Self::form_fits(f, &c.kind, &src))).map(|c| c.id).collect()
     }
 
-    /// The corners of a grid of keyforms (two sliders) are made from the edges: where both sliders are away from their middle, the shape is the shape of the
-    /// first slider alone plus the shape of the second alone (head left-right and up-down give the diagonals). Corners are replaced. Returns how many were made.
     pub fn synthesize_corners(&mut self, changer: Id, px: Id, py: Id) -> usize {
         let Some(rest) = self.rest_form(changer) else { return 0 };
         let (Some(a), Some(b)) = (self.param(px).map(|p| p.default), self.param(py).map(|p| p.default)) else { return 0 };
@@ -960,7 +898,7 @@ impl Rig {
         for iy in (0..bd.keys[1].len()).filter(|i| *i != my) {
             for ix in (0..nx).filter(|i| *i != mx) {
                 let (Some(fx), Some(fy)) = (bd.forms.get(my * nx + ix).cloned(), bd.forms.get(iy * nx + mx).cloned()) else { continue };
-                // rest + (fx - rest) + (fy - rest) = rest + 2 * (the middle of fx and fy - rest)
+
                 let corner = lerp_form(&rest, &lerp_form(&fx, &fy, 0.5), 2.0);
                 if let Some(slot) = bd.forms.get_mut(iy * nx + ix) {
                     *slot = corner;
@@ -971,8 +909,6 @@ impl Rig {
         made
     }
 
-    /// The pivot of a turning changer is put on the other side of a line: x = `axis` (or y = `axis` with `across`), the way a pivot on the wrong side is put right.
-    /// With `turns` the turns of its keyforms go the other way too, so it still moves like the same part seen in a mirror.
     pub fn flip_pivot(&mut self, changer: Id, across: bool, axis: f32, turns: bool) -> bool {
         let Some(c) = self.changers.iter_mut().find(|c| c.id == changer) else { return false };
         let Kind::Rotation { pivot } = &mut c.kind else { return false };
@@ -993,7 +929,6 @@ impl Rig {
         true
     }
 
-    /// A pose picked at random, to see how the rig holds: every slider goes somewhere between its middle and `amount` (0 to 1) of the way to an end.
     pub fn random_pose(&self, seed: u64, amount: f32) -> Values {
         let mut s = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) | 1;
         let mut next = move || {
@@ -1010,11 +945,6 @@ impl Rig {
         v
     }
 
-    /// What a changer does is given to what is inside it, and the changer goes (tidying up before export: fewer changers, the movement is in the shapes
-    /// themselves). Every changer inside gets, for the keys of the changer's sliders, a shape that is its own movement followed by the changer's. A part
-    /// that sat directly in the changer gets a fine warp of its own (8 by 8) that carries the movement (a turn or a slant is exact, a bend is close).
-    /// Turning changers inside cannot take it (a turn round a moved pivot is no turn round a fixed one): then nothing is changed and the reason is returned.
-    /// Returns how many changers or parts took the movement.
     pub fn apply_to_children(&mut self, parent: Id) -> Result<usize, String> {
         let Some(par) = self.changer(parent).cloned() else { return Err("There is no such changer.".into()) };
         if self.iks.iter().any(|k| k.upper == parent || k.lower == parent) || self.physics.iter().any(|c| c.changer == parent) || self.hit_areas.iter().any(|h| h.follow == Some(parent)) {
@@ -1026,7 +956,7 @@ impl Rig {
             return Err(format!("{turning} changers inside it turn or move as a whole: a turn round a pivot that moves cannot be written into them. Nothing was changed."));
         }
         let own: Vec<Binding> = self.bindings.iter().filter(|b| b.changer == parent).cloned().collect();
-        // the targets: the changers inside, and a fine warp for every part that sits directly in the changer
+
         let mut targets: Vec<Id> = kids.clone();
         let loose: Vec<usize> = (0..self.meshes.len()).filter(|i| self.meshes[*i].parent == Some(parent)).collect();
         for i in loose {
@@ -1053,7 +983,7 @@ impl Rig {
             };
             let is_kid = kids.contains(&t);
             for b in &own {
-                // more keys between the keys, because the shapes between two keys are mixed straight, and a turn is not a straight mix of two shapes
+
                 let extra = if b.params.len() > 1 { 2 } else { 5 };
                 let keys: Vec<Vec<f32>> = b.keys.iter().map(|k| densify(k, extra)).collect();
                 let (nx, ny) = (keys[0].len(), keys.get(1).map(|k| k.len()).unwrap_or(1));
@@ -1098,18 +1028,14 @@ impl Rig {
         Ok(done)
     }
 
-    /// The whole rig as readable text (JSON): sliders, changers, keyforms, meshes, physics, animation. Put it in a folder under Git and it shows what changed
-    /// between two days, and two people can merge their work.
     pub fn to_text(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_default()
     }
 
-    /// A rig from the text `to_text` made (cleaned, like any project file that comes from outside).
     pub fn from_text(text: &str) -> Result<Rig, String> {
         serde_json::from_str::<Rig>(text).map(Rig::sanitized).map_err(|e| format!("This is not a rig written by this program: {e}"))
     }
 
-    /// A shape (a form) is put into a pose as it is, instead of what the sliders gave for that changer. Form animation uses it.
     pub fn apply_form(&self, pose: &mut Pose, id: Id, form: &Form) {
         match form {
             Form::Rot { deg } => {
@@ -1146,7 +1072,6 @@ impl Rig {
         }
     }
 
-    /// The shape a changer has in a pose, as a form (what the sliders make of it now).
     pub fn form_in_pose(&self, pose: &Pose, id: Id) -> Option<Form> {
         let rest = self.rest_form(id)?;
         Some(match rest {
@@ -1166,7 +1091,6 @@ impl Rig {
         })
     }
 
-    /// The outline of a click zone as it is in the pose: a box or an oval, moved by the changer it follows.
     pub fn hit_outline(&self, pose: &Pose, i: usize) -> Vec<[f32; 2]> {
         let Some(h) = self.hit_areas.get(i) else { return Vec::new() };
         let [x0, y0, x1, y1] = h.rect;
@@ -1182,12 +1106,10 @@ impl Rig {
         pts.into_iter().map(|p| self.deform_point(pose, h.follow, p)).collect()
     }
 
-    /// The click zones that a point of the page is in, the one in front (the last in the list) first.
     pub fn hit_test(&self, pose: &Pose, p: [f32; 2]) -> Vec<usize> {
         (0..self.hit_areas.len()).rev().filter(|i| inside_polygon(&self.hit_outline(pose, *i), p)).collect()
     }
 
-    /// A shape of a movement turned to the other side (left and right swapped): what a changer on the other side does with the same slider.
     fn mirror_form(f: &mut Form, kind: &Kind) {
         match (f, kind) {
             (Form::Rot { deg }, _) => *deg = -*deg,
@@ -1217,8 +1139,6 @@ impl Rig {
         }
     }
 
-    /// A copy of a changer on the other side of the vertical line x = `axis_x`, moved by the same sliders
-    /// (turns the other way, bends the other way). Returns its id.
     pub fn mirror_changer(&mut self, id: Id, axis_x: f32, name: &str) -> Option<Id> {
         let c = self.changer(id)?.clone();
         let flip = |p: [f32; 2]| [2.0 * axis_x - p[0], p[1]];
@@ -1248,8 +1168,6 @@ impl Rig {
         Some(new)
     }
 
-    /// The key points of a slider: where a changer has a saved shape for it, plus the original (default) point, in order.
-    /// For a slider with two key points the original drawing is at one end, with three it is in the middle.
     pub fn key_points(&self, param: Id) -> Vec<f32> {
         let Some(p) = self.param(param) else { return Vec::new() };
         let mut v: Vec<f32> = self.bindings.iter().filter(|b| b.params.contains(&param)).flat_map(|b| b.keys[b.params.iter().position(|x| *x == param).unwrap_or(0)].clone()).collect();
@@ -1259,8 +1177,6 @@ impl Rig {
         v
     }
 
-    /// The points drawn on a slider: its key points plus both ends and the original, in order (like the parameter
-    /// palettes of Live2D and Inochi2D: two points for an open-close slider, three for an angle).
     pub fn display_points(&self, param: Id) -> Vec<f32> {
         let Some(p) = self.param(param) else { return Vec::new() };
         let mut v = self.key_points(param);
@@ -1270,7 +1186,6 @@ impl Rig {
         v
     }
 
-    /// Has a shape been saved at this point of the slider? (The original drawing does not count: it is always there.)
     pub fn key_is_set(&self, param: Id, value: f32) -> bool {
         let default = self.param(param).map(|p| p.default).unwrap_or(0.0);
         if (value - default).abs() < 1e-4 {
@@ -1279,7 +1194,6 @@ impl Rig {
         self.bindings.iter().any(|b| b.params.len() == 1 && b.params[0] == param && b.keys[0].iter().any(|k| (k - value).abs() < 1e-4))
     }
 
-    /// Put a key point of a slider back to the original drawing, for every changer that uses it.
     pub fn reset_key(&mut self, param: Id, value: f32) {
         let ids: Vec<(usize, Id)> = self.bindings.iter().enumerate().filter(|(_, b)| b.params == [param]).map(|(i, b)| (i, b.changer)).collect();
         for (bi, changer) in ids {
@@ -1291,7 +1205,6 @@ impl Rig {
         }
     }
 
-    /// Take a key point away (the default point stays: it is the original drawing).
     pub fn remove_key(&mut self, param: Id, value: f32) {
         let default = self.param(param).map(|p| p.default).unwrap_or(0.0);
         if (value - default).abs() < 1e-4 {
@@ -1307,12 +1220,10 @@ impl Rig {
         self.bindings.retain(|b| !(b.params.len() == 1 && b.keys[0].is_empty()));
     }
 
-    /// The slider values that are not at their default, ready to keep.
     pub fn values_to_keep(&self, vals: &Values) -> Vec<(Id, f32)> {
         self.params.iter().filter_map(|p| vals.0.get(&p.id).filter(|v| (**v - p.default).abs() > 1e-4).map(|v| (p.id, *v))).collect()
     }
 
-    /// The other way: sliders not listed are at their default.
     pub fn values_from(&self, kept: &[(Id, f32)]) -> Values {
         let mut v = Values::default();
         for (id, x) in kept {
@@ -1323,7 +1234,6 @@ impl Rig {
         v
     }
 
-    /// Move a point by one changer (not its parents).
     fn apply_one(&self, c: &Changer, pose: &Pose, p: [f32; 2]) -> [f32; 2] {
         match &c.kind {
             Kind::Rotation { pivot } => {
@@ -1338,7 +1248,7 @@ impl Rig {
             Kind::Warp { rect, cols, rows } => {
                 let Some(off) = pose.warp.get(&c.id) else { return p };
                 let (w, h) = ((rect[2] - rect[0]).max(1e-3), (rect[3] - rect[1]).max(1e-3));
-                // where the point is in the grid; outside the box it takes the shift of the nearest edge
+
                 let u = ((p[0] - rect[0]) / w * *cols as f32).clamp(0.0, *cols as f32);
                 let v = ((p[1] - rect[1]) / h * *rows as f32).clamp(0.0, *rows as f32);
                 let (i, j) = ((u.floor() as u32).min(cols - 1), (v.floor() as u32).min(rows - 1));
@@ -1378,7 +1288,6 @@ impl Rig {
         }
     }
 
-    /// Move a point by a changer and then by the changers it sits in.
     pub fn deform_point(&self, pose: &Pose, changer: Option<Id>, mut p: [f32; 2]) -> [f32; 2] {
         let mut cur = changer;
         let mut depth = 0;
@@ -1398,7 +1307,6 @@ impl Rig {
         mesh.verts.iter().map(|v| self.deform_point(pose, mesh.parent, *v)).collect()
     }
 
-    /// Every mesh moved by its changers, then the seams pulled together. Same order as `meshes`.
     pub fn deformed_all(&self, pose: &Pose) -> Vec<Vec<[f32; 2]>> {
         let mut all: Vec<Vec<[f32; 2]>> = self.meshes.iter().map(|m| self.deformed(m, pose)).collect();
         for g in &self.glues {
@@ -1420,8 +1328,6 @@ impl Rig {
         all
     }
 
-    /// Move the members of every mesh group by what their driver is doing where they sit (looked up in the driver's triangles at rest, then followed to where
-    /// they are now). The drivers are read as they were before any group moved anything, so the order of the groups does not matter.
     fn carry_groups(&self, all: &mut [Vec<[f32; 2]>]) {
         if self.groups.is_empty() {
             return;
@@ -1445,7 +1351,6 @@ impl Rig {
         }
     }
 
-    /// How many degrees one step of a slider turns a Rotation changer (from its first and last saved turn), None when it does not turn with that slider.
     pub fn rotation_slope(&self, changer: Id, param: Id) -> Option<f32> {
         let b = self.bindings.iter().find(|b| b.changer == changer && b.params == [param])?;
         let keys = b.keys.first()?;
@@ -1455,7 +1360,6 @@ impl Rig {
         ((k1 - k0).abs() > 1e-6 && (d1 - d0).abs() > 1e-6).then(|| (d1 - d0) / (k1 - k0))
     }
 
-    /// Make `members` ride on `driver`. Returns false when there is nothing to do (the driver is the only member, or a mesh is missing).
     pub fn make_group(&mut self, name: &str, driver: Id, members: &[Id], strength: f32) -> bool {
         let members: Vec<Id> = members.iter().copied().filter(|m| *m != driver && self.meshes.iter().any(|x| x.id == *m)).collect();
         if members.is_empty() || !self.meshes.iter().any(|m| m.id == driver) {
@@ -1466,8 +1370,6 @@ impl Rig {
         true
     }
 
-    /// Glue two meshes along the places where their vertices are within `reach` of each other at rest.
-    /// Returns how many vertex pairs were joined (0 = the meshes don't touch).
     pub fn make_glue(&mut self, a: Id, b: Id, reach: f32, weight: f32) -> usize {
         let (Some(ma), Some(mb)) = (self.meshes.iter().find(|m| m.id == a), self.meshes.iter().find(|m| m.id == b)) else { return 0 };
         let mut pairs = Vec::new();
@@ -1486,13 +1388,12 @@ impl Rig {
         n
     }
 
-    /// Put a new key into a binding's axis. The forms around it are blended, so nothing on screen changes.
     fn insert_axis_key(&mut self, bi: usize, axis: usize, v: f32) {
         let b = &mut self.bindings[bi];
         if b.keys[axis].iter().any(|k| (k - v).abs() < 1e-4) {
             return;
         }
-        // the grid of shapes has one axis for every slider: the first slider counts fastest
+
         let n = b.keys.len();
         let dims: Vec<usize> = b.keys.iter().map(|k| k.len()).collect();
         let mut stride = vec![1usize; n];
@@ -1511,7 +1412,7 @@ impl Rig {
                 idx[k] = r % new_dims[k];
                 r /= new_dims[k];
             }
-            // the shape the old grid has with this number along the new axis
+
             let old = |along: usize| -> Form {
                 let mut o = 0;
                 for k in 0..n {
@@ -1533,8 +1434,6 @@ impl Rig {
         b.forms = out;
     }
 
-    /// The shape of a changer when any number of sliders (up to six) have these values: a grid of shapes with an axis for every slider, mixed between
-    /// the nearest corners. Two sliders can use `set_keyform2`; this does the same for any number.
     pub fn set_keyform_n(&mut self, changer: Id, params: &[Id], values: &[f32], form: Form) {
         if params.is_empty() || params.len() != values.len() || params.len() > 6 || (0..params.len()).any(|i| params[..i].contains(&params[i])) {
             return;
@@ -1563,7 +1462,6 @@ impl Rig {
         }
     }
 
-    /// The shape of a changer when two sliders have these values (a grid of shapes, like head left-right by up-down).
     pub fn set_keyform2(&mut self, changer: Id, px: Id, py: Id, vx: f32, vy: f32, form: Form) {
         let (Some(a), Some(b)) = (self.param(px).cloned(), self.param(py).cloned()) else { return };
         let Some(rest) = self.rest_form(changer) else { return };
@@ -1583,7 +1481,6 @@ impl Rig {
         bd.forms[iy * nx + ix] = form;
     }
 
-    /// Project files come from outside: drop what points nowhere and bound every size.
     pub fn sanitized(mut self) -> Self {
         let fin = |v: f32| v.is_finite();
         self.anchors.truncate(200);
@@ -1638,7 +1535,7 @@ impl Rig {
             Kind::Move | Kind::Fade | Kind::Order => true,
         });
         let ids: HashSet<Id> = self.changers.iter().map(|c| c.id).collect();
-        // a changer whose parent is missing or that would loop sits at the top
+
         let parents: HashMap<Id, Option<Id>> = self.changers.iter().map(|c| (c.id, c.parent)).collect();
         for c in &mut self.changers {
             let mut cur = c.parent;
@@ -1698,7 +1595,7 @@ impl Rig {
                 _ => false,
             })
         });
-        // the skin keeps only bones that are still Rotation changers
+
         let rot_ids: HashSet<Id> = self.changers.iter().filter(|c| matches!(c.kind, Kind::Rotation { .. })).map(|c| c.id).collect();
         self.skin = self.skin.take().and_then(|sk| sk.sanitized()).map(|mut sk| {
             let keep: Vec<bool> = sk.bones.iter().map(|b| rot_ids.contains(&b.changer)).collect();
@@ -1844,7 +1741,7 @@ mod tests {
         assert!((q[1] - (100.0 + 100.0 * 15f32.to_radians().sin())).abs() < 0.01, "half way is 15 degrees: {q:?}");
         v.set(tilt, -30.0);
         assert!(r.deform_point(&r.pose(&v), Some(head), [200.0, 100.0])[1] < 100.0, "the other way");
-        // beyond the ends it stays at the end
+
         v.set(tilt, 500.0);
         let e = r.deform_point(&r.pose(&v), Some(head), [200.0, 100.0]);
         assert!(near(e, r.deform_point(&{ let mut w = Values::default(); w.set(tilt, 30.0); r.pose(&w) }, Some(head), [200.0, 100.0])));
@@ -1858,10 +1755,10 @@ mod tests {
         r.bind_rotation(ear, flap, 90.0);
         let mut v = Values::default();
         v.set(flap, 1.0);
-        // the ear's tip turns up around the ear's pivot
+
         let p = r.deform_point(&r.pose(&v), Some(ear), [200.0, 100.0]);
         assert!(near(p, [150.0, 150.0]), "{p:?}");
-        // and when the head tilts, the ear (and its tip) goes with the head
+
         v.set(tilt, 30.0);
         let q = r.deform_point(&r.pose(&v), Some(ear), [200.0, 100.0]);
         let (s, c) = 30f32.to_radians().sin_cos();
@@ -1874,7 +1771,7 @@ mod tests {
         let mut r = Rig::default();
         let w = r.add_changer("Cheek", Kind::Warp { rect: [0.0, 0.0, 100.0, 100.0], cols: 2, rows: 2 }, None);
         let p = r.add_param("Puff", 0.0, 1.0, 0.0);
-        // the middle control point (index 4) goes 20 right at 1
+
         let mut offsets = vec![[0.0, 0.0]; 9];
         offsets[4] = [20.0, 0.0];
         r.set_keyform(w, p, 1.0, Form::Warp { offsets });
@@ -1886,7 +1783,7 @@ mod tests {
         assert!((r.deform_point(&pose, Some(w), [25.0, 50.0])[0] - 35.0).abs() < 0.01, "between the points it blends");
         v.set(p, 0.5);
         assert!(near(r.deform_point(&r.pose(&v), Some(w), [50.0, 50.0]), [60.0, 50.0]), "half way");
-        // outside the box a point takes the shift of the edge (no tear)
+
         let out = r.deform_point(&pose, Some(w), [50.0, 150.0]);
         assert!(near(out, [50.0, 150.0]), "the bottom edge control point did not move: {out:?}");
     }
@@ -1897,7 +1794,7 @@ mod tests {
         let c = r.add_changer("Head", Kind::Rotation { pivot: [0.0, 0.0] }, None);
         let x = r.add_param("Angle X", -1.0, 1.0, 0.0);
         let y = r.add_param("Angle Y", -1.0, 1.0, 0.0);
-        // corners: (-1,-1)=-40, (1,-1)=-20, (-1,1)=20, (1,1)=40 (keys at -1 and 1 only)
+
         r.bindings.push(Binding { changer: c, params: vec![x, y], keys: vec![vec![-1.0, 1.0], vec![-1.0, 1.0]], forms: vec![Form::Rot { deg: -40.0 }, Form::Rot { deg: -20.0 }, Form::Rot { deg: 20.0 }, Form::Rot { deg: 40.0 }], ease: Ease::Linear });
         let mut v = Values::default();
         v.set(x, 1.0);
@@ -1925,7 +1822,7 @@ mod tests {
         let mut v = Values::default();
         v.set(tilt, 10.0);
         assert_eq!(r.pose(&v).rot[&head], 5.0);
-        // a changer without a binding gets one starting from its rest shape
+
         let other = r.add_changer("Other", Kind::Rotation { pivot: [0.0, 0.0] }, None);
         r.set_keyform(other, tilt, 20.0, Form::Rot { deg: 8.0 });
         assert_eq!(r.bindings.last().unwrap().keys[0], [0.0, 20.0]);
@@ -1936,7 +1833,7 @@ mod tests {
     #[test]
     fn bad_files_are_cleaned() {
         let (mut r, head, tilt) = rot_rig();
-        // a loop of parents, a missing parent, a binding to nothing, a form of the wrong kind, wrong sizes
+
         let a = r.add_changer("A", Kind::Rotation { pivot: [0.0, 0.0] }, None);
         let b = r.add_changer("B", Kind::Rotation { pivot: [0.0, 0.0] }, Some(a));
         r.changers.iter_mut().find(|c| c.id == a).unwrap().parent = Some(b);
@@ -1970,33 +1867,33 @@ mod tests {
     #[test]
     fn a_line_changer_bends_the_picture_along_its_curve() {
         let mut r = Rig::default();
-        // a vertical strand from (100,0) to (100,300) with 4 control points
+
         let pts = vec![[100.0, 0.0], [100.0, 100.0], [100.0, 200.0], [100.0, 300.0]];
         let line = r.add_changer("Strand", Kind::Line { pts: pts.clone(), width: 40.0 }, None);
         let p = r.add_param("Sway", 0.0, 1.0, 0.0);
-        // the tip (last point) swings 60 to the right, the middle points a little
+
         r.set_keyform(line, p, 1.0, Form::Line { offsets: vec![[0.0, 0.0], [5.0, 0.0], [25.0, 0.0], [60.0, 0.0]], turns: vec![] });
         let mut v = Values::default();
         let at_rest = r.deform_point(&r.pose(&v), Some(line), [110.0, 300.0]);
         assert!((at_rest[0] - 110.0).abs() < 0.01 && (at_rest[1] - 300.0).abs() < 0.01);
         v.set(p, 1.0);
         let pose = r.pose(&v);
-        // a point on the strand follows the curve
+
         let tip = r.deform_point(&pose, Some(line), [100.0, 300.0]);
         assert!((tip[0] - 160.0).abs() < 0.5 && (tip[1] - 300.0).abs() < 1.0, "{tip:?}");
-        // a point 10 to the side of the tip keeps its side distance
+
         let side = r.deform_point(&pose, Some(line), [110.0, 300.0]);
         assert!((side[0] - tip[0] - 10.0).abs() < 1.0, "{side:?} {tip:?}");
-        // the root does not move
+
         let root = r.deform_point(&pose, Some(line), [100.0, 0.0]);
         assert!((root[0] - 100.0).abs() < 0.5);
-        // far from the strand (more than twice the width) nothing follows
+
         let far = r.deform_point(&pose, Some(line), [300.0, 300.0]);
         assert!((far[0] - 300.0).abs() < 0.01, "{far:?}");
-        // half way between near and far it follows a part of the way
+
         let mid = r.deform_point(&pose, Some(line), [160.0, 300.0]);
         assert!(mid[0] > 160.0 && mid[0] < 160.0 + 60.0, "{mid:?}");
-        // the curve is smooth: samples pass through the control points
+
         let cs = curve_samples(&pts, 8);
         assert_eq!(cs.len(), 3 * 8 + 1);
         assert!(cs.iter().any(|c| (c[1] - 100.0).abs() < 0.01));
@@ -2017,7 +1914,7 @@ mod tests {
         assert!((edge[0] - 150.0).abs() < 0.01, "outside the radius nothing moves: {edge:?}");
         let half = r.deform_point(&pose, Some(soft), [125.0, 100.0]);
         assert!(half[0] > 125.0 && half[0] < 150.0, "in between it is soft: {half:?}");
-        // it grows: points near the centre move away from it
+
         let grown = r.deform_point(&pose, Some(soft), [110.0, 100.0]);
         assert!(grown[0] - 110.0 > 10.0 * 0.9, "{grown:?}");
     }
@@ -2026,9 +1923,9 @@ mod tests {
     fn a_mesh_group_carries_its_members_with_the_driver() {
         let mut r = Rig::default();
         let sq = |id, layer, x0: f32, y0: f32, s: f32| ArtMesh { id, layer, verts: vec![[x0, y0], [x0 + s, y0], [x0 + s, y0 + s], [x0, y0 + s]], tris: vec![[0, 1, 2], [0, 2, 3]], parent: None };
-        r.meshes.push(sq(1, 1, 0.0, 0.0, 100.0)); // the face
-        r.meshes.push(sq(2, 2, 40.0, 40.0, 10.0)); // a mole inside it
-        r.meshes.push(sq(3, 3, 300.0, 300.0, 10.0)); // far away from it
+        r.meshes.push(sq(1, 1, 0.0, 0.0, 100.0));
+        r.meshes.push(sq(2, 2, 40.0, 40.0, 10.0));
+        r.meshes.push(sq(3, 3, 300.0, 300.0, 10.0));
         let c = r.add_changer("Slide", Kind::Move, None);
         r.meshes[0].parent = Some(c);
         let p = r.add_param("Slide", 0.0, 1.0, 0.0);
@@ -2044,7 +1941,7 @@ mod tests {
         assert_eq!(r.deformed_all(&pose)[2][0], [300.0, 300.0], "far from the driver nothing carries it");
         r.groups[0].strength = 0.5;
         assert!((mole(&r)[0] - 50.0).abs() < 1e-3, "half carried");
-        // a group whose driver is gone is cleaned away
+
         r.groups.push(MeshGroup { name: "Gone".into(), driver: 99, members: vec![2], strength: 1.0 });
         assert!(r.sanitized().groups.iter().all(|g| g.driver != 99));
     }
@@ -2052,7 +1949,7 @@ mod tests {
     #[test]
     fn glue_pulls_the_seam_of_two_meshes_together() {
         let mut r = Rig::default();
-        // two squares that touch along x = 100
+
         let sq = |id, layer, x0: f32| ArtMesh { id, layer, verts: vec![[x0, 0.0], [x0 + 100.0, 0.0], [x0 + 100.0, 100.0], [x0, 100.0]], tris: vec![[0, 1, 2], [0, 2, 3]], parent: None };
         r.meshes.push(sq(1, 1, 0.0));
         r.meshes.push(sq(2, 2, 100.0));
@@ -2064,7 +1961,7 @@ mod tests {
         v.set(p, 10.0);
         let pose = r.pose(&v);
         let loose = r.deformed_all(&pose);
-        // the seam: mesh 1's vertices 1 and 2 against mesh 2's vertices 0 and 3
+
         let gap = |m: &Vec<Vec<[f32; 2]>>| (m[0][2][0] - m[1][3][0]).hypot(m[0][2][1] - m[1][3][1]);
         assert!(gap(&loose) > 10.0, "without glue the seam opens: {}", gap(&loose));
         assert_eq!(r.make_glue(1, 2, 5.0, 1.0), 2, "the two vertices on the seam are paired");
@@ -2073,10 +1970,10 @@ mod tests {
         r.glues[0].weight = 0.5;
         let half = r.deformed_all(&pose);
         assert!((gap(&half) - gap(&loose) / 2.0).abs() < 0.1, "half glued is half open");
-        // meshes that don't touch make no glue
+
         r.meshes[1].verts.iter_mut().for_each(|v| v[0] += 500.0);
         assert_eq!(r.make_glue(1, 2, 5.0, 1.0), 0);
-        // a glue to a missing mesh is dropped when cleaning
+
         r.glues.push(Glue { a: 1, b: 99, pairs: vec![[0, 0]], weight: 1.0 });
         let s = r.sanitized();
         assert!(s.glues.iter().all(|g| g.b != 99));
@@ -2094,7 +1991,7 @@ mod tests {
         let even = r.pose(&v).rot[&head];
         r.bindings[0].ease = Ease::In;
         assert!(r.pose(&v).rot[&head] < even, "slow start: {} vs {even}", r.pose(&v).rot[&head]);
-        // a grid of two sliders: put keys in one at a time
+
         let mut g = Rig::default();
         let c = g.add_changer("Head", Kind::Rotation { pivot: [0.0, 0.0] }, None);
         let x = g.add_param("X", -30.0, 30.0, 0.0);
@@ -2118,7 +2015,7 @@ mod tests {
         vals.set(x, 15.0);
         vals.set(y, 15.0);
         assert!((g.pose(&vals).rot[&c] - (0.0 + 20.0 + 10.0 + 40.0) / 4.0).abs() < 1e-4, "the middle blends all four");
-        // adding a key in the middle keeps what was on screen
+
         g.set_keyform2(c, x, y, 15.0, 15.0, Form::Rot { deg: 50.0 });
         assert_eq!(g.bindings[0].keys[0], [0.0, 15.0, 30.0]);
         vals.set(x, 30.0);
@@ -2142,12 +2039,12 @@ mod tests {
         assert_eq!(back, r);
         assert_eq!(back.clone().sanitized(), r.clone().sanitized());
         assert_eq!(back.bindings[0].ease, Ease::Smooth);
-        // a line with a wrong number of offsets and a soft with nan are dropped
+
         let mut bad = r.clone();
         bad.bindings.push(Binding { changer: l, params: vec![p], keys: vec![vec![0.0]], forms: vec![Form::Line { offsets: vec![[0.0, 0.0]], turns: vec![] }], ease: Ease::Linear });
         bad.bindings.push(Binding { changer: s, params: vec![p], keys: vec![vec![0.0]], forms: vec![Form::Soft { offset: [f32::NAN, 0.0], grow: 0.0 }], ease: Ease::Linear });
         assert_eq!(bad.sanitized().bindings.len(), 2);
-        // old project files (a binding without an easing) still open
+
         let old = r#"{"changer":1,"params":[2],"keys":[[0.0]],"forms":[{"type":"rot","deg":0.0}]}"#;
         let b: Binding = serde_json::from_str(old).unwrap();
         assert_eq!(b.ease, Ease::Linear);
@@ -2156,10 +2053,10 @@ mod tests {
     #[test]
     fn two_bone_ik_brings_the_tip_to_the_target() {
         let (root, joint, tip) = ([100.0, 100.0], [100.0, 200.0], [100.0, 300.0]);
-        // at rest nothing turns
+
         let (a, b) = solve_two_bone(root, joint, tip, tip);
         assert!(a.abs() < 0.01 && b.abs() < 0.01, "{a} {b}");
-        // build the arm as changers and check where the tip really goes, for several targets
+
         let mut r = Rig::default();
         let upper = r.add_changer("Upper", Kind::Rotation { pivot: root }, None);
         let lower = r.add_changer("Lower", Kind::Rotation { pivot: joint }, Some(upper));
@@ -2174,11 +2071,11 @@ mod tests {
             let got = r.deform_point(&pose, Some(lower), tip);
             let want = [tip[0] + dx, tip[1] + dy];
             assert!((got[0] - want[0]).abs() < 0.5 && (got[1] - want[1]).abs() < 0.5, "target {want:?}, got {got:?}");
-            // the elbow stays one bone length from the shoulder
+
             let elbow = r.deform_point(&pose, Some(upper), joint);
             assert!(((elbow[0] - root[0]).hypot(elbow[1] - root[1]) - 100.0).abs() < 0.1);
         }
-        // a target that is too far: the arm stretches out straight toward it
+
         let mut v = Values::default();
         v.set(px, 300.0);
         v.set(py, -300.0);
@@ -2186,7 +2083,7 @@ mod tests {
         let got = r.deform_point(&pose, Some(lower), tip);
         let reach = ((got[0] - root[0]).hypot(got[1] - root[1])).round();
         assert!((reach - 200.0).abs() <= 1.0, "reaches as far as the arm is long: {reach}");
-        // the elbow bends the same way as at rest (no flipping through the shoulder)
+
         let near = {
             let mut w = Values::default();
             w.set(px, 10.0);
@@ -2195,7 +2092,7 @@ mod tests {
             r.deform_point(&p, Some(upper), joint)
         };
         assert!(near[0].is_finite());
-        // cleaning keeps a good IK and drops one that points at nothing
+
         let mut bad = r.clone();
         bad.iks.push(Ik { upper, lower: 9999, root, joint, tip, px, py });
         assert_eq!(bad.sanitized().iks.len(), 1);
@@ -2215,10 +2112,10 @@ mod tests {
         v.set(p, 1.0);
         let pose = r.pose(&v);
         let (pa, pb) = (r.deform_point(&pose, Some(a), [800.0, 300.0]), r.deform_point(&pose, Some(b), [400.0, 300.0]));
-        // both turn the same way, by the same angle, each round its own pivot
+
         assert!(((pa[0] - 700.0) - (pb[0] - 300.0)).abs() < 0.01 && (pa[1] - pb[1]).abs() < 0.01, "{pa:?} {pb:?}");
         assert!(r.bindings.iter().all(|x| x.changer != w));
-        // doing it again does not add a second binding
+
         r.copy_movement(a, &[b], false);
         assert_eq!(r.bindings.iter().filter(|x| x.changer == b).count(), 1);
     }
@@ -2231,14 +2128,14 @@ mod tests {
         let open_l = r.add_param("Eye L open", 0.0, 1.0, 0.5);
         let open_r = r.add_param("Eye R open", 0.0, 10.0, 5.0);
         r.bind_rotation(eye_l, open_l, 40.0);
-        // rigged on the wrong slider: the keys are stretched to the range of the other one
+
         let before = r.bindings.iter().find(|b| b.changer == eye_l).unwrap().keys[0].clone();
         assert!(r.retarget_param(eye_l, &[open_l], 0, open_r));
         let b = r.bindings.iter().find(|b| b.changer == eye_l).unwrap();
         assert_eq!(b.params, vec![open_r]);
         assert!(before.iter().zip(&b.keys[0]).all(|(o, n)| (o * 10.0 - n).abs() < 1e-4), "{before:?} {:?}", b.keys[0]);
         assert!(!r.retarget_param(eye_l, &[open_r], 0, open_r), "the same slider is not a change");
-        // rigged on the wrong eye: it moves, mirrored when asked, and the first is left without
+
         assert_eq!(r.changers_that_fit(eye_l, &[open_r]), vec![eye_r]);
         assert!(r.move_movement(eye_l, &[open_r], eye_r, true));
         assert!(r.bindings.iter().all(|b| b.changer != eye_l));
@@ -2268,7 +2165,7 @@ mod tests {
         assert!((at(1.0, 1.0) - 14.0).abs() < 1e-4 && (at(-1.0, -1.0) + 14.0).abs() < 1e-4, "{} {}", at(1.0, 1.0), at(-1.0, -1.0));
         assert!((at(1.0, -1.0) - 6.0).abs() < 1e-4 && (at(-1.0, 1.0) + 6.0).abs() < 1e-4);
         assert!((at(1.0, 0.0) - 10.0).abs() < 1e-4, "the edges are left as they were");
-        // the pivot on the other side of x = 500, and the turns the other way
+
         assert!(r.flip_pivot(c, false, 500.0, true));
         assert!(matches!(r.changer(c).unwrap().kind, Kind::Rotation { pivot } if pivot == [300.0, 300.0]));
         let b = r.bindings.iter().find(|b| b.changer == c && b.params == [x, y]).unwrap();
@@ -2307,14 +2204,14 @@ mod tests {
         assert_eq!(r.hit_test(&rest, [60.0, 60.0]), vec![0]);
         assert!(r.hit_test(&rest, [10.0, 10.0]).is_empty());
         assert!(r.hit_test(&rest, [82.0, 82.0]).iter().all(|i| *i != 1), "the corner of the box of an oval is outside the oval");
-        // the head turns a quarter round its pivot: the head zone is where the head is now, the cheek stays
+
         let mut v = Values::default();
         v.set(p, 90.0);
         let turned = r.pose(&v);
         assert!(r.hit_test(&turned, [60.0, 60.0]).is_empty(), "nothing is at the old place of the corner");
         let corner = r.deform_point(&turned, Some(head), [60.0, 60.0]);
         assert_eq!(r.hit_test(&turned, [corner[0], corner[1]]).first(), Some(&0));
-        // a project file with a broken zone is cleaned
+
         r.hit_areas.push(HitArea::new("Bad", [f32::NAN, 0.0, 1.0, 1.0]));
         assert_eq!(r.sanitized().hit_areas.len(), 2);
     }
@@ -2340,7 +2237,7 @@ mod tests {
         let holder = r.meshes[0].parent.expect("the part is inside a warp of its own now");
         let b2 = r.deform_point(&after, Some(holder), [240.0, 190.0]);
         assert!((b[0] - b2[0]).abs() < 0.1 && (b[1] - b2[1]).abs() < 0.1, "{b:?} {b2:?}");
-        // a turning changer inside cannot take it, and nothing is changed
+
         let mut r2 = Rig::default();
         let up = r2.add_changer("Up", Kind::Rotation { pivot: [0.0, 0.0] }, None);
         r2.add_changer("In", Kind::Rotation { pivot: [5.0, 5.0] }, Some(up));
@@ -2365,7 +2262,7 @@ mod tests {
         let hair = Form::Line { offsets: vec![[0.0, 0.0], [5.0, 0.0], [0.0, 0.0]], turns: Vec::new() };
         r.apply_form(&mut pose, l, &hair);
         assert_eq!(r.form_in_pose(&pose, l), Some(hair));
-        // a changer that was not touched reads as its rest shape
+
         assert_eq!(r.form_in_pose(&r.pose(&Values::default()), w), r.rest_form(w));
     }
 
@@ -2428,7 +2325,7 @@ mod tests {
         let b = &r.bindings[0];
         assert_eq!(b.params.len(), 3);
         assert_eq!(b.forms.len(), b.keys.iter().map(|k| k.len()).product::<usize>(), "a shape for every cell of the grid");
-        // the same call with two sliders still works like the old one
+
         let mut two = Rig::default();
         let c2 = two.add_changer("Head", Kind::Rotation { pivot: [0.0, 0.0] }, None);
         let (a, b2) = (two.add_param("A", -1.0, 1.0, 0.0), two.add_param("B", -1.0, 1.0, 0.0));
@@ -2437,7 +2334,7 @@ mod tests {
         v.set(a, 1.0);
         v.set(b2, 1.0);
         assert!((two.pose(&v).rot[&c2] - 9.0).abs() < 1e-3);
-        // wrong calls do nothing
+
         two.set_keyform_n(c2, &[a, a], &[1.0, 1.0], Form::Rot { deg: 1.0 });
         two.set_keyform_n(c2, &[a], &[1.0, 2.0], Form::Rot { deg: 1.0 });
         assert_eq!(two.bindings.len(), 1);
@@ -2483,14 +2380,14 @@ mod tests {
         let mut v = Values::default();
         v.set(p, 1.0);
         let pose = r.pose(&v);
-        // the left arm's hand (to the right of the pivot, going down when turned clockwise) and the mirror image
+
         let l = r.deform_point(&pose, Some(arm), [800.0, 300.0]);
         let rr = r.deform_point(&pose, Some(other), [200.0, 300.0]);
         assert!((l[0] - 500.0 - (500.0 - rr[0])).abs() < 0.01 && (l[1] - rr[1]).abs() < 0.01, "{l:?} {rr:?}");
-        // a warp is mirrored with its points (and the shape too)
+
         let w = r.add_changer("Cheek L", Kind::Warp { rect: [600.0, 400.0, 800.0, 500.0], cols: 2, rows: 1 }, None);
         let mut off = vec![[0.0, 0.0]; 6];
-        off[2] = [30.0, 5.0]; // the top right point moves right and down
+        off[2] = [30.0, 5.0];
         r.set_keyform(w, p, 1.0, Form::Warp { offsets: off });
         let w2 = r.mirror_changer(w, 500.0, "Cheek R").unwrap();
         match &r.changer(w2).unwrap().kind {
@@ -2502,7 +2399,7 @@ mod tests {
             Form::Warp { offsets } => assert_eq!(offsets[0], [-30.0, 5.0], "the top left point moves left and down"),
             _ => panic!(),
         }
-        // nothing to copy: None
+
         assert!(r.mirror_changer(9999, 500.0, "x").is_none());
     }
 
@@ -2511,13 +2408,13 @@ mod tests {
         let mut r = Rig::default();
         let p = r.add_param("x", -1.0, 1.0, 0.0);
         let c = r.add_changer("W", Kind::Warp { rect: [0.0, 0.0, 100.0, 100.0], cols: 1, rows: 1 }, None);
-        // the right edge goes down by 10 at the end of the slider
+
         r.set_keyform(c, p, 1.0, Form::Warp { offsets: vec![[0.0, 0.0], [0.0, 10.0], [0.0, 0.0], [0.0, 10.0]] });
         assert!(r.resize_warp(c, 4, 2));
         let b = r.bindings.iter().find(|b| b.changer == c).unwrap();
         let Form::Warp { offsets } = b.forms.last().unwrap() else { panic!() };
         assert_eq!(offsets.len(), 15);
-        // along the top row: 0, 2.5, 5, 7.5, 10
+
         let top: Vec<f32> = offsets[..5].iter().map(|o| o[1]).collect();
         for (got, want) in top.iter().zip([0.0, 2.5, 5.0, 7.5, 10.0]) {
             assert!((got - want).abs() < 1e-4, "{top:?}");
@@ -2526,7 +2423,6 @@ mod tests {
     }
 }
 
-/// How far the driver moves at the place `p` (a point at rest): found in the triangle of the driver that holds it, or the nearest one for a point just outside.
 fn carried_by(driver: &ArtMesh, now: &[[f32; 2]], p: [f32; 2]) -> Option<[f32; 2]> {
     let mut best: Option<(f32, [f32; 2])> = None;
     for t in &driver.tris {
@@ -2538,7 +2434,7 @@ fn carried_by(driver: &ArtMesh, now: &[[f32; 2]], p: [f32; 2]) -> Option<[f32; 2
         let l1 = ((b[1] - c[1]) * (p[0] - c[0]) + (c[0] - b[0]) * (p[1] - c[1])) / det;
         let l2 = ((c[1] - a[1]) * (p[0] - c[0]) + (a[0] - c[0]) * (p[1] - c[1])) / det;
         let l3 = 1.0 - l1 - l2;
-        // how far outside the triangle (0 inside): the smallest weight below zero
+
         let out = (-l1).max(-l2).max(-l3).max(0.0);
         if best.is_some_and(|b| b.0 <= out) {
             continue;
@@ -2547,6 +2443,6 @@ fn carried_by(driver: &ArtMesh, now: &[[f32; 2]], p: [f32; 2]) -> Option<[f32; 2
         let at = |i: usize| l1 * (na[i] - a[i]) + l2 * (nb[i] - b[i]) + l3 * (nc[i] - c[i]);
         best = Some((out, [at(0), at(1)]));
     }
-    // a point far outside the driver is not carried
+
     best.filter(|b| b.0 < 0.25).map(|b| b.1)
 }

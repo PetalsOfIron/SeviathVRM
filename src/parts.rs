@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Parts: what each layer of the drawing is (left eye, front hair, sleeve…), so rigging knows what to move.
-// Tags can be suggested from the layer name, its shape and its place on the page, left and right halves are
-// paired up, a checklist says what is missing, and a set of tags can be kept as a template.
-//
-// "L" always means the character's own left, which is on the RIGHT side of the picture.
-
 use std::path::{Path, PathBuf};
 
 use eframe::egui::Color32;
@@ -151,7 +145,6 @@ impl Part {
         }
     }
 
-    /// The other half of a left / right pair.
     pub fn mirror(self) -> Option<Part> {
         Some(match self {
             Part::EyeL => Part::EyeR,
@@ -178,7 +171,6 @@ impl Part {
         matches!(self, Part::EyeL | Part::EyeballL | Part::BrowL | Part::EarL | Part::HairSideL | Part::ArmL | Part::HandL | Part::LegL)
     }
 
-    /// The color code on the model: one color per group, the right half a little darker.
     pub fn color(self) -> Color32 {
         let [r, g, b] = self.group().rgb();
         let k = if self.mirror().is_some() && !self.is_left() { 0.72 } else { 1.0 };
@@ -186,24 +178,21 @@ impl Part {
     }
 }
 
-// ---------- suggestions ----------
-
 #[derive(Clone, PartialEq, Debug)]
 pub struct Suggestion {
     pub layer: LayerId,
     pub part: Part,
-    /// 0..1: how sure it is (names are sure, shapes only hint).
+
     pub confidence: f32,
     pub reason: String,
 }
 
-/// Does this layer hold the drawing of a part (a pixel or vector layer, not a folder or an effect)?
 pub fn is_part_layer(l: &Layer) -> bool {
     matches!(l.kind, LayerKind::Raster | LayerKind::Vector) && l.text.is_none()
 }
 
 fn tokens(name: &str) -> Vec<String> {
-    // split "eyeL" and "Eye_L.001" into words
+
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut prev_lower = false;
@@ -248,7 +237,6 @@ fn has(toks: &[String], words: &[&str]) -> bool {
     toks.iter().any(|t| words.contains(&t.as_str()))
 }
 
-/// What the name says: the part and whether it needs a side (decided by the caller when the name has none).
 fn from_name(name: &str) -> Option<(NamePart, f32)> {
     let toks = tokens(name);
     if toks.is_empty() {
@@ -329,13 +317,11 @@ fn from_name(name: &str) -> Option<(NamePart, f32)> {
     None
 }
 
-/// The letters of a name, lower case, without the word copy: "Eyelinbotl Copy 2" is "eyelinbotl".
 fn compact(name: &str) -> String {
     let s: String = name.to_lowercase().chars().filter(|c| c.is_alphabetic()).collect();
     s.replace("copy", "")
 }
 
-/// A side written into the name without a space: "Rightleg", "earshadowl", "Irisl", "thumbR".
 fn loose_side(name: &str) -> Option<Side> {
     let s = compact(name);
     if s.starts_with("left") && s.len() > 4 {
@@ -344,7 +330,7 @@ fn loose_side(name: &str) -> Option<Side> {
     if s.starts_with("right") && s.len() > 5 {
         return Some(Side::R);
     }
-    // a lone letter at the end after a word that names a thing or what is done to it
+
     const BEFORE: [&str; 22] = ["shadow", "light", "highlight", "hightlight", "hilight", "bot", "top", "upper", "bottom", "lower", "lid", "lash", "line", "white", "iris", "brow", "eye", "ear", "hand", "thumb", "leg", "arm"];
     let (head, last) = s.split_at(s.len().saturating_sub(1));
     if head.len() >= 3 && BEFORE.iter().any(|w| head.ends_with(w)) {
@@ -361,9 +347,8 @@ fn side_of_name(name: &str) -> Option<Side> {
     side_of(&tokens(name)).or_else(|| loose_side(name))
 }
 
-/// A looser reading of a name for messy names ("Eyelinbotl", "Rightearline", "Hairhilight"): pieces of the letters are looked for.
 fn from_name_loose(name: &str) -> Option<(NamePart, f32)> {
-    // "Righteye" is an eye (the side is read separately)
+
     let full = compact(name);
     let s = full.trim_start_matches("right").trim_start_matches("left").to_string();
     if s.len() < 3 {
@@ -385,7 +370,7 @@ fn from_name_loose(name: &str) -> Option<(NamePart, f32)> {
     if c("eyebrow") || s.ends_with("brow") || s.ends_with("brows") {
         return pair(Part::BrowL, Part::BrowR);
     }
-    // (also the usual typing mistakes of "iris")
+
     if c("iris") || c("irirs") || c("irris") || c("iriis") || c("pupil") || c("eyeball") {
         return pair(Part::EyeballL, Part::EyeballR);
     }
@@ -454,10 +439,8 @@ fn is_skin_like(p: &NamePart) -> bool {
     matches!(p, NamePart::One(Part::Face | Part::Neck | Part::Torso | Part::Clothing | Part::Accessory))
 }
 
-/// What the name of a layer says, or failing that what the folders around it say (a layer called "Highlight" in the folder "EyeR"),
-/// with the side from any of them.
 fn classify_with_context(layers: &[Layer], l: &Layer) -> Option<(NamePart, f32, String)> {
-    // a name that has an eye in it ("EyelineR Top") is an eye even when another word in it ("top") sounds like clothes
+
     let strict = from_name(&l.name);
     let loose = from_name_loose(&l.name);
     let own = match (strict, loose) {
@@ -480,7 +463,7 @@ fn classify_with_context(layers: &[Layer], l: &Layer) -> Option<(NamePart, f32, 
             side = side_of_name(&f.name);
         }
         if anc.is_none() {
-            // (a folder named after many things at once, "earsmouthfacecolorscarf", says nothing about one of them)
+
             if let Some((np, c)) = from_name(&f.name).or_else(|| if compact(&f.name).len() <= 14 { from_name_loose(&f.name) } else { None }) {
                 anc = Some((np, c * 0.85, format!("the folder “{}”", f.name)));
             }
@@ -488,7 +471,7 @@ fn classify_with_context(layers: &[Layer], l: &Layer) -> Option<(NamePart, f32, 
         p = f.parent;
     }
     let chosen = match (own, anc) {
-        // the skin of the mouth inside is not the skin of the face
+
         (Some(o), Some(a)) if is_skin_like(&o.0) && is_feature(&a.0) => Some(a),
         (Some(o), Some(a)) if o.1 < 0.6 && a.1 >= o.1 => Some(a),
         (Some(o), _) => Some(o),
@@ -504,12 +487,10 @@ fn classify_with_context(layers: &[Layer], l: &Layer) -> Option<(NamePart, f32, 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum NamePart {
     One(Part),
-    /// A part with a left and a right half, and the name doesn't say which one.
+
     Pair(Part, Part),
 }
 
-/// Your own naming rule: a layer whose name fits the pattern gets this tag.
-/// `*` stands for any letters ("eye*L" fits "Eye_big_L"); with no `*` the pattern fits any name that contains it. Capitals don't matter.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct NameRule {
     pub pattern: String,
@@ -524,7 +505,7 @@ pub fn rule_matches(pattern: &str, name: &str) -> bool {
     if !p.contains('*') {
         return n.contains(&p);
     }
-    // pieces between the stars must appear in order; the first and last stick to the ends when there is no star there
+
     let pieces: Vec<&str> = p.split('*').collect();
     let mut at = 0usize;
     for (i, piece) in pieces.iter().enumerate() {
@@ -548,12 +529,10 @@ pub fn rule_matches(pattern: &str, name: &str) -> bool {
     true
 }
 
-/// The first rule that fits a name.
 pub fn rule_for<'a>(rules: &'a [NameRule], name: &str) -> Option<&'a NameRule> {
     rules.iter().find(|r| rule_matches(&r.pattern, name))
 }
 
-/// Tag layers by your rules (and nothing else). Returns how many layers changed.
 #[cfg(test)]
 pub fn apply_rules(layers: &mut [Layer], rules: &[NameRule], overwrite: bool) -> usize {
     let mut n = 0;
@@ -599,13 +578,11 @@ pub fn save_rules(rules: &[NameRule]) {
     }
 }
 
-/// Suggest tags for layers that have none. `include_tagged`: also look at layers that already have one.
 #[cfg(test)]
 pub fn suggest(layers: &[Layer], doc_w: u32, doc_h: u32, include_tagged: bool) -> Vec<Suggestion> {
     suggest_with(layers, doc_w, doc_h, include_tagged, &[])
 }
 
-/// Like `suggest`, with your own naming rules first.
 pub fn suggest_with(layers: &[Layer], doc_w: u32, doc_h: u32, include_tagged: bool, rules: &[NameRule]) -> Vec<Suggestion> {
     let (dw, dh) = (doc_w.max(1) as f32, doc_h.max(1) as f32);
     let mut out = Vec::new();
@@ -618,13 +595,13 @@ pub fn suggest_with(layers: &[Layer], doc_w: u32, doc_h: u32, include_tagged: bo
             continue;
         }
         let bounds = layer_bounds(l, doc_w, doc_h);
-        // where is the paint: centre and size as shares of the page
+
         let geo = bounds.map(|(x0, y0, x1, y1)| {
             let (w, h) = ((x1 - x0) as f32 / dw, (y1 - y0) as f32 / dh);
             let (cx, cy) = ((x0 + x1) as f32 / 2.0 / dw, (y0 + y1) as f32 / 2.0 / dh);
             (cx, cy, w, h)
         });
-        // viewer's right is the character's left
+
         let side_from_place = |cx: f32| if cx > 0.5 { Part::EyeL } else { Part::EyeR };
         if let Some((np, conf, said)) = classify_with_context(layers, l) {
             let s = match np {
@@ -644,7 +621,7 @@ pub fn suggest_with(layers: &[Layer], doc_w: u32, doc_h: u32, include_tagged: bo
         let Some((cx, cy, w, h)) = geo else { continue };
         let off = (cx - 0.5).abs();
         let guess = if w < 0.2 && h < 0.07 && (0.12..0.45).contains(&cy) && off > 0.04 && h < w * 0.8 {
-            // thin and wide, high up, away from the middle: a brow when it is above eye height, else an eye
+
             if cy < 0.28 { Some((if cx > 0.5 { Part::BrowL } else { Part::BrowR }, "thin and wide, high on the face, to one side")) } else { Some((if cx > 0.5 { Part::EyeL } else { Part::EyeR }, "small and wide, on the face, to one side")) }
         } else if w < 0.18 && h < 0.09 && off < 0.04 && (0.3..0.6).contains(&cy) {
             Some((Part::Mouth, "small, in the middle of the face"))
@@ -661,8 +638,6 @@ pub fn suggest_with(layers: &[Layer], doc_w: u32, doc_h: u32, include_tagged: bo
     out
 }
 
-/// A layer whose name says one side but which lies clearly on the other side of its pair (an "eyelineR" drawn on the left eye) goes with the
-/// side it lies on: the names of a drawing are often a little wrong, and a part that sits on the wrong eye moves wrongly.
 fn fix_sides_by_place(layers: &[Layer], doc_w: u32, doc_h: u32, out: &mut [Suggestion]) {
     let dw = doc_w.max(1) as f32;
     let cx_of = |id: LayerId| -> Option<f32> {
@@ -677,8 +652,7 @@ fn fix_sides_by_place(layers: &[Layer], doc_w: u32, doc_h: u32, out: &mut [Sugge
             continue;
         }
         let (ma, mb) = (xa.iter().sum::<f32>() / xa.len() as f32, xb.iter().sum::<f32>() / xb.len() as f32);
-        // the left half is normally on the right of the picture, but some drawings are named the other way round (L is what the viewer
-        // sees on the left): the two groups say which way this drawing is. If they are not apart, there is nothing to go by.
+
         if (ma - mb).abs() < 0.01 {
             continue;
         }
@@ -698,9 +672,6 @@ fn fix_sides_by_place(layers: &[Layer], doc_w: u32, doc_h: u32, out: &mut [Sugge
     }
 }
 
-// ---------- pairs and the checklist ----------
-
-/// Left / right pairs: (the left half's tag, the left layer, the right layer).
 pub fn pairs(layers: &[Layer]) -> Vec<(Part, Option<LayerId>, Option<LayerId>)> {
     let find = |p: Part| layers.iter().find(|l| l.part == Some(p)).map(|l| l.id);
     Part::ALL
@@ -713,9 +684,9 @@ pub fn pairs(layers: &[Layer]) -> Vec<(Part, Option<LayerId>, Option<LayerId>)> 
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
-    /// Rigging will go badly without it.
+
     Needs,
-    /// Worth a look.
+
     Tip,
 }
 
@@ -723,7 +694,7 @@ pub enum Level {
 pub struct Check {
     pub level: Level,
     pub text: String,
-    /// The layer to jump to.
+
     pub jump: Option<LayerId>,
 }
 
@@ -737,7 +708,7 @@ pub fn checklist(layers: &[Layer]) -> Vec<Check> {
     }
     let find = |p: Part| layers.iter().find(|l| l.part == Some(p));
     if part_layers.iter().all(|l| l.part.is_none()) && !part_layers.is_empty() {
-        return v; // nothing is tagged: the other lines would only repeat this one
+        return v;
     }
     if find(Part::Face).is_none() {
         v.push(Check { level: Level::Tip, text: "No face base is tagged (the skin the eyes sit on)".into(), jump: None });
@@ -770,9 +741,6 @@ pub fn checklist(layers: &[Layer]) -> Vec<Check> {
     v
 }
 
-// ---------- tag templates ----------
-
-/// A set of tags by layer name, kept to use on another project with the same layer names.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Template {
     pub name: String,
@@ -783,8 +751,6 @@ pub fn template_from(name: &str, layers: &[Layer]) -> Template {
     Template { name: name.chars().filter(|c| !c.is_control()).take(40).collect(), tags: layers.iter().filter_map(|l| l.part.map(|p| (l.name.to_lowercase(), p))).collect() }
 }
 
-/// Put a template's tags on the layers with the same names (not the ones that already have a tag unless `overwrite`).
-/// Returns how many layers got a tag.
 pub fn apply_template(layers: &mut [Layer], t: &Template, overwrite: bool) -> usize {
     let mut n = 0;
     for l in layers.iter_mut().filter(|l| is_part_layer(l)) {
@@ -851,7 +817,6 @@ mod tests {
     use crate::doc::{Document, TILE};
     use std::sync::Arc;
 
-    /// A page 1000 x 1000 with a layer named `name` that has paint in the box (x0,y0)-(x1,y1).
     fn layer(d: &mut Document, name: &str, b: (usize, usize, usize, usize)) -> LayerId {
         let mut l = d.new_layer(name, LayerKind::Raster);
         let id = l.id;
@@ -976,7 +941,7 @@ mod tests {
         let s = suggest(&d.layers, 1000, 1000, true);
         assert_eq!(s.len(), 1);
         assert_eq!((s[0].layer, s[0].part), (id, Part::Mouth));
-        // folders and the paper are never suggested
+
         let mut f = d.new_layer("Hair", LayerKind::Group);
         f.part = None;
         d.layers.insert(0, f);
@@ -1007,7 +972,7 @@ mod tests {
         let c2 = checklist(&d.layers);
         assert!(!c2.iter().any(|c| c.text.contains("has no Eye")), "the pair is complete now");
         assert_eq!(pairs(&d.layers), vec![(Part::EyeL, Some(a), Some(b))]);
-        // a hidden tagged layer is pointed out and can be jumped to
+
         d.layers[ib].visible = false;
         let c3 = checklist(&d.layers);
         let hidden = c3.iter().find(|c| c.text.contains("hidden")).unwrap();
@@ -1073,23 +1038,23 @@ mod tests {
         layer(&mut d, "star sparkle 2", (10, 10, 50, 50));
         layer(&mut d, "Eye R", (300, 300, 400, 340));
         layer(&mut d, "Layer 7", (100, 700, 140, 740));
-        // suggestions put the rules first (with high confidence)
+
         let s = suggest_with(&d.layers, 1000, 1000, false, &rules);
         let by_name = |n: &str| s.iter().find(|x| d.layers.iter().any(|l| l.id == x.layer && l.name == n));
         assert_eq!(by_name("lashes top").unwrap().part, Part::EyeL);
         assert!(by_name("lashes top").unwrap().reason.contains("your rule"));
         assert_eq!(by_name("Eye R").unwrap().part, Part::EyeR, "the built-in names still work");
         assert!(by_name("Layer 7").is_none());
-        // applying only your rules
+
         let n = apply_rules(&mut d.layers, &rules, false);
         assert_eq!(n, 2);
         assert_eq!(d.layers.iter().find(|l| l.name == "Eye R").unwrap().part, None, "rules only: the built-in names are not used");
-        // tagged layers keep their tag unless asked
+
         let id = d.layers.iter().position(|l| l.name == "lashes top").unwrap();
         d.layers[id].part = Some(Part::Nose);
         assert_eq!(apply_rules(&mut d.layers, &rules, false), 0);
         assert_eq!(apply_rules(&mut d.layers, &rules, true), 1);
-        // kept in a file
+
         save_rules(&rules);
         assert_eq!(load_rules(), rules);
         std::fs::remove_file(rules_path()).ok();

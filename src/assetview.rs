@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A textured 3D prop (a game asset made by the Generate tab) as a picture you can turn: reads the .glb the AI helper wrote (points,
-// triangles, texture coordinates and the texture), and draws it with a small software renderer (depth buffer, texture, one light),
-// from any side, with the option to see the triangles. Also the numbers a game maker wants: triangles, size, texture.
-
 use image::{Rgba, RgbaImage};
 
 use crate::vrm::gltf::read_glb;
@@ -13,28 +9,26 @@ pub struct AssetMesh {
     pub uvs: Vec<[f32; 2]>,
     pub tris: Vec<[u32; 3]>,
     pub texture: Option<RgbaImage>,
-    /// The tangent space normal map that was baked from the fine mesh (it keeps the shape that the reduction of the triangles took away).
+
     pub normal: Option<RgbaImage>,
 }
 
-/// How the model is drawn.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum View {
-    /// With its colours and a light.
+
     #[default]
     Textured,
-    /// The direction of the surface in colours (red to the right, green up, blue to the viewer): a normal map of this view.
+
     Normals,
-    /// How far every point is: white is near, black is far.
+
     Depth,
 }
 
-/// What a game maker wants to know.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AssetStats {
     pub triangles: usize,
     pub vertices: usize,
-    /// Width, height and depth in the units of the file (metres).
+
     pub size: [f32; 3],
     pub texture: Option<(u32, u32)>,
     pub normal_map: bool,
@@ -86,7 +80,6 @@ impl AssetMesh {
         AssetStats { triangles: self.tris.len(), vertices: self.verts.len(), size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], texture: self.texture.as_ref().map(|t| t.dimensions()), normal_map: self.normal.is_some() }
     }
 
-    /// Scaled to a height in metres, with its feet on the floor (y is 0) and its middle over the origin (x and z).
     pub fn stand_on_floor(&mut self, height_m: f32) {
         let (lo, hi) = self.bounds();
         let s = height_m / (hi[1] - lo[1]).max(1e-6);
@@ -107,24 +100,19 @@ impl AssetMesh {
         (lo, hi)
     }
 
-    /// The model from a side: `yaw` turns it round the up axis, `pitch` tips it forward (degrees). `wire` draws the triangle edges.
     pub fn render(&self, yaw: f32, pitch: f32, w: u32, h: u32, wire: bool) -> RgbaImage {
         self.render_view(yaw, pitch, w, h, wire, View::Textured)
     }
 
-    /// The same, as colours, as the directions of the surface, or as depth.
     pub fn render_view(&self, yaw: f32, pitch: f32, w: u32, h: u32, wire: bool, view: View) -> RgbaImage {
         self.render_cam(&self.verts, &Camera::fit(self.bounds(), yaw, pitch, w, h), wire, view, None).0
     }
 
-    /// The model with its points at other places (a pose), seen by a camera. `tint` gives a colour to every point (the weights of a bone, for
-    /// example) instead of the texture. Also gives the depth of every pixel (`f32::MAX` where nothing is), for picking what is seen.
     pub fn render_cam(&self, verts: &[[f32; 3]], cam: &Camera, wire: bool, view: View, tint: Option<&[[u8; 3]]>) -> (RgbaImage, Vec<f32>) {
         let (img, depth, _) = self.render_full(verts, cam, wire, view, tint);
         (img, depth)
     }
 
-    /// The same, and the triangle that is seen in every pixel (`u32::MAX` where nothing is): what painting on the surface needs.
     pub fn render_full(&self, verts: &[[f32; 3]], cam: &Camera, wire: bool, view: View, tint: Option<&[[u8; 3]]>) -> (RgbaImage, Vec<f32>, Vec<u32>) {
         let (w, h) = (cam.w, cam.h);
         let background = match view {
@@ -145,21 +133,21 @@ impl AssetMesh {
         };
         for (ti, t) in self.tris.iter().enumerate() {
             let (a, b, c) = (pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]);
-            // the face's own direction (in the turned space), for the light, and which side faces the viewer
+
             let (e1, e2) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
             let area = e1[0] * e2[1] - e1[1] * e2[0];
             if area.abs() < 1e-6 {
                 continue;
             }
             let mut nrm = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], area];
-            // the direction of the surface as a viewer sees it: red to the right, green up, blue towards the viewer
+
             let view_normal = {
                 let l = (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]).sqrt().max(1e-9);
                 let n = [nrm[0] / l, -nrm[1] / l, -nrm[2] / l];
                 if n[2] < 0.0 { [-n[0], -n[1], -n[2]] } else { n }
             };
             let len = (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]).sqrt().max(1e-9);
-            // the screen has y downwards: turn the direction so that the one that faces the viewer is positive
+
             nrm = [nrm[0] / len, -nrm[1] / len, -nrm[2] / len];
             let facing = if area < 0.0 { 1.0 } else { -1.0 };
             let shade = 0.35 + 0.65 * (facing * (nrm[0] * light[0] + nrm[1] * light[1] + nrm[2] * light[2])).abs();
@@ -229,7 +217,6 @@ impl AssetMesh {
         (img, depth, ids)
     }
 
-    /// The place on the surface and the way the surface faces, under a pixel of a view, from the triangle that is seen there.
     pub fn surface_at(&self, verts: &[[f32; 3]], cam: &Camera, tri: usize, px: f32, py: f32) -> Option<([f32; 3], [f32; 3])> {
         let t = self.tris.get(tri)?;
         let (pa, pb, pc) = (verts[t[0] as usize], verts[t[1] as usize], verts[t[2] as usize]);
@@ -246,7 +233,7 @@ impl AssetMesh {
         let mut n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
         let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
         n = [n[0] / l, n[1] / l, n[2] / l];
-        // the side that faces the camera
+
         let to_cam = cam.unproject([px, py, -1e6]);
         let view = [to_cam[0] - p[0], to_cam[1] - p[1], to_cam[2] - p[2]];
         if n[0] * view[0] + n[1] * view[1] + n[2] * view[2] < 0.0 {
@@ -255,7 +242,6 @@ impl AssetMesh {
         Some((p, n))
     }
 
-    /// The texture coordinates of a pixel of a view, from the triangle that is seen there.
     pub fn uv_at(&self, verts: &[[f32; 3]], cam: &Camera, tri: usize, px: f32, py: f32) -> Option<[f32; 2]> {
         let t = self.tris.get(tri)?;
         let (a, b, c) = (cam.project(verts[t[0] as usize]), cam.project(verts[t[1] as usize]), cam.project(verts[t[2] as usize]));
@@ -271,7 +257,6 @@ impl AssetMesh {
     }
 }
 
-/// Where the model is looked at from: turned (`yaw` about the up axis, `pitch` tipped forward, degrees), zoomed and moved on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub centre: [f32; 3],
@@ -279,14 +264,14 @@ pub struct Camera {
     pub yaw: f32,
     pub pitch: f32,
     pub zoom: f32,
-    /// How far the picture is moved on the screen, in pixels.
+
     pub pan: [f32; 2],
     pub w: u32,
     pub h: u32,
 }
 
 impl Camera {
-    /// The whole model in view, from the front (yaw 0).
+
     pub fn fit(bounds: ([f32; 3], [f32; 3]), yaw: f32, pitch: f32, w: u32, h: u32) -> Camera {
         let (lo, hi) = bounds;
         let centre = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
@@ -294,12 +279,10 @@ impl Camera {
         Camera { centre, radius, yaw, pitch, zoom: 1.0, pan: [0.0; 2], w, h }
     }
 
-    /// Pixels per metre.
     pub fn scale(&self) -> f32 {
         (self.w.min(self.h) as f32) * 0.46 / self.radius * self.zoom
     }
 
-    /// The point on the screen and its depth (smaller is nearer).
     pub fn project(&self, v: [f32; 3]) -> [f32; 3] {
         let (sy, cy) = self.yaw.to_radians().sin_cos();
         let (sp, cp) = self.pitch.to_radians().sin_cos();
@@ -310,7 +293,6 @@ impl Camera {
         [self.w as f32 / 2.0 + self.pan[0] + x1 * s, self.h as f32 / 2.0 + self.pan[1] - y2 * s, -z2 * s]
     }
 
-    /// The place in space of a point of the screen at a depth (the way back from `project`).
     pub fn unproject(&self, p: [f32; 3]) -> [f32; 3] {
         let (sy, cy) = self.yaw.to_radians().sin_cos();
         let (sp, cp) = self.pitch.to_radians().sin_cos();
@@ -335,7 +317,6 @@ mod tests {
     use crate::vrm::gltf::Builder;
     use serde_json::json;
 
-    /// A box with a two-colour texture, as the helper writes it.
     pub(crate) fn box_glb() -> Vec<u8> {
         let mut b = Builder::new("test");
         let v: Vec<[f32; 3]> = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 2.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 2.0, 1.0], [0.0, 2.0, 1.0]];
@@ -351,7 +332,7 @@ mod tests {
         let mut png = Vec::new();
         tex.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
         b.png_texture(&png, "tex");
-        // a flat normal map (pointing straight out) as the second picture
+
         let flat = RgbaImage::from_pixel(4, 4, Rgba([128, 128, 255, 255]));
         let mut npng = Vec::new();
         flat.write_to(&mut std::io::Cursor::new(&mut npng), image::ImageFormat::Png).unwrap();
@@ -413,16 +394,16 @@ mod tests {
     #[test]
     fn the_normals_and_the_depth_of_a_view_are_pictures_of_the_shape() {
         let m = AssetMesh::from_glb(&box_glb()).unwrap();
-        // from the front the box shows one face: its normal points at the viewer (blue), and the model is all at one depth
+
         let n = m.render_view(0.0, 0.0, 120, 120, false, View::Normals);
         let mid = n.get_pixel(60, 60).0;
         assert!(mid[2] > 240 && (mid[0] as i32 - 128).abs() < 20 && (mid[1] as i32 - 128).abs() < 20, "{mid:?}");
         assert_eq!(n.get_pixel(0, 0).0, [128, 128, 255, 255], "the background is a flat normal");
-        // tipped over, a face that looks up or down shows (green far from the middle), and turned, one that looks to the side (red)
+
         let tilted = m.render_view(40.0, 30.0, 160, 160, false, View::Normals);
         assert!(tilted.pixels().any(|p| (p.0[1] as i32 - 128).abs() > 70), "a face that looks up or down");
         assert!(tilted.pixels().any(|p| (p.0[0] as i32 - 128).abs() > 70), "a face that looks to the side");
-        // depth: nearer is brighter; turned, one corner is nearer than the other
+
         let d = m.render_view(40.0, 0.0, 160, 160, false, View::Depth);
         let lit: Vec<u8> = d.pixels().filter(|p| p.0[0] > 0).map(|p| p.0[0]).collect();
         assert!(lit.len() > 1000 && lit.iter().max().unwrap() - lit.iter().min().unwrap() > 40, "depth varies across a turned box");
@@ -438,7 +419,7 @@ mod tests {
             let drawn = img.pixels().filter(|p| **p != bg).count();
             assert!(drawn > 1500, "yaw {yaw}: {drawn} pixels");
             assert!(img.get_pixel(0, 0) == &bg && img.get_pixel(159, 159) == &bg, "the corners stay empty");
-            // the texture is red on one half and blue on the other: both show somewhere (the box is turned so that its faces differ)
+
         }
         let img = m.render(30.0, 10.0, 160, 160, false);
         let red = img.pixels().filter(|p| p.0[0] > 100 && p.0[2] < 90).count();
@@ -454,8 +435,6 @@ mod tests {
     }
 }
 
-/// Looks at the two AI shapes of the example girl, side by side, when the files are on this computer:
-/// `cargo test --release compare_the_two_shapes -- --ignored`, picture in target/screens/shapes_compare.png.
 #[test]
 #[ignore]
 fn compare_the_two_shapes() {

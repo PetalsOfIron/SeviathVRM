@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Draw tab: selection (rectangle, ellipse, magic wand, lasso, polygon lasso), quick mask,
-// paint bucket and lasso fill, move & transform, live symmetry and their option panels.
-// The canvas calls `tool_input` before painting and `tool_overlay` after the picture is drawn.
-
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, CursorIcon, Key, Layout, Margin, Mesh, Modifiers, Pos2, Rect, Response, RichText,
     Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, pos2, vec2,
@@ -19,7 +15,6 @@ use crate::theme::*;
 use crate::transform::{Floating, Homography};
 use crate::widgets::{self, icon_button, section_title, segmented};
 
-/// Name of the temporary layer that holds the quick mask.
 pub const QUICK_MASK: &str = "Quick mask";
 const QM_COLOR: [u8; 3] = [230, 40, 70];
 
@@ -44,7 +39,7 @@ struct XfDrag {
     corners: [Pos2; 4],
     ctrl: bool,
     alt: bool,
-    /// Move tool used straight on the canvas: put the picture down when the pointer lifts.
+
     quick: bool,
 }
 
@@ -64,7 +59,7 @@ pub struct ToolState {
     pub wand_tol: u8,
     pub wand_contiguous: bool,
     pub wand_all: bool,
-    /// Grow / shrink / feather buttons work by this many pixels.
+
     pub edit_px: f32,
     pub fill: FillOpts,
     pub fill_lasso: bool,
@@ -78,7 +73,7 @@ pub struct ToolState {
     tex: Option<TextureHandle>,
     ants: (u64, Vec<Vec<Pos2>>),
     qm_return: Option<LayerId>,
-    /// Where the last brush stroke ended (Shift + click draws a straight line from there).
+
     pub last_end: Option<Pos2>,
     pub notice: Option<String>,
 }
@@ -114,7 +109,7 @@ impl Default for ToolState {
 }
 
 impl ToolState {
-    /// Another document: keep the tool options, drop everything in progress.
+
     pub fn new_document(&mut self, w: u32, h: u32) {
         self.sym.cx = (w / 2) as f32;
         self.sym.cy = (h / 2) as f32;
@@ -166,7 +161,6 @@ impl DrawState {
         self.tools.notice = Some(s.into());
     }
 
-    /// The picture the wand and the bucket look at.
     fn reference(&self, all: bool) -> image::RgbaImage {
         if all {
             crate::files::flatten(&self.doc)
@@ -175,8 +169,6 @@ impl DrawState {
             crate::files::layer_rgba(&self.doc.layers[li], 0, 0, self.doc.w, self.doc.h)
         }
     }
-
-    // ---------- Selection actions ----------
 
     fn set_selection(&mut self, new: Option<Selection>, how: Combine, label: &str) {
         let (w, h) = (self.doc.w, self.doc.h);
@@ -236,7 +228,6 @@ impl DrawState {
         }
     }
 
-    /// Delete key: empty the selected area of the layer (the whole layer when nothing is selected).
     pub fn clear_selected(&mut self) {
         let Some(li) = self.paintable_layer() else { return };
         let name = self.doc.layers[li].name.clone();
@@ -259,7 +250,6 @@ impl DrawState {
         self.label_hint = Some(format!("Clear · {name}"));
     }
 
-    /// Fill the selected area (or the whole layer) with the main color.
     pub fn fill_selected(&mut self) {
         let Some(li) = self.paintable_layer() else { return };
         let (w, h) = (self.doc.w, self.doc.h);
@@ -278,9 +268,6 @@ impl DrawState {
         self.label_hint = Some(format!("Fill · {name}"));
     }
 
-    // ---------- Quick mask ----------
-
-    /// Q: show the selection as a red layer you paint on (brush adds, eraser removes); Q again turns it back.
     pub fn toggle_quick_mask(&mut self) {
         let (w, h) = (self.doc.w, self.doc.h);
         if let Some(qi) = self.quick_mask_idx() {
@@ -318,9 +305,6 @@ impl DrawState {
         self.label_hint = Some("Quick mask on".into());
     }
 
-    // ---------- Move & transform ----------
-
-    /// Lift the selection (or the layer) so it can be moved, scaled, turned and distorted.
     pub fn start_transform(&mut self) -> bool {
         if self.tools.floating.is_some() {
             return true;
@@ -362,7 +346,6 @@ impl DrawState {
         self.tools.floating.is_some()
     }
 
-    /// Screen positions of the 4 corners and 4 edge middles.
     fn handles(&self) -> Option<([Pos2; 4], [Pos2; 4])> {
         let f = self.tools.floating.as_ref()?;
         let c = f.corners.map(|p| self.view.doc_to_screen(p));
@@ -415,12 +398,12 @@ impl DrawState {
                 });
             }
             Handle::Corner(i) if x.ctrl => {
-                // free distort / perspective: only this corner moves
+
                 f.corners = s;
                 f.corners[i] = s[i] + delta;
             }
             Handle::Edge(i) if x.ctrl => {
-                // skew: the edge slides along itself
+
                 let (a, b) = (i, (i + 1) % 4);
                 let dir = (s[b] - s[a]).normalized();
                 let along = dir * delta.dot(dir);
@@ -429,7 +412,7 @@ impl DrawState {
                 f.corners[b] = s[b] + along;
             }
             Handle::Corner(_) | Handle::Edge(_) => {
-                // scale in the picture's own directions, from the opposite side (or the middle with Alt)
+
                 let u = (s[1] - s[0]).normalized();
                 let v = (s[3] - s[0]).normalized();
                 let ctr = (s.iter().fold(Vec2::ZERO, |a, c| a + c.to_vec2()) / 4.0).to_pos2();
@@ -447,10 +430,10 @@ impl DrawState {
                 let mut fx = if g0.x.abs() > 0.5 { g1.x / g0.x } else { 1.0 };
                 let mut fy = if g0.y.abs() > 0.5 { g1.y / g0.y } else { 1.0 };
                 match x.handle {
-                    Handle::Edge(i) if i % 2 == 0 => fx = 1.0, // top / bottom edge: height only
-                    Handle::Edge(_) => fy = 1.0,              // left / right edge: width only
+                    Handle::Edge(i) if i % 2 == 0 => fx = 1.0,
+                    Handle::Edge(_) => fy = 1.0,
                     _ if shift => {
-                        // keep the proportions
+
                         let k = if fx.abs() > fy.abs() { fx } else { fy };
                         fx = k.abs() * fx.signum();
                         fy = k.abs() * fy.signum();
@@ -465,10 +448,6 @@ impl DrawState {
         }
     }
 
-    // ---------- Canvas input ----------
-
-    /// Handles the pointer for selection, fill, move and the symmetry center.
-    /// Returns true when it used the pointer (so the brush must not paint).
     pub(super) fn tool_input(&mut self, resp: &Response, ctx: &egui::Context) -> bool {
         let (pressed, released, down, mods, latest, origin, double) = ctx.input(|i| {
             (
@@ -486,7 +465,6 @@ impl DrawState {
         let to_doc = move |p: Pos2| view.screen_to_doc(p);
         let painting = matches!(self.tool, Tool::Brush | Tool::Eraser | Tool::Smudge);
 
-        // the symmetry center can be dragged while a brush is picked
         if self.tools.sym.on() && painting {
             let c = self.view.doc_to_screen(pos2(self.tools.sym.cx, self.tools.sym.cy));
             if pressed && over && latest.is_some_and(|p| p.distance(c) < 11.0) && self.stroke.is_none() {
@@ -616,7 +594,6 @@ impl DrawState {
         }
     }
 
-    /// Lasso selection / lasso fill drawn by dragging.
     fn freehand(&mut self, start: bool, down: bool, latest: Option<Pos2>, mods: Modifiers, fill: bool) {
         if start {
             if let Some(p) = latest {
@@ -690,8 +667,6 @@ impl DrawState {
         }
         self.label_hint = Some(format!("Fill · {name}"));
     }
-
-    // ---------- Keys ----------
 
     pub(super) fn tool_shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() {
@@ -771,8 +746,6 @@ impl DrawState {
         }
     }
 
-    // ---------- Drawing on the canvas ----------
-
     pub(super) fn tool_overlay(&mut self, ui: &Ui, p: &egui::Painter, rect: Rect) {
         let ctx = ui.ctx().clone();
         self.grad_overlay(&ctx, p);
@@ -783,7 +756,6 @@ impl DrawState {
         let light = Stroke::new(1.0, Color32::WHITE);
         let march = if self.set.reduced_motion { 0.0 } else { (now * 12.0 % 8.0) as f32 };
 
-        // the project's guide lines
         if self.set.show_guides {
             let (dw, dh) = (self.doc.w as f32, self.doc.h as f32);
             for g in &self.doc.meta.guides {
@@ -794,7 +766,6 @@ impl DrawState {
             }
         }
 
-        // symmetry axes and center
         if self.tools.sym.on() {
             let reach = (self.doc.w as f32).hypot(self.doc.h as f32) * 1.5;
             for [a, b] in self.tools.sym.axis_lines(reach) {
@@ -808,7 +779,6 @@ impl DrawState {
             p.circle_filled(c, 2.0, VENOM);
         }
 
-        // marching ants
         let qm = self.quick_mask_idx().is_some();
         if let (Some(sel), false, false) = (&self.doc.selection, self.tools.floating.is_some(), qm) {
             if self.tools.ants.0 != sel.id {
@@ -826,7 +796,6 @@ impl DrawState {
             }
         }
 
-        // the shape being dragged out
         if let Some(g) = &self.tools.gesture {
             let pts: Vec<Pos2> = match self.tool {
                 Tool::Select if g.pts.len() >= 2 => {
@@ -862,7 +831,6 @@ impl DrawState {
             }
         }
 
-        // the floating picture and its handles
         if let Some(f) = &self.tools.floating {
             if self.tools.tex.is_none() {
                 self.tools.tex = Some(ctx.load_texture("floating", f.preview(2048), TextureOptions::LINEAR));
@@ -897,7 +865,7 @@ impl DrawState {
                     p.rect_stroke(r, CornerRadius::same(2), Stroke::new(1.2, EMERALD_DEEP), StrokeKind::Outside);
                 }
             }
-            // cursor that says what a drag here will do
+
             if let Some(hp) = ctx.input(|i| i.pointer.hover_pos()).filter(|h| rect.contains(*h)) {
                 if self.tool == Tool::Move {
                     let icon = match self.tools.xf.as_ref().map(|x| x.handle).or_else(|| self.handle_at(hp)) {
@@ -912,9 +880,6 @@ impl DrawState {
         }
     }
 
-    // ---------- Panels ----------
-
-    /// Left panel for the selection, fill and move tools.
     pub(super) fn tool_options(&mut self, ui: &mut Ui) {
         section_title(ui, self.tool.name());
         ui.add_space(4.0);
@@ -1118,7 +1083,6 @@ impl DrawState {
         }
     }
 
-    /// Floating bar above the view bar while something is selected or being transformed.
     pub(super) fn selection_bar(&mut self, ui: &mut Ui, rect: Rect) {
         let show = self.doc.selection.is_some() || self.tools.floating.is_some() || self.quick_mask_idx().is_some();
         if !show || self.stroke.is_some() {
@@ -1144,7 +1108,6 @@ impl DrawState {
         });
     }
 
-    /// The symmetry button in the view bar and its little window.
     pub(super) fn symmetry_button(&mut self, ui: &mut Ui) {
         let on = self.tools.sym.on();
         let tip = format!("Symmetry: {}", self.tools.sym.mode.label());
@@ -1206,7 +1169,6 @@ impl DrawState {
         self.tools.sym_open = open;
     }
 
-    /// Small help text over the canvas while drawing a polygon or when something can't be done.
     pub(super) fn tool_notice(&self) -> Option<&str> {
         self.tools.notice.as_deref()
     }

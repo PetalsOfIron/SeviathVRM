@@ -1,20 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// OKLab / OKLCh color math (Björn Ottosson's OKLab, public domain). Mixing colors here keeps
-// the middle of a blend clean: blue to yellow goes through green, not gray.
-
-/// sRGB 0..1 → linear light.
 #[inline]
 pub fn to_linear(c: f32) -> f32 {
     if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
-/// linear light → sRGB 0..1.
 #[inline]
 pub fn to_srgb(c: f32) -> f32 {
     if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
-/// sRGB 0..1 → OKLab [L, a, b].
 pub fn rgb_to_oklab(rgb: [f32; 3]) -> [f32; 3] {
     let (r, g, b) = (to_linear(rgb[0]), to_linear(rgb[1]), to_linear(rgb[2]));
     let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
@@ -27,7 +21,6 @@ pub fn rgb_to_oklab(rgb: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-/// OKLab → linear sRGB (may be outside 0..1 for colors outside the gamut).
 pub fn oklab_to_linear(lab: [f32; 3]) -> [f32; 3] {
     let l = lab[0] + 0.396_337_78 * lab[1] + 0.215_803_76 * lab[2];
     let m = lab[0] - 0.105_561_346 * lab[1] - 0.063_854_17 * lab[2];
@@ -40,13 +33,11 @@ pub fn oklab_to_linear(lab: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-/// OKLab → sRGB 0..1, clamped.
 pub fn oklab_to_rgb(lab: [f32; 3]) -> [f32; 3] {
     let lin = oklab_to_linear(lab);
     [to_srgb(lin[0].clamp(0.0, 1.0)), to_srgb(lin[1].clamp(0.0, 1.0)), to_srgb(lin[2].clamp(0.0, 1.0))]
 }
 
-/// OKLab → polar [L, chroma, hue in degrees 0..360).
 pub fn lab_to_lch(lab: [f32; 3]) -> [f32; 3] {
     let h = lab[2].atan2(lab[1]).to_degrees();
     [lab[0], (lab[1] * lab[1] + lab[2] * lab[2]).sqrt(), if h < 0.0 { h + 360.0 } else { h }]
@@ -61,8 +52,6 @@ fn in_gamut(lin: [f32; 3]) -> bool {
     lin.iter().all(|v| (-0.0005..=1.0005).contains(v))
 }
 
-/// OKLCh → sRGB 0..1. A color outside what screens can show keeps its lightness and hue and
-/// loses chroma until it fits.
 pub fn lch_to_rgb_fit(lch: [f32; 3]) -> [f32; 3] {
     let [l, c, h] = lch;
     let l = l.clamp(0.0, 1.0);
@@ -97,7 +86,7 @@ mod tests {
                 assert!((back[k] - c[k]).abs() < 0.002, "{c:?} -> {back:?}");
             }
         }
-        // white has L = 1, black L = 0
+
         assert!((rgb_to_oklab([1.0, 1.0, 1.0])[0] - 1.0).abs() < 1e-3);
         assert!(rgb_to_oklab([0.0; 3])[0].abs() < 1e-3);
     }
@@ -108,14 +97,14 @@ mod tests {
         let b = rgb_to_oklab([1.0, 1.0, 0.0]);
         let mid = oklab_to_rgb([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0]);
         let rgb_mid = [0.5f32, 0.5, 0.5];
-        // plain RGB averaging gives exactly gray; OKLab stays colorful
+
         let spread = |c: [f32; 3]| c.iter().cloned().fold(0.0f32, f32::max) - c.iter().cloned().fold(1.0f32, f32::min);
         assert!(spread(mid) > 0.2 && spread(rgb_mid) < 0.01, "{mid:?}");
     }
 
     #[test]
     fn out_of_gamut_loses_chroma_only() {
-        let c = lch_to_rgb_fit([0.7, 0.4, 150.0]); // far too colorful
+        let c = lch_to_rgb_fit([0.7, 0.4, 150.0]);
         assert!(c.iter().all(|v| (0.0..=1.0).contains(v)));
         let back = lab_to_lch(rgb_to_oklab(c));
         assert!((back[0] - 0.7).abs() < 0.03, "lightness kept: {back:?}");

@@ -1,20 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Skin weights that an AI worked out for the 3D shape of a character (Make-It-Animatable, `tools/ai/rig_mia.py`): for every point of the
-// shape, which bones move it and how much. The AI names its bones the Mixamo way; here they are turned into the names of the VRM
-// skeleton, and a bone that the character does not have gives its share to the bone above it.
-
 use std::collections::HashMap;
 
-/// The weights of every point of a shape.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AiSkin {
-    /// The bones the weights talk about, by VRM name ("leftUpperArm"...).
+
     pub names: Vec<String>,
-    /// For every point: bone number (in `names`) and share.
+
     pub weights: Vec<Vec<(u16, f32)>>,
 }
 
-/// The VRM name of a Mixamo bone ("LeftForeArm" is "leftLowerArm").
 pub fn vrm_name(mixamo: &str) -> Option<String> {
     let m = mixamo.strip_prefix("mixamorig:").unwrap_or(mixamo);
     let (side, rest) = if let Some(r) = m.strip_prefix("Left") {
@@ -44,7 +38,7 @@ pub fn vrm_name(mixamo: &str) -> Option<String> {
     if !body.is_empty() {
         return Some(if side.is_empty() { body.to_string() } else { format!("{side}{body}") });
     }
-    // fingers: LeftHandThumb1, RightHandPinky3...
+
     let f = rest.strip_prefix("Hand")?;
     let (finger, n) = f.split_at(f.len().checked_sub(1)?);
     let finger = match finger {
@@ -67,7 +61,6 @@ pub fn vrm_name(mixamo: &str) -> Option<String> {
     (!side.is_empty()).then(|| format!("{side}{finger}{seg}"))
 }
 
-/// The bone above a VRM bone, for a character that does not have it.
 pub fn fallback(name: &str) -> Option<String> {
     let side = if name.starts_with("left") {
         "left"
@@ -100,7 +93,7 @@ pub fn fallback(name: &str) -> Option<String> {
 }
 
 impl AiSkin {
-    /// Read the answer of the helper (its JSON).
+
     pub fn from_json(text: &str) -> Result<AiSkin, String> {
         let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("The skin weights are not readable: {e}"))?;
         let names: Vec<String> = v["names"].as_array().ok_or("The answer has no bone names.")?.iter().map(|n| vrm_name(n.as_str().unwrap_or("")).unwrap_or_default()).collect();
@@ -121,8 +114,6 @@ impl AiSkin {
         Ok(AiSkin { names, weights })
     }
 
-    /// The weights of a point for the bones of a character: `slot` gives the number of a bone by its VRM name. A bone the character does not have
-    /// gives its share to the bone above it; what is left over goes to `default`.
     pub fn weights_for(&self, point: usize, slot: &HashMap<String, usize>, default: usize) -> Vec<(usize, f32)> {
         let Some(row) = self.weights.get(point) else { return Vec::new() };
         let mut acc: Vec<(usize, f32)> = Vec::new();
@@ -188,7 +179,7 @@ mod tests {
         assert!((get(3) - 0.3).abs() < 1e-5, "a finger goes to the hand");
         assert!((get(1) - 0.2).abs() < 1e-5);
         assert!((w.iter().map(|a| a.1).sum::<f32>() - 1.0).abs() < 1e-5);
-        // the toes of a character without toes and without feet: the default bone
+
         let w2 = skin.weights_for(1, &slot, 0);
         assert_eq!(w2, vec![(0, 1.0)]);
         assert!(skin.weights_for(99, &slot, 0).is_empty());

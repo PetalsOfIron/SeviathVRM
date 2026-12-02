@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// New-project setup: the built-in templates, your own templates (saved as small JSON files you
-// can share), and building the empty document from the choices made in the dialog.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,7 +16,7 @@ pub struct BuiltIn {
     pub h: u32,
     pub dpi: u32,
     pub guides: GuidePreset,
-    /// Start with the tagged folder structure for rigging.
+
     pub rig: bool,
 }
 
@@ -52,7 +49,7 @@ pub const DPI_CHOICES: [u32; 5] = [72, 96, 150, 300, 600];
 pub enum Background {
     Paper([u8; 3]),
     Transparent,
-    /// A top-to-bottom two-color start on its own layer above the paper.
+
     Gradient { top: [u8; 3], bottom: [u8; 3] },
 }
 
@@ -68,15 +65,15 @@ pub struct NewProject {
     pub w: u32,
     pub h: u32,
     pub dpi: u32,
-    /// The unit width and height are typed in.
+
     pub unit: Unit,
     pub bg: Background,
     pub guides: GuidePreset,
     pub rig_starter: bool,
-    /// Color profile id (see colorprofiles.rs).
+
     pub rgb_profile: String,
     pub notes: String,
-    /// Typed as "hair, commission".
+
     pub tags: String,
 }
 
@@ -131,13 +128,11 @@ impl NewProject {
         self.tags = t.tags.clone();
     }
 
-    /// Width / height in the chosen unit, and back.
     pub fn size_in_unit(&self) -> (f32, f32) {
         (self.unit.from_px(self.w as f32, self.dpi), self.unit.from_px(self.h as f32, self.dpi))
     }
 }
 
-/// A saved set of choices (not the name of the project).
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Template {
     pub name: String,
@@ -202,7 +197,6 @@ pub fn read_file(path: &Path) -> Result<Template, String> {
     Ok(t)
 }
 
-/// "A full layer takes 46 MB" and a warning for very large canvases.
 pub fn memory_text(w: u32, h: u32) -> (String, bool) {
     let px = w as f64 * h as f64;
     let mb = px * 4.0 / (1u64 << 20) as f64;
@@ -214,9 +208,6 @@ pub fn memory_text(w: u32, h: u32) -> (String, bool) {
     (s, big)
 }
 
-// ---------- Building the document ----------
-
-/// (name, tag color, layers inside)
 const RIG_STARTER: &[(&str, u8, &[&str])] = &[
     ("Hair front", 3, &["Fringe", "Side hair"]),
     ("Brows", 1, &["Brow L", "Brow R"]),
@@ -280,7 +271,7 @@ pub fn build(np: &NewProject) -> Document {
         Background::Paper(c) => doc.paper = Background::color32(*c),
         Background::Transparent => paper.visible = false,
         Background::Gradient { top, bottom } => {
-            // the paper stays under it, white; the gradient is a normal layer you can edit or delete
+
             let mut g = doc.new_layer("Background gradient", LayerKind::Raster);
             g.tiles = gradient_tiles(w, h, *top, *bottom);
             g.rev += 1;
@@ -351,7 +342,7 @@ mod tests {
         let mut again = NewProject::default();
         again.use_template(&listed[0]);
         assert_eq!((again.w, again.h, again.dpi, again.guides, again.bg), (1234, 4321, 150, GuidePreset::Golden, np.bg.clone()));
-        // a template file shared from somewhere else is read safely
+
         let shared = dir.join("shared.json");
         std::fs::write(&shared, r#"{"name":"  Big  ","w":9999999,"h":5,"dpi":0,"bg":"Transparent","guides":"nonsense","rig_starter":true,"tags":""}"#).unwrap();
         let r = read_file(&shared).unwrap();

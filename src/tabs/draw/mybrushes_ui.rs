@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The "My brush" tools in the brush panel: save the brush you are holding to My brushes with its
-// credit and license, share it as a brush card or file, bring brushes in, remix, and make a stamp
-// brush from a picture or from what you have selected.
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Color32, RichText, Ui, vec2};
 
@@ -14,7 +10,6 @@ use crate::brush::{BrushSettings, CATEGORIES, Preset, Tip};
 use crate::theme::*;
 use crate::widgets::{self, section_title};
 
-/// A saved brush as a brush-list entry (the names live as long as the program, they are few).
 pub fn preset_of(b: &UserBrush) -> Preset {
     let leak = |s: &str| -> &'static str { Box::leak(s.to_owned().into_boxed_str()) };
     let about = if b.about.is_empty() && !b.author.is_empty() { format!("By {}", b.author) } else { b.about.clone() };
@@ -34,7 +29,7 @@ fn card_picture(b: &UserBrush) -> image::RgbaImage {
 }
 
 impl DrawState {
-    /// Read the saved brushes again and rebuild the brush list.
+
     pub fn reload_user_brushes(&mut self) {
         self.lib.user = userlib::load_all_in(&userlib::dir());
         let mut all = crate::brush::presets();
@@ -47,7 +42,6 @@ impl DrawState {
         UserBrush { settings: self.lib.mem[sl].s.clone(), ..self.lib.meta.clone() }.sanitized()
     }
 
-    /// Save the brush in hand to My brushes (a new name makes a new brush, the same name replaces it).
     pub fn save_current_brush(&mut self) {
         let b = self.current_user_brush();
         match userlib::save_in(&userlib::dir(), &b) {
@@ -93,7 +87,6 @@ impl DrawState {
         };
     }
 
-    /// The painted pixels of the selection on the selected layer, as a picture (only what is inside the selection).
     fn selection_picture(&mut self, what: &str) -> Option<image::RgbaImage> {
         let Some(sel) = self.doc.selection.as_ref() else {
             self.lib.status = format!("Select something first (with the selection tools) and I will make {what} from it.");
@@ -117,14 +110,12 @@ impl DrawState {
         Some(img)
     }
 
-    /// Reload the materials library from disk.
     pub fn reload_materials(&mut self) {
         let dir = userlib::materials_dir();
         self.lib.textures = userlib::list_materials_in(&dir, "textures");
         self.lib.stamps = userlib::list_materials_in(&dir, "tips");
     }
 
-    /// Make the picture the texture of the brush in hand (repeating), and keep it in the library.
     pub fn use_texture(&mut self, img: &image::RgbaImage) {
         let sl = slot(self.tool);
         let Some(mut t) = TipImage::from_picture(img) else {
@@ -160,7 +151,6 @@ impl DrawState {
         }
     }
 
-    /// A stamp from the pixels of the selection on the selected layer (what is painted there, or its darkness).
     pub fn tip_from_selection(&mut self) {
         let sl = slot(self.tool);
         let Some(img) = self.selection_picture("a stamp") else { return };
@@ -204,7 +194,7 @@ impl DrawState {
     pub(super) fn my_brush_section(&mut self, ui: &mut Ui) {
         let sl = slot(self.tool);
         if sl == 1 {
-            return; // erasers are not saved here
+            return;
         }
         egui::CollapsingHeader::new(RichText::new("My brush").size(13.0).strong().color(TEXT)).default_open(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);

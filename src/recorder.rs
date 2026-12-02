@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The session recorder. It films the picture itself (all layers and the paper, as the finished picture
-// looks), never the app window: no panels, no cursor. Timelapse adds one frame after every finished
-// change, real time takes frames at a steady rate. Frames are drawn and encoded to H.264 on a background
-// thread and written straight into an .mp4 file, so a long session never fills the memory.
-
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -20,9 +15,9 @@ use crate::history::DocState;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RecMode {
-    /// One frame after every finished change: hours become a short clip.
+
     Timelapse,
-    /// Frames at a steady rate while you draw.
+
     RealTime,
 }
 
@@ -31,9 +26,9 @@ pub const QUALITIES: [(u32, &str); 4] = [(720, "720p (small file)"), (1080, "108
 #[derive(Clone, Copy, Debug)]
 pub struct RecConfig {
     pub mode: RecMode,
-    /// The longest side of the video, pixels.
+
     pub max_side: u32,
-    /// Timelapse: frames per second of the finished video. Real time: frames taken per second.
+
     pub fps: u32,
 }
 
@@ -45,7 +40,7 @@ impl Default for RecConfig {
 
 enum Msg {
     Frame(Box<(u32, u32, DocState)>),
-    /// The picture did not change: the last frame again.
+
     Repeat,
     Finish,
 }
@@ -57,7 +52,6 @@ struct Shared {
     error: Mutex<Option<String>>,
 }
 
-/// A recording in progress.
 pub struct Session {
     tx: SyncSender<Msg>,
     handle: Option<JoinHandle<()>>,
@@ -65,10 +59,10 @@ pub struct Session {
     pub cfg: RecConfig,
     pub path: PathBuf,
     pub paused: bool,
-    /// Seconds spent recording (pauses are not counted).
+
     pub elapsed: f64,
     last_tick: Option<f64>,
-    /// Real time: the document revision of the last frame.
+
     last_rev: u64,
     next_frame_at: f64,
 }
@@ -80,7 +74,6 @@ pub struct Finished {
     pub seconds: f32,
 }
 
-/// The size of the video for a picture: fits `max_side`, never bigger than the picture, both sides even.
 pub fn video_size(w: u32, h: u32, max_side: u32) -> (u32, u32) {
     let k = (max_side as f32 / w.max(h).max(1) as f32).min(1.0);
     let even = |v: f32| ((v.round() as u32).max(16) / 2) * 2;
@@ -92,7 +85,6 @@ fn temp_path() -> PathBuf {
     std::env::temp_dir().join(format!("seviath_recording_{}_{}.mp4", std::process::id(), N.fetch_add(1, Ordering::Relaxed)))
 }
 
-/// The picture of a state as plain RGB, fitted into `out` on white (the video never has see-through parts).
 fn frame_rgb(w: u32, h: u32, s: DocState, out: (u32, u32)) -> Vec<u8> {
     let mut d = Document::from_parts(w, h, s.paper, s.layers);
     d.filter_presets = s.presets;
@@ -139,7 +131,7 @@ impl Writer {
             .skip_frames(false)
             .intra_frame_period(IntraFramePeriod::from_num_frames(fps * 2));
         let enc = Encoder::with_api_config(OpenH264API::from_source(), cfg).map_err(|e| format!("The video encoder didn't start: {e}"))?;
-        // the muxer keeps a pointer to itself, so it must stay where it is
+
         let mut mux = Box::new(minimp4::Mp4Muxer::new(BufWriter::new(file)));
         mux.init_video(size.0 as i32, size.1 as i32, false, "SeviathStudio");
         mux.write_comment("Drawn in SeviathStudio");
@@ -194,7 +186,7 @@ fn work(rx: mpsc::Receiver<Msg>, mut w: Writer, shared: Arc<Shared>) {
 }
 
 impl Session {
-    /// Start a recording of a picture of this size. `first` is the picture as it is now.
+
     pub fn start(cfg: RecConfig, w: u32, h: u32, first: DocState, now: f64) -> Result<Session, String> {
         let size = video_size(w, h, cfg.max_side);
         let path = temp_path();
@@ -202,7 +194,7 @@ impl Session {
         let (tx, rx) = mpsc::sync_channel::<Msg>(12);
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
         let (sh, p2, fps) = (shared.clone(), path.clone(), cfg.fps.clamp(1, 60));
-        // the muxer is made on its own thread (it can't be moved between threads)
+
         let handle = std::thread::Builder::new()
             .name("recorder".into())
             .spawn(move || match Writer::new(&p2, size, fps) {
@@ -221,7 +213,6 @@ impl Session {
         Ok(s)
     }
 
-    /// Add a frame (the timelapse calls this after every finished change).
     pub fn push(&mut self, w: u32, h: u32, state: DocState) {
         if self.paused {
             return;
@@ -234,8 +225,6 @@ impl Session {
         }
     }
 
-    /// Real time: call every frame of the app. Takes a frame when it is time; a new picture when
-    /// something changed (`rev`), otherwise the last one again.
     pub fn tick(&mut self, now: f64, rev: u64, snapshot: impl FnOnce() -> (u32, u32, DocState)) {
         if let Some(t) = self.last_tick.replace(now) {
             if !self.paused {
@@ -269,15 +258,13 @@ impl Session {
         self.shared.error.lock().unwrap().clone()
     }
 
-    /// Length of the finished video so far, seconds.
     pub fn video_seconds(&self) -> f32 {
         self.frames() as f32 / self.cfg.fps.max(1) as f32
     }
 
-    /// Stop: the last picture is held for a second, then the file is closed.
     pub fn finish(mut self, last: Option<(u32, u32, DocState)>) -> Result<Finished, String> {
         if let Some((w, h, s)) = last {
-            // blocking here is fine: the user pressed Stop
+
             let _ = self.tx.send(Msg::Frame(Box::new((w, h, s))));
         }
         for _ in 0..self.cfg.fps.min(30) {
@@ -295,7 +282,6 @@ impl Session {
         Ok(Finished { path: self.path.clone(), frames, dropped: self.shared.dropped.load(Ordering::Relaxed), seconds: frames as f32 / self.cfg.fps.max(1) as f32 })
     }
 
-    /// Throw the recording away.
     pub fn cancel(mut self) {
         let _ = self.tx.send(Msg::Finish);
         if let Some(h) = self.handle.take() {
@@ -305,7 +291,6 @@ impl Session {
     }
 }
 
-/// Move the finished file to where the user wants it (a copy when it is on another drive).
 pub fn deliver(from: &Path, to: &Path) -> Result<(), String> {
     if std::fs::rename(from, to).is_ok() {
         return Ok(());
@@ -320,7 +305,7 @@ mod tests {
     use super::*;
 
     fn state_with_line(d: &mut Document, n: i32) -> DocState {
-        // paint a bar into the first pixel layer
+
         let l = d.layers.iter_mut().find(|l| l.kind == crate::doc::LayerKind::Raster).unwrap();
         let mut t = vec![eframe::egui::Color32::TRANSPARENT; crate::doc::TILE * crate::doc::TILE];
         for y in 10..30 {
@@ -364,7 +349,7 @@ mod tests {
         let z = find(b"stsz").expect("a sample table");
         let samples = u32::from_be_bytes([bytes[z + 12], bytes[z + 13], bytes[z + 14], bytes[z + 15]]);
         assert_eq!(samples, done.frames, "every frame is in the file");
-        // moving it
+
         let to = std::env::temp_dir().join(format!("seviath_rec_test_{}.mp4", std::process::id()));
         deliver(&done.path, &to).unwrap();
         assert!(to.exists() && !done.path.exists());
@@ -376,7 +361,7 @@ mod tests {
         let mut d = crate::files::testdoc::sample();
         let mut s = Session::start(RecConfig { mode: RecMode::RealTime, fps: 10, max_side: 120 }, d.w, d.h, d.snapshot(), 0.0).unwrap();
         let mut snaps = 0;
-        // two seconds of app frames at 60 per second; the picture changes once
+
         for i in 1..=120 {
             let now = i as f64 / 60.0;
             let rev = if i > 60 { 1 } else { 0 };
@@ -392,7 +377,7 @@ mod tests {
         s.tick(5.0, 7, || panic!("nothing while paused"));
         assert!((s.elapsed - 2.0).abs() < 0.1, "paused time is not counted");
         let done = s.finish(None).unwrap();
-        // about 20 frames while recording (some may be skipped if the machine is slow) plus the closing second
+
         assert!(done.frames >= 15, "{}", done.frames);
         std::fs::remove_file(&done.path).ok();
     }

@@ -1,22 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A small glTF 2.0 binary (.glb) writer and reader. VRM is glTF with extra information, so this is the base of the
-// VRM engine. The writer collects buffers, accessors, images, materials, meshes, nodes and skins and packs them; the
-// reader checks every size and index before use, because model files come from outside.
-
 use serde_json::{Value, json};
 
-const MAGIC: u32 = 0x4654_6C67; // "glTF"
+const MAGIC: u32 = 0x4654_6C67;
 const CHUNK_JSON: u32 = 0x4E4F_534A;
 const CHUNK_BIN: u32 = 0x004E_4942;
 
-/// glTF component types.
 pub const F32: u32 = 5126;
 pub const U16: u32 = 5123;
 pub const U32: u32 = 5125;
 const ARRAY_BUFFER: u32 = 34962;
 const ELEMENT_BUFFER: u32 = 34963;
 
-/// Collects everything that goes into the file.
 #[derive(Default)]
 pub struct Builder {
     pub bin: Vec<u8>,
@@ -46,7 +40,6 @@ impl Builder {
         }
     }
 
-    /// Put bytes in the binary buffer; returns the buffer view.
     pub fn view(&mut self, bytes: &[u8], target: Option<u32>) -> usize {
         self.align();
         let offset = self.bin.len();
@@ -120,7 +113,6 @@ impl Builder {
         self.accessor(view, F32, data.len(), "MAT4", None, false)
     }
 
-    /// Numbers of an animation (times as SCALAR, turns as VEC4): no buffer target; returns the accessor.
     pub fn animation_data(&mut self, data: &[f32], kind: &str) -> usize {
         let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_le_bytes()).collect();
         let per = match kind {
@@ -138,7 +130,6 @@ impl Builder {
         id
     }
 
-    /// A PNG picture; returns the texture index.
     pub fn png_texture(&mut self, png: &[u8], name: &str) -> usize {
         let view = self.view(png, None);
         self.images.push(json!({ "bufferView": view, "mimeType": "image/png", "name": name }));
@@ -146,7 +137,6 @@ impl Builder {
         self.textures.len() - 1
     }
 
-    /// The whole file.
     pub fn glb(mut self) -> Vec<u8> {
         self.align();
         let mut root = json!({
@@ -177,7 +167,6 @@ impl Builder {
     }
 }
 
-/// A JSON description and a binary buffer as one .glb file.
 pub fn pack(root: &Value, bin: &[u8]) -> Vec<u8> {
     let mut js = serde_json::to_vec(root).unwrap();
     while js.len() % 4 != 0 {
@@ -201,7 +190,6 @@ pub fn pack(root: &Value, bin: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A file read back: its JSON and its binary chunk.
 pub struct Glb {
     pub json: Value,
     pub bin: Vec<u8>,
@@ -238,7 +226,6 @@ impl Glb {
         self.bin.get(off..off.checked_add(len).ok_or("A buffer view is too big.")?).ok_or_else(|| "A buffer view points outside the file.".to_string())
     }
 
-    /// The bytes of an accessor, with its component count and component type.
     fn accessor_bytes(&self, acc: usize) -> Result<(&[u8], usize, u32, usize), String> {
         let a = self.json["accessors"].get(acc).ok_or("An accessor is missing.")?;
         let count = a["count"].as_u64().ok_or("An accessor has no count.")? as usize;
@@ -280,7 +267,6 @@ impl Glb {
         Ok(self.floats(acc)?.chunks_exact(2).map(|c| [c[0], c[1]]).collect())
     }
 
-    /// Whole numbers of any size (joints are often bytes).
     pub fn uints(&self, acc: usize) -> Result<Vec<u32>, String> {
         let (b, _, comp, _) = self.accessor_bytes(acc)?;
         Ok(match comp {
@@ -300,7 +286,6 @@ impl Glb {
         })
     }
 
-    /// An image's bytes (a PNG inside the file).
     pub fn image(&self, n: usize) -> Result<&[u8], String> {
         let i = self.json["images"].get(n).ok_or("An image is missing.")?;
         self.view_bytes(i["bufferView"].as_u64().ok_or("An image has no data in the file.")? as usize)
@@ -329,7 +314,7 @@ mod tests {
         assert_eq!(g.vec2s(uv).unwrap()[2], [0.0, 1.0]);
         assert_eq!(g.index_list(idx).unwrap(), [0, 1, 2]);
         assert_eq!(g.image(tex).unwrap(), &png[..]);
-        // the bounds of the positions are written
+
         assert_eq!(g.json["accessors"][0]["max"], json!([1.0, 2.0, 0.5]));
         assert_eq!(g.json["accessors"][0]["min"], json!([0.0, 0.0, 0.0]));
     }
@@ -346,7 +331,7 @@ mod tests {
         let mut lying = good.clone();
         lying[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(read_glb(&lying).is_err());
-        // an accessor that points far outside the buffer
+
         let mut g = read_glb(&good).unwrap();
         g.json["accessors"][0]["count"] = json!(1_000_000_000u64);
         assert!(g.vec3s(0).is_err());

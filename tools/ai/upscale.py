@@ -1,18 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Makes a picture of a character sharper and bigger with Real-ESRGAN (anime model, BSD-3, free for any use), so the textures made from it are crisp.
-#   python upscale.py --image cutout.png --out big.png [--scale 2]
-# A see-through background is kept (the alpha is resized on its own). Works in tiles, so it fits in 8 GB of video memory.
-# Prints {"out": path, "size": [w, h]} or {"error": "..."}.
 import argparse
 import json
 import os
 import sys
 
-
 def fail(message):
     print(json.dumps({"error": message}))
     sys.exit(1)
-
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--image", required=True)
@@ -39,7 +33,7 @@ if im is None:
 alpha = im[:, :, 3] if im.ndim == 3 and im.shape[2] == 4 else None
 bgr = im[:, :, :3] if im.ndim == 3 else cv2.cvtColor(im, cv2.COLOR_GRAY2BGR)
 if alpha is not None:
-    # the colour under the see-through part: the nearest opaque colour, so the model does not see a hard edge against black
+
     valid = alpha > 8
     inv = (~valid).astype(np.uint8)
     _, labels = cv2.distanceTransformWithLabels(inv, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
@@ -72,7 +66,7 @@ with torch.no_grad():
             torch.cuda.empty_cache()
 res = (out[0].permute(1, 2, 0).numpy() * 255.0).round().astype(np.uint8)
 res = cv2.cvtColor(res, cv2.COLOR_RGB2BGR)
-# the asked size (the model makes 4x): a smooth reduction keeps the lines clean
+
 ratio = args.scale / sc
 if abs(ratio - 1.0) > 1e-3:
     res = cv2.resize(res, (int(round(W * args.scale)), int(round(H * args.scale))), interpolation=cv2.INTER_AREA if ratio < 1 else cv2.INTER_CUBIC)

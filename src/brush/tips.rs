@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Brush tips ("dabs"): each tip is drawn once as a 256×256 mask, gets its edge effects
-// (ragged, torn, wet rim, grain, bristle streaks, warp, in-tip texture, extra tips), and is kept
-// at several sizes (mip levels) so small dabs stay smooth. Ported from the web version.
-
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -15,7 +11,6 @@ use super::{BrushSettings, Edge, ShapeBase, SubMode, SubTip, Tip};
 pub const N: usize = 256;
 pub const MAX_VARIANTS: u32 = 8;
 
-/// A tip mask at several sizes: level 0 is 256 px, each next level half as big.
 pub struct TipMask {
     pub mips: Vec<Mask>,
 }
@@ -30,7 +25,6 @@ impl TipMask {
         Self { mips }
     }
 
-    /// The level whose size best matches a dab `diameter` pixels wide (never blurrier than needed).
     pub fn level(&self, diameter: f32) -> &Mask {
         let mut best = &self.mips[0];
         for m in &self.mips {
@@ -42,7 +36,6 @@ impl TipMask {
     }
 }
 
-/// Bilinear sample at mask coordinates (pixel centers at +0.5), 0 outside.
 #[inline]
 pub fn sample(m: &Mask, x: f32, y: f32) -> f32 {
     let (u, v) = (x - 0.5, y - 0.5);
@@ -68,7 +61,7 @@ fn cached(key: String, make: impl FnOnce() -> Mask) -> Arc<TipMask> {
     let made = Arc::new(TipMask::new(make()));
     let mut c = cache().lock().unwrap();
     if c.len() > 400 {
-        c.clear(); // simple cap; tips are quick to rebuild
+        c.clear();
     }
     c.insert(key, made.clone());
     made
@@ -101,7 +94,6 @@ fn edge_key(s: &BrushSettings) -> String {
     )
 }
 
-/// The tip mask for these settings; `variant` picks one of the slightly different versions.
 pub fn tip_mask(s: &BrushSettings, variant: u32) -> Arc<TipMask> {
     let effects = s.has_edge_effects();
     let v = if effects { variant.min(MAX_VARIANTS - 1) } else { 0 };
@@ -124,7 +116,6 @@ pub fn tip_mask(s: &BrushSettings, variant: u32) -> Arc<TipMask> {
     })
 }
 
-/// How many versions this brush cycles through.
 pub fn variant_count(s: &BrushSettings) -> u32 {
     if !s.has_edge_effects() {
         return 1;
@@ -133,17 +124,14 @@ pub fn variant_count(s: &BrushSettings) -> u32 {
     want.clamp(1, MAX_VARIANTS)
 }
 
-// ---------- Base tips ----------
-
 fn round_mask(hardness: f32) -> Mask {
     let mut m = Mask::new(N);
     let c = N as f32 / 2.0;
-    let h = hardness.clamp(0.0, 0.97); // keep a tiny soft edge so lines are anti-aliased
+    let h = hardness.clamp(0.0, 0.97);
     m.radial(c, c, c, &[(0.0, 1.0), (h, 1.0), (h + (1.0 - h) * 0.5, 0.35), (1.0, 0.0)], Mode::Over);
     m
 }
 
-/// Your picture as a tip, centered in the 256 square; `hardness` below 1 softens its edges.
 fn image_mask(img: &super::tipimage::TipImage, hardness: f32) -> Mask {
     let mut m = Mask::new(N);
     let k = img.n as f32 / N as f32;
@@ -177,7 +165,7 @@ fn procedural(tip: Tip, hardness: f32) -> Mask {
     let mut r = Rng::new(7 + tip.label().len() as u32 * 31);
     match tip {
         Tip::Bristle => {
-            // many small hair tips in a bundle
+
             for _ in 0..70 {
                 let (a, d) = (r.next() * TAU, r.next().sqrt() * m * 0.85);
                 let alpha = 0.35 + r.next() * 0.65;
@@ -188,7 +176,7 @@ fn procedural(tip: Tip, hardness: f32) -> Mask {
         }
         Tip::Chalk => {
             c = round_mask(hardness.max(0.4));
-            // knock random holes in it
+
             for _ in 0..900 {
                 let alpha = r.next() * 0.8;
                 let (x, y) = (r.next() * N as f32, r.next() * N as f32);
@@ -246,7 +234,7 @@ fn procedural(tip: Tip, hardness: f32) -> Mask {
             }
         }
         Tip::Strands => {
-            // fine hairs along the tip's length (x axis): thick at the root, pointed at the tip
+
             for _ in 0..46 {
                 let y0 = m + (r.next() - 0.5) * m * 1.3;
                 let x0 = m - m * (0.85 - r.next() * 0.5);
@@ -289,7 +277,7 @@ fn procedural(tip: Tip, hardness: f32) -> Mask {
                 .quad_to(m + r2 * 0.55, m + r2 * 0.85, m - r2 * 0.75, m + r2 * 0.72)
                 .quad_to(m - r2 * 0.45, m, m - r2 * 0.75, m - r2 * 0.72);
             c.fill(&p, 1.0, Mode::Over);
-            // slightly lighter middle
+
             let (gx, gy, gr) = (m - r2 * 0.1, m, r2 * 0.8);
             for y in 0..N {
                 for x in 0..N {
@@ -298,7 +286,7 @@ fn procedural(tip: Tip, hardness: f32) -> Mask {
                     c.a[y * N + x] *= 1.0 - g;
                 }
             }
-            // the ridge down the middle
+
             c.line((m - r2 * 0.45, m), (m + r2 * 0.85, m), 5.0, 5.0, 0.6, Mode::Over);
         }
         Tip::Hatch => {
@@ -319,7 +307,7 @@ fn procedural(tip: Tip, hardness: f32) -> Mask {
             }
         }
         Tip::Sponge => {
-            // a natural sea sponge: lumpy outline full of round holes
+
             for y in 0..N {
                 for x in 0..N {
                     let (fx, fy) = (x as f32, y as f32);
@@ -331,7 +319,7 @@ fn procedural(tip: Tip, hardness: f32) -> Mask {
             }
         }
         Tip::Feather => {
-            // a feather lying along the stroke: shaft with barbs fanning toward the tip
+
             let (x0, x1) = (m * 0.15, N as f32 - m * 0.1);
             c.line((x0 - 8.0, m), (x1, m), 4.0, 1.5, 1.0, Mode::Over);
             let n_barbs = 60;
@@ -351,7 +339,6 @@ fn procedural(tip: Tip, hardness: f32) -> Mask {
     c
 }
 
-/// Tip designer shapes (heart, star, drop…); hardness softens the outline.
 fn shape_mask(base: ShapeBase, sides: u32, star_inner: f32, hardness: f32) -> Mask {
     let mut c = Mask::new(N);
     let m = N as f32 / 2.0;
@@ -406,8 +393,6 @@ fn shape_mask(base: ShapeBase, sides: u32, star_inner: f32, hardness: f32) -> Ma
     c
 }
 
-// ---------- Edge effects ----------
-
 fn warp(src: &[f32], amp: f32, seed: i32) -> Vec<f32> {
     let mut out = vec![0.0; src.len()];
     let nf = N as f32;
@@ -424,8 +409,6 @@ fn warp(src: &[f32], amp: f32, seed: i32) -> Vec<f32> {
     out
 }
 
-/// Gives any tip a new outline, a wet rim, inner grain, bristle streaks, a warp, in-tip texture
-/// and the extra tips of dual/triple brushes.
 fn shape_edges(base: &Mask, s: &BrushSettings, variant: u32) -> Mask {
     let nf = N as f32;
     let seed = (s.seed as i32) * 101 + variant as i32 * 977;
@@ -465,7 +448,7 @@ fn shape_edges(base: &Mask, s: &BrushSettings, variant: u32) -> Mask {
                     smoothstep(0.5 - soft, 0.5 + soft, fa[i] + (n - 0.5) * amt * 1.4)
                 }
                 Edge::Dry => {
-                    // gaps at the same place in every version, so overlapping dabs keep them
+
                     let bs = s.seed as i32 * 7;
                     let n = noise(v * freq * 1.6, 0.5, bs + 1) * 0.75 + noise(v * freq * 3.3, 1.5, bs + 2) * 0.25;
                     let keep = smoothstep(amt * 0.6 - 0.08, amt * 0.6 + 0.08, n);
@@ -474,7 +457,7 @@ fn shape_edges(base: &Mask, s: &BrushSettings, variant: u32) -> Mask {
             };
         }
     }
-    // paint collects at the edge (watercolor): the middle gets lighter
+
     if s.wet_rim > 0.0 {
         let mut inner = out.clone();
         inner.blur_css(9.0);
@@ -482,7 +465,7 @@ fn shape_edges(base: &Mask, s: &BrushSettings, variant: u32) -> Mask {
             *o *= 1.0 - s.wet_rim * 0.65 * smoothstep(0.55, 0.98, *d);
         }
     }
-    // grain: tiny holes inside the tip
+
     if s.grain > 0.0 {
         for y in 0..N {
             for x in 0..N {
@@ -491,7 +474,7 @@ fn shape_edges(base: &Mask, s: &BrushSettings, variant: u32) -> Mask {
             }
         }
     }
-    // hair / fur / feather textures lie inside the tip, along the stroke
+
     if s.dir_texture() {
         let tex = textures::get(s.tex_kind);
         let sc = 0.38 / s.tex_scale.max(0.25);
@@ -504,8 +487,7 @@ fn shape_edges(base: &Mask, s: &BrushSettings, variant: u32) -> Mask {
             }
         }
     }
-    // bristle marks: grooves across the tip's x axis (bristle presets turn the tip 90°, so these
-    // run along the stroke). They depend on the brush seed only, so they line up into long streaks.
+
     if s.streaks > 0.0 {
         let lines = 14.0 + (s.edge_detail * 26.0).round();
         let ss = s.seed as i32 * 13 + 3;
@@ -519,7 +501,7 @@ fn shape_edges(base: &Mask, s: &BrushSettings, variant: u32) -> Mask {
             }
         }
     }
-    // dual / triple tips
+
     let mut r = Rng::new(s.seed.wrapping_mul(31).wrapping_add(variant * 7919));
     for sub in &s.extra_tips {
         apply_sub_tip(&mut out, sub, s, &mut r);
@@ -539,7 +521,7 @@ fn apply_sub_tip(out: &mut Mask, sub: &SubTip, s: &BrushSettings, r: &mut Rng) {
     let k = sub.strength.clamp(0.0, 1.0);
     for y in 0..N {
         for x in 0..N {
-            // position in the sub tip's own coordinates
+
             let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
             let (lx, ly) = ((dx * cs - dy * sn) / scale + m, (dx * sn + dy * cs) / scale + m);
             let v = sample(&sm, lx, ly);

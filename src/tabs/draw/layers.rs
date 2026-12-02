@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Layer panel: tree with folders, drag & drop, rename, thumbnails, and the active layer's settings.
-
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Layout, Modifiers, Order, Rect,
     RichText, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
@@ -21,7 +19,6 @@ impl DrawState {
         self.doc.index_of(self.active).unwrap_or(0)
     }
 
-    /// Keep the selection on an existing layer (after deletes, merges, undo…).
     pub(super) fn fix_active(&mut self) {
         if self.doc.index_of(self.active).is_none() {
             self.active = self.doc.layers.first().map(|l| l.id).unwrap_or(0);
@@ -71,7 +68,6 @@ impl DrawState {
         }
     }
 
-    /// What affects the composited picture; when it changes the canvas is redrawn.
     fn layer_sig(&self) -> (Vec<(LayerId, bool, u32, Blend, bool)>, Color32) {
         let v = self.doc.layers.iter().map(|l| (l.id, l.visible, l.opacity.to_bits(), l.blend, l.clip)).collect();
         (v, self.doc.paper)
@@ -114,7 +110,6 @@ impl DrawState {
             });
         });
 
-        // Search, color labels, filter chips and sorting, for big files with many layers.
         let search = self.filter_bar(ui);
         self.favorites_row(ui);
         self.batch_bar(ui);
@@ -124,7 +119,7 @@ impl DrawState {
         }
         let order = self.layer_order();
         let order_ids: Vec<LayerId> = order.iter().map(|&i| self.doc.layers[i].id).collect();
-        // typing in the search box jumps to the first match; arrows walk the matches; Esc clears
+
         if search.changed() && !order_ids.contains(&self.active) {
             if let Some(first) = order_ids.first() {
                 self.active = *first;
@@ -140,7 +135,7 @@ impl DrawState {
                 self.active = pos.and_then(|p| p.checked_sub(1)).and_then(|p| order_ids.get(p)).copied().unwrap_or(self.active);
             }
         }
-        // Esc (the text box itself already lets go of focus on Esc): clear the search
+
         if (search.has_focus() || search.lost_focus()) && ui.ctx().input(|i| i.key_pressed(Key::Escape)) {
             self.lui.filter.query.clear();
             search.surrender_focus();
@@ -161,7 +156,6 @@ impl DrawState {
             let picked = self.lui.multi.contains(&id);
             let dragging_this = self.drag_layer == Some(id);
 
-            // Background and selection.
             {
                 let p = ui.painter();
                 let bg = if selected {
@@ -185,7 +179,7 @@ impl DrawState {
             }
 
             let x0 = row.left() + 30.0 + depth * INDENT;
-            // Folder open/close arrow.
+
             if kind == LayerKind::Group {
                 let ar = Rect::from_center_size(pos2(x0 + 6.0, row.center().y), Vec2::splat(16.0));
                 let aresp = ui.interact(ar, ui.id().with(("fold", id)), Sense::click());
@@ -205,7 +199,7 @@ impl DrawState {
             let clip_x = if self.doc.layers[i].clip { 12.0 } else { 0.0 };
             let thumb = Rect::from_min_size(pos2(x0 + 14.0 + clip_x, row.top() + 6.0), Vec2::splat(34.0));
             if self.doc.layers[i].clip {
-                // Hooked arrow pointing down to the layer it is clipped to.
+
                 let p = ui.painter();
                 let hx = thumb.left() - 7.0;
                 p.line_segment([pos2(hx, row.top() + 12.0), pos2(hx, row.bottom() - 4.0)], Stroke::new(2.0, VENOM));
@@ -216,7 +210,6 @@ impl DrawState {
                 ));
             }
 
-            // Thumbnail.
             let tex = {
                 let (dw, dh) = (self.doc.w, self.doc.h);
                 let layer = &self.doc.layers[i];
@@ -258,7 +251,6 @@ impl DrawState {
                 p.rect_stroke(thumb, CornerRadius::same(4), Stroke::new(1.0, LINE), StrokeKind::Outside);
             }
 
-            // Name (or rename box) and details.
             let tx = thumb.right() + 10.0;
             let name_rect = Rect::from_min_max(pos2(tx, row.top() + 5.0), pos2(row.right() - 28.0, row.top() + 25.0));
             let renaming = matches!(&self.renaming, Some((rid, _)) if *rid == id);
@@ -331,7 +323,6 @@ impl DrawState {
                 }
             }
 
-            // Eye toggle, always in the first column.
             let eye = Rect::from_center_size(pos2(row.left() + 15.0, row.center().y), Vec2::splat(24.0));
             let eresp = ui.interact(eye, ui.id().with(("eye", id)), Sense::click());
             let visible = self.doc.layers[i].visible;
@@ -344,7 +335,7 @@ impl DrawState {
             } else if resp.clicked() {
                 let mods = ctx.input(|i| i.modifiers);
                 if mods.command {
-                    // Ctrl + click: add or remove this layer from the picked ones
+
                     if self.lui.multi.is_empty() {
                         self.lui.multi.insert(self.active);
                     }
@@ -353,7 +344,7 @@ impl DrawState {
                     }
                     self.active = id;
                 } else if mods.shift {
-                    // Shift + click: everything from the active layer to this one
+
                     let a = order_ids.iter().position(|x| *x == self.active).unwrap_or(0);
                     let b = order_ids.iter().position(|x| *x == id).unwrap_or(0);
                     let (lo, hi) = (a.min(b), a.max(b));
@@ -366,7 +357,6 @@ impl DrawState {
                 }
             }
 
-            // Right-click menu.
             resp.context_menu(|ui| {
                 if !self.lui.multi.contains(&id) {
                     self.lui.multi.clear();
@@ -455,12 +445,11 @@ impl DrawState {
                     }
                 }
             });
-            // The menu may have changed the list: stop drawing rows for this frame.
+
             if self.doc.layers.get(i).map(|l| l.id) != Some(id) {
                 break;
             }
 
-            // Drag & drop (not while the list is filtered or sorted).
             if resp.drag_started() && kind != LayerKind::Paper && !flat {
                 self.drag_layer = Some(id);
                 self.active = id;
@@ -492,7 +481,7 @@ impl DrawState {
                     }
                 }
             }
-            // A little name tag follows the pointer.
+
             if let (Some(pos), Some(k)) = (ctx.pointer_latest_pos(), self.doc.index_of(dragged)) {
                 let lp = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("layer_drag")));
                 let galley = lp.layout_no_wrap(self.doc.layers[k].name.clone(), FontId::proportional(12.5), TEXT);
@@ -510,7 +499,6 @@ impl DrawState {
             }
         }
 
-        // Quick actions for the selected layer.
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -563,7 +551,6 @@ impl DrawState {
             }
         });
 
-        // Settings of the selected layer.
         ui.add_space(6.0);
         let ai = self.active_idx();
         if self.doc.layers[ai].kind == LayerKind::Paper {
@@ -606,10 +593,9 @@ impl DrawState {
     }
 }
 
-/// Which drop position the pointer is over: folders take the middle half as "into".
 fn drop_target(rows: &[(LayerId, Rect, LayerKind)], p: egui::Pos2) -> Option<(Drop, Rect)> {
     let (id, rect, kind) = rows.iter().find(|(_, r, _)| p.y >= r.top() - 1.0 && p.y <= r.bottom() + 1.0).copied().or_else(|| {
-        // Below the last row: drop above the paper (the bottom-most place allowed).
+
         let last = rows.last()?;
         (p.y > last.1.bottom()).then_some(*last)
     })?;

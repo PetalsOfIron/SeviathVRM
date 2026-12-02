@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Dropdown menus that open when the mouse rests on their name (and close when it leaves): the bar of the Draw tab and the bar of the Rig tab, where every tool,
-// every switch and the file options are one hover away.
-
 use eframe::egui::{self, Margin, RichText, Sense, Ui, vec2};
 
 use super::SeviathApp;
@@ -9,12 +6,10 @@ use super::rigbench::{NewKind, Tool};
 use crate::theme::*;
 use crate::widgets::{self, HelpExt};
 
-/// Which hover menu is open (the id of its name).
 fn open_id() -> egui::Id {
     egui::Id::new("hover_menu_open")
 }
 
-/// One line of a dropdown: a tick when it is on, the name, and the help on hover. True when it was clicked.
 pub(super) fn menu_item(ui: &mut Ui, label: &str, on: bool, tip: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(230.0), 24.0), Sense::click());
     if ui.is_rect_visible(rect) {
@@ -30,14 +25,13 @@ pub(super) fn menu_item(ui: &mut Ui, label: &str, on: bool, tip: &str) -> bool {
     resp.help(tip).clicked()
 }
 
-/// A small grey heading inside a dropdown.
 pub(super) fn menu_heading(ui: &mut Ui, text: &str) {
     ui.add_space(2.0);
     ui.label(RichText::new(text).size(11.0).color(TEXT_DIM));
 }
 
 impl SeviathApp {
-    /// A menu that opens when the pointer rests on its name, and stays open while the pointer is on the name or on the list. A click in the list closes it.
+
     pub(super) fn hover_menu(&mut self, ui: &mut Ui, label: &str, active: bool, items: impl FnOnce(&mut Self, &mut Ui)) {
         let ctx = ui.ctx().clone();
         let id = egui::Id::new(("hover_menu", label));
@@ -64,7 +58,6 @@ impl SeviathApp {
         ctx.request_repaint();
     }
 
-    /// Open or close a rig tool (the same as pressing its name on the bench).
     pub(super) fn pick_tool(&mut self, tool: Tool) {
         let bench = &mut self.rigs.bench;
         bench.open = if bench.open == Some(tool) { None } else { Some(tool) };
@@ -79,7 +72,6 @@ impl SeviathApp {
         }
     }
 
-    /// The tools in a panel of their own under the dropdowns (it can be folded away with the button of the dropdown bar).
     pub(super) fn rig_tool_panel(&mut self, ui: &mut Ui, id: &str) {
         if self.rigs.hide_tools {
             return;
@@ -94,7 +86,6 @@ impl SeviathApp {
         self.tool_changed(before);
     }
 
-    /// Every tool and every kind of changer as a button on one line, so none of them is hidden in a menu.
     pub(super) fn rig_tool_strip(&mut self, ui: &mut Ui) {
         let open = self.rigs.bench.open;
         let mut pick: Option<Tool> = None;
@@ -120,7 +111,6 @@ impl SeviathApp {
         }
     }
 
-    /// The dropdowns of the Rig tab (and of the animation and the physics pages, which are part of it).
     pub(super) fn rig_menus(&mut self, ui: &mut Ui, with_edit_here: bool) {
         let open = self.rigs.bench.open;
         self.file_menu(ui);
@@ -132,7 +122,7 @@ impl SeviathApp {
         self.hover_menu(ui, "Bones", matches!(open, Some(Tool::Skin)), |s, ui| {
             s.tool_item(ui, Tool::Skin, "Skin and bones", "One mesh over the whole drawing, bones on top, and the weights of every bone. Opens the window with the weight brush, the automatic weights and the volume option");
         });
-        // skinning is the flowing of hair and cloth
+
         self.hover_menu(ui, "Skinning", matches!(open, Some(Tool::PhysicsParts)), |s, ui| {
             s.tool_item(ui, Tool::PhysicsParts, "Hair and cloth flowing", "Pick the hair or the cloth, say what it is and make it flow: it swings and lags behind the head and the body");
         });
@@ -146,7 +136,7 @@ impl SeviathApp {
             s.tool_item(ui, Tool::Brush, "Brush", "Push the points of the picked changer with a brush (warp, line, pins, paths, soft): pick the changer and a slider, then drag over the picture");
             s.tool_item(ui, Tool::Shapes, "Shapes", "Say how the picked slider moves the picked changer: save the shape at each key point");
         });
-        // the physics opens in windows of its own: the rest of the page stays as it is
+
         self.hover_menu(ui, "Physics", matches!(open, Some(Tool::PhysicsGroups | Tool::PhysicsCheck)), |s, ui| {
             s.tool_item(ui, Tool::PhysicsGroups, "Physics settings", "The groups of swinging chains: which sliders push a chain (inputs), how it hangs and swings (pendulum), which sliders it moves (outputs)");
             s.tool_item(ui, Tool::PhysicsCheck, "Check the physics", "A window with the picture and the physics running, to look at them on their own");
@@ -202,7 +192,6 @@ impl SeviathApp {
         });
     }
 
-    /// The dropdowns of the Draw tab: the animation (frame by frame) lives here.
     pub(super) fn draw_menus(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -250,7 +239,6 @@ impl SeviathApp {
         });
     }
 
-    /// A strip of dropdowns on top of the Draw tab.
     pub(super) fn draw_menu_bar(&mut self, ui: &mut Ui) {
         egui::Panel::top("draw_menus").exact_size(34.0).resizable(false).frame(egui::Frame::new().fill(PANEL).inner_margin(Margin::symmetric(8, 4))).show(ui, |ui| {
             self.draw_menus(ui);

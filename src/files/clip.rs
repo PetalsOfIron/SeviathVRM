@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Reading Clip Studio Paint files (.clip). The file is a row of chunks (`CSFCHUNK` header, then `CHNK` + name + size): one chunk holds an
-// SQLite database (the layers, their folders, clipping, blend modes and where their pixels are), the others hold the pixels: for every
-// layer a row of 256 x 256 blocks, each a zlib stream with the alpha plane first (256 * 256 bytes) and then the colour (B, G, R, X for every
-// pixel, not multiplied by the alpha). Written from looking at real files, not from a specification: what is not understood is left out
-// and said in `Document.meta.notes`.
-
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
@@ -28,7 +22,6 @@ fn be32(b: &[u8], at: usize) -> Option<u32> {
     b.get(at..at + 4).map(|s| u32::from_be_bytes(s.try_into().unwrap()))
 }
 
-/// The blend mode of Clip Studio (numbers found by comparing a drawing with its PSD) as one of ours. Modes we do not have are the nearest one.
 fn blend_of(n: i64) -> Blend {
     match n {
         0 => Blend::Normal,
@@ -52,7 +45,6 @@ fn blend_of(n: i64) -> Blend {
     }
 }
 
-/// UTF-16 big endian text of a name, as the block markers write it.
 fn utf16_be(s: &str) -> Vec<u8> {
     s.encode_utf16().flat_map(|c| c.to_be_bytes()).collect()
 }
@@ -64,13 +56,11 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     hay[from..].windows(needle.len()).position(|w| w == needle).map(|p| p + from)
 }
 
-/// One block of pixels: where it is (its number) and its bytes when it is not empty.
 struct Block {
     index: usize,
     zlib: Option<(usize, usize)>,
 }
 
-/// The blocks of an external chunk (`body` is the chunk's data after its name and size): the compressed ranges inside `body`.
 fn blocks_of(body: &[u8]) -> Vec<Block> {
     let (begin, end) = (utf16_be(BLOCK_BEGIN), utf16_be(BLOCK_END));
     let mut out = Vec::new();
@@ -81,7 +71,7 @@ fn blocks_of(body: &[u8]) -> Vec<Block> {
         p += 20;
         let mut zlib = None;
         if not_empty != 0 {
-            // the length of the data, then the length of the zlib stream (little endian), then the stream
+
             let Some(len_bytes) = body.get(p + 4..p + 8) else { break };
             let zl = u32::from_le_bytes(len_bytes.try_into().unwrap()) as usize;
             let start = p + 8;
@@ -102,7 +92,6 @@ fn inflate(data: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The pixels of one layer: its blocks as tiles of the document.
 fn tiles_of(body: &[u8], w: u32, h: u32) -> HashMap<(i32, i32), Arc<Vec<Color32>>> {
     let cols = (w as usize).div_ceil(TILE);
     let rows = (h as usize).div_ceil(TILE);
@@ -119,7 +108,7 @@ fn tiles_of(body: &[u8], w: u32, h: u32) -> HashMap<(i32, i32), Arc<Vec<Color32>
             let n = TILE * TILE;
             let mut px = vec![Color32::TRANSPARENT; n];
             let mut any = false;
-            // the alpha plane, then B, G, R and a spare byte for every pixel; a block with only the alpha plane is a shape (black)
+
             let colour = raw.len() >= n * 5;
             for k in 0..n {
                 let (x, y) = (tx * TILE + k % TILE, ty * TILE + k / TILE);
@@ -163,12 +152,11 @@ fn temp_db() -> PathBuf {
     std::env::temp_dir().join(format!("seviath_clip_{}_{t}.db", std::process::id()))
 }
 
-/// Open a `.clip` file's bytes as a document: the layers in their folders with their names, opacity, blend modes, hiding and clipping.
 pub fn read(bytes: &[u8]) -> Result<Document, String> {
     if bytes.len() < 24 || &bytes[..8] != MAGIC {
         return Err("This is not a Clip Studio file.".into());
     }
-    // the chunks
+
     let mut pos = 24usize;
     let mut sqlite: Option<(usize, usize)> = None;
     while pos + 16 <= bytes.len() {
@@ -182,7 +170,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
     }
     let (start, size) = sqlite.ok_or("The Clip Studio file has no layer table.")?;
     let db_bytes = bytes.get(start..start + size).ok_or("The Clip Studio file is cut short.")?;
-    // the database is opened from a file of its own (removed again)
+
     let path = temp_db();
     std::fs::write(&path, db_bytes).map_err(|e| e.to_string())?;
     let result = (|| -> Result<Document, String> {
@@ -195,7 +183,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
         if w > super::MAX_SIDE || h > super::MAX_SIDE {
             return Err(format!("This drawing is {w} x {h} pixels: too big to open."));
         }
-        // the layers
+
         let mut rows: HashMap<i64, Row> = HashMap::new();
         {
             let mut st = db
@@ -225,7 +213,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
                 rows.insert(id, row);
             }
         }
-        // where the pixels of a layer are: its render mipmap, the first (full size) mipmap info, its offscreen, the external chunk
+
         let external = |mipmap: i64| -> Option<usize> {
             let base: i64 = db.query_row("select BaseMipmapInfo from Mipmap where MainId = ?1", [mipmap], |r| r.get(0)).ok()?;
             let off: i64 = db.query_row("select Offscreen from MipmapInfo where MainId = ?1", [base], |r| r.get(0)).ok()?;
@@ -234,7 +222,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
             let at: i64 = db.query_row("select Offset from ExternalChunk where ExternalID = ?1", [id], |r| r.get(0)).ok()?;
             Some(at as usize)
         };
-        // the layer tree: a folder's first child is its lowest layer and every layer points to the one above it
+
         let mut layers: Vec<Layer> = Vec::new();
         let mut skipped: Vec<String> = Vec::new();
         let mut next_id = 1u64;
@@ -259,7 +247,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
             for id in children(rows, folder) {
                 let r = &rows[&id];
                 if !r.folder && r.mipmap == 0 {
-                    // a paper layer and the like: nothing to draw
+
                     if r.kind != 1584 {
                         skipped.push(r.name.clone());
                     }
@@ -284,7 +272,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
             }
         }
         walk(&rows, root, None, &mut next_id, &mut layers, &mut work, &mut skipped, 0);
-        // the pixels, a layer at a time (the blocks of one layer are opened in parallel)
+
         for (at, id) in work {
             let Some(chunk) = external(rows[&id].mipmap) else { continue };
             if be32(bytes, chunk + 8).is_none() {
@@ -292,7 +280,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
             }
             let size = be64(bytes, chunk + 8)? as usize;
             let Some(body) = bytes.get(chunk + 16..chunk + 16 + size) else { continue };
-            // the chunk's own name and the size of its data come first
+
             let name_len = be64(body, 0)? as usize;
             let data_start = 8 + name_len + 8;
             let Some(data) = body.get(data_start..) else { continue };
@@ -363,7 +351,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_block_of_pixels_is_found_and_opened() {
-        // one block: the alpha plane (all 255) and the colour (blue, green, red, spare)
+
         let n = TILE * TILE;
         let mut raw = vec![255u8; n];
         for _ in 0..n {
@@ -387,7 +375,7 @@ pub(crate) mod tests {
         assert_eq!(tiles.len(), 1);
         let t = &tiles[&(0, 0)];
         assert_eq!(t[0], Color32::from_rgba_unmultiplied(30, 20, 10, 255));
-        // the part of the block outside the page stays empty
+
         assert_eq!(t[TILE * 150], Color32::TRANSPARENT);
     }
 
@@ -397,7 +385,6 @@ pub(crate) mod tests {
         assert!(read(&[]).is_err());
     }
 
-    /// A small `.clip` file made here: a folder with two layers (the upper one multiplied, half see-through and clipped, hidden is the third).
     pub(crate) fn tiny_clip() -> Vec<u8> {
         let path = temp_db();
         {
@@ -424,7 +411,7 @@ pub(crate) mod tests {
         }
         let db_bytes = std::fs::read(&path).unwrap();
         let _ = std::fs::remove_file(&path);
-        // the chunk with the pixels: one block, all red
+
         let n = TILE * TILE;
         let mut raw = vec![255u8; n];
         for _ in 0..n {
@@ -458,7 +445,7 @@ pub(crate) mod tests {
         file.extend_from_slice(b"CHNKExta");
         file.extend_from_slice(&(ext_body.len() as u64).to_be_bytes());
         file.extend_from_slice(&ext_body);
-        // the offset of the chunk goes into the table, so the database is made again with it
+
         let path = temp_db();
         std::fs::write(&path, &db_bytes).unwrap();
         {
@@ -480,14 +467,14 @@ pub(crate) mod tests {
         let d = read(&tiny_clip()).unwrap();
         assert_eq!((d.w, d.h, d.meta.dpi), (300, 100, 72));
         let names: Vec<(&str, bool)> = d.layers.iter().map(|l| (l.name.as_str(), l.parent.is_some())).collect();
-        // the top layer first; the folder, then what is inside it from the top down; the paper last
+
         assert_eq!(names, vec![("Top", false), ("Group", false), ("Shade", true), ("Base", true), ("Paper", false)]);
         let by = |n: &str| d.layers.iter().find(|l| l.name == n).unwrap();
         assert!(!by("Top").visible);
         assert!(by("Shade").clip && by("Shade").blend == Blend::Multiply && (by("Shade").opacity - 50.0).abs() < 1.0);
         assert!(!by("Base").clip && by("Base").blend == Blend::Normal);
         assert_eq!(by("Group").kind, LayerKind::Group);
-        // the pixels of the layers that share the block
+
         let t = &by("Base").tiles[&(0, 0)];
         assert_eq!(t[0], Color32::from_rgba_unmultiplied(200, 0, 0, 255));
         assert_eq!(t[TILE - 1 + 0], Color32::from_rgba_unmultiplied(200, 0, 0, 255));

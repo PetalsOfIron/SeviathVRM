@@ -1,6 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Ears and tails for characters that have them (cat, fox, wolf, bunny, demon; elf ears), chosen by the words of the prompt. Animal ears and tails
-# are meshes on bones with spring bones (they sway and have physics); elf ears reshape the ears of the face mesh.
 import re
 
 import cv2
@@ -9,11 +7,9 @@ import numpy as np
 import hairgen
 import vrmkit
 
-
 def unit(v):
     n = np.linalg.norm(v, axis=-1, keepdims=True)
     return v / np.maximum(n, 1e-9)
-
 
 def parse(prompt):
     t = (prompt or "").lower()
@@ -27,9 +23,7 @@ def parse(prompt):
     kinds["elf"] = bool(re.search(r"\b(elf|elven|pointed ears|fae|fairy)", t)) and not kinds["ears"]
     return kinds
 
-
 def emit(base, name, V, N, UV, JN, WT, T, img, new_nodes, cull=False):
-    """Add a skinned mesh made of vertices skinned to node indices `JN` (n,4); `new_nodes` are the nodes added for it."""
     g, d = base.g, base.g.doc
     body_skin = d["skins"][1]
     joint_nodes = list(body_skin["joints"]) + list(new_nodes)
@@ -56,7 +50,6 @@ def emit(base, name, V, N, UV, JN, WT, T, img, new_nodes, cull=False):
     d["scenes"][0]["nodes"].append(node_i)
     return mat_i
 
-
 def ear_texture(color, inner=(180, 150, 235), size=(512, 1024)):
     w, h = size
     v = np.linspace(0, 1, h)[:, None]
@@ -68,7 +61,6 @@ def ear_texture(color, inner=(180, 150, 235), size=(512, 1024)):
     img *= (0.85 + 0.2 * v)[:, :, None]
     alpha = ((np.abs(u - 0.5) <= (1 - v ** 1.3) * 0.5) & (v < 0.995)) * 255
     return np.dstack([np.clip(img, 0, 255).astype(np.uint8), alpha.astype(np.uint8)])
-
 
 def add_animal_ears(base, surf, color, kind):
     g = base.g
@@ -84,7 +76,7 @@ def add_animal_ears(base, surf, color, kind):
         b = np.array([c[0] + side * rx * (0.62 if kind != "bunny" else 0.4), top - 0.03, c[2] + 0.005])
         lean = np.array([side * (0.025 if kind != "bunny" else 0.01), 1.0, 0.04 if kind == "bunny" else -0.02])
         tip = b + unit(lean) * h
-        n = unit(np.array([side * 0.35, 0.1, -0.9]))  # the ear faces to the front and a little outward
+        n = unit(np.array([side * 0.35, 0.1, -0.9]))
         width_dir = unit(np.cross(np.array([0, 1.0, 0]), n))
         mid = (b + tip) / 2 + n * (-0.004)
         n1 = g.add_node(f"J_Sec_Ear{side}_1", head_i, mid, W[head_i])
@@ -113,10 +105,9 @@ def add_animal_ears(base, surf, color, kind):
             T += [[a, b2, c2], [b2, d2, c2]]
     if not V:
         return
-    # the texture is drawn from the root (bottom) to the tip: v is flipped above (1 - s)
+
     emit(base, "EarsGen", np.array(V), np.array(Nn), np.array(UV), np.array(JN), np.array(WT), np.array(T), ear_texture(color), new_nodes, cull=False)
     hairgen.add_springs(base, chains, comment="Ears", stiff=0.7, drag=0.5, gravity=0.0, radius=0.02)
-
 
 def tail_texture(color, kind, size=(256, 512)):
     w, h = size
@@ -130,7 +121,6 @@ def tail_texture(color, kind, size=(256, 512)):
     u = np.linspace(0, 1, w)[None, :]
     img *= (0.95 + 0.05 * np.sin(u * np.pi * 8))[:, :, None]
     return np.clip(img, 0, 255).astype(np.uint8)
-
 
 def add_tail(base, surf, color, kind):
     g = base.g
@@ -177,9 +167,7 @@ def add_tail(base, surf, color, kind):
     emit(base, "TailGen", np.array(V), np.array(Nn), np.array(UV), np.array(JN), np.array(WT), np.array(T), tail_texture(color, kind), nodes, cull=True)
     hairgen.add_springs(base, [nodes], comment="Tail", stiff=0.3, drag=0.35, gravity=0.08, radius=0.04)
 
-
 def add_elf_ears(base, surf):
-    """Longer, pointed ears: the points of the ears of the face mesh are pulled out and up."""
     g = base.g
     acc = base.prims[0]["attributes"]["POSITION"]
     P = g.read(acc).astype(np.float64)
@@ -191,13 +179,12 @@ def add_elf_ears(base, surf):
         d = np.linalg.norm((P - ear_c) * np.array([1.0, 0.8, 0.8]), axis=1)
         sel = (side * (P[:, 0] - c[0]) > rx * 0.88) & (d < 0.06)
         w = np.exp(-(d / 0.035) ** 2) * sel
-        # up and out and back, the tip moves most (the higher part of the ear)
+
         high = np.clip((P[:, 1] - ear_y + 0.03) / 0.06, 0, 1)
         P[:, 0] += side * 0.035 * w * high
         P[:, 1] += 0.055 * w * high ** 1.5
         P[:, 2] += 0.02 * w * high
     g.write_back(acc, P)
-
 
 def add_extras(base, pic, opts):
     kinds = parse(opts.get("prompt", ""))

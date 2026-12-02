@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Draw tab's side of the action table (see actions.rs): the same code runs from a key press and from
-// the command palette.
-
 use eframe::egui::{self, vec2};
 
 use super::{DrawState, Tool, TOOL_GROUPS};
@@ -29,13 +26,12 @@ impl Tool {
     }
 }
 
-/// Does this action belong to the Draw tab?
 pub fn is_draw_action(id: &str) -> bool {
     ["tool.", "color.", "brush.", "view.", "sel.", "layer.", "panel.", "ws."].iter().any(|p| id.starts_with(p))
 }
 
 impl DrawState {
-    /// Look for the keys of the Draw tab's actions and run what was pressed.
+
     pub(super) fn action_keys(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() {
             return;
@@ -47,7 +43,6 @@ impl DrawState {
         }
     }
 
-    /// Run one action of the Draw tab. False when it isn't one of ours.
     pub fn run_draw_action(&mut self, id: &str, ctx: &egui::Context) -> bool {
         if self.run_layout_action(id) {
             return true;

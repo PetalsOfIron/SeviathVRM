@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Vector layers (port of the first app's vector.ts): lines are kept as points with pen pressure,
-// not as pixels. The layer's pixels are drawn from the lines, so the line width can change later,
-// lines can be cut cleanly with the vector eraser, nodes can be moved, and the pressure of every
-// point can be edited. Lines keep the order of their points, which later steps (animation,
-// inbetweening) need.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -15,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use crate::blend;
 use crate::doc::{Blend, Layer, TILE, TileKey};
 
-/// One point of a line: x, y, pen pressure 0..1.
 pub type VPt = [f32; 3];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -28,15 +21,15 @@ pub enum LineEnds {
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct LineStyle {
     pub color: [u8; 3],
-    /// width at full pressure, in pixels
+
     pub size: f32,
-    /// 0..1: width at the lightest pressure, as a share of `size`
+
     pub min_size: f32,
     pub size_pressure: bool,
     pub ends: LineEnds,
-    /// how long the pointed ends are
+
     pub taper: f32,
-    /// 0..1
+
     pub opacity: f32,
 }
 
@@ -52,8 +45,6 @@ pub struct VecStroke {
     pub style: LineStyle,
 }
 
-/// A flat color shape (from Auto-trace): one or more outlines filled with one color.
-/// An outline inside another one is a hole.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct VecFill {
     pub rings: Vec<Vec<[f32; 2]>>,
@@ -64,9 +55,9 @@ pub struct VecFill {
 #[serde(default)]
 pub struct VecData {
     pub strokes: Vec<VecStroke>,
-    /// Line width multiplier for the whole layer (1 = as drawn).
+
     pub width: f32,
-    /// Color shapes, drawn under the lines.
+
     pub fills: Vec<VecFill>,
 }
 
@@ -77,7 +68,7 @@ impl Default for VecData {
 }
 
 impl VecData {
-    /// Project files come from outside: keep numbers sane and sizes bounded.
+
     pub fn sanitized(mut self) -> Self {
         self.width = if self.width.is_finite() { self.width.clamp(0.05, 20.0) } else { 1.0 };
         self.strokes.truncate(200_000);
@@ -108,7 +99,6 @@ impl VecData {
     }
 }
 
-/// The vector data of a layer, shared between history snapshots until it is changed.
 pub fn data_mut(layer: &mut Layer) -> &mut VecData {
     Arc::make_mut(layer.vector.get_or_insert_with(|| Arc::new(VecData::default())))
 }
@@ -121,10 +111,6 @@ pub fn same(a: &Option<Arc<VecData>>, b: &Option<Arc<VecData>>) -> bool {
     }
 }
 
-// ---------- Shaping a drawn line ----------
-
-/// Ramer-Douglas-Peucker: drops points that change the shape by less than `eps` pixels.
-/// Pressure changes count a little, so tapers survive.
 pub fn simplify(pts: &[VPt], eps: f32) -> Vec<VPt> {
     if pts.len() <= 2 {
         return pts.to_vec();
@@ -165,8 +151,6 @@ fn rounded(pts: Vec<VPt>) -> Vec<VPt> {
     pts.into_iter().map(|p| [round2(p[0]), round2(p[1]), (p[2] * 1000.0).round() / 1000.0]).collect()
 }
 
-/// Raw pen points into a clean line. `smooth` 0..1: 0 keeps your hand exactly, 1 gives very
-/// smooth curves with few points.
 pub fn clean_line(raw: &[VPt], smooth: f32) -> Vec<VPt> {
     let mut pts: Vec<VPt> = Vec::with_capacity(raw.len());
     for (i, q) in raw.iter().enumerate() {
@@ -178,7 +162,7 @@ pub fn clean_line(raw: &[VPt], smooth: f32) -> Vec<VPt> {
         let p = pts[0];
         pts.push([p[0] + 0.01, p[1], p[2]]);
     }
-    // even out the shake (the ends stay where you put them)
+
     for _ in 0..(smooth.clamp(0.0, 1.0) * 10.0).round() as usize {
         let src = pts.clone();
         for i in 1..src.len().saturating_sub(1) {
@@ -190,7 +174,6 @@ pub fn clean_line(raw: &[VPt], smooth: f32) -> Vec<VPt> {
     rounded(simplify(&pts, 0.12 + smooth * 1.2))
 }
 
-/// A smooth curve through the points (Catmull-Rom), a point about every `step` pixels.
 pub fn densify(pts: &[VPt], step: f32) -> Vec<VPt> {
     if pts.len() < 2 {
         return pts.to_vec();
@@ -210,9 +193,6 @@ pub fn densify(pts: &[VPt], step: f32) -> Vec<VPt> {
     out
 }
 
-// ---------- Drawing ----------
-
-/// A round dab on the line: position, radius, and how far along the line it is.
 #[derive(Clone, Copy, Debug)]
 pub struct Disc {
     pub x: f32,
@@ -231,7 +211,6 @@ fn taper_factor(d: f32, total: f32, st: &LineStyle) -> f32 {
     if total.is_finite() { start.min(tip + (1.0 - tip) * ease((total - d) / l)) } else { start }
 }
 
-/// The line as round dabs. `live`: the end is not known yet, so only the start is tapered.
 pub fn outline(pts: &[VPt], st: &LineStyle, width: f32, live: bool) -> Vec<Disc> {
     let step = (st.size * width / 3.0).clamp(0.75, 2.5);
     let dense = densify(pts, step);
@@ -279,7 +258,6 @@ fn intersects(a: Bounds, b: Bounds) -> bool {
     a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3
 }
 
-/// Anti-aliased coverage (0..1) of a chain of discs over `clip`.
 struct Cov {
     x0: i32,
     y0: i32,
@@ -288,7 +266,6 @@ struct Cov {
     v: Vec<f32>,
 }
 
-/// `flat`: no round caps at the two ends of the chain (when `caps` says the ends are real ends).
 fn coverage(discs: &[Disc], flat: bool, clip: Bounds) -> Option<Cov> {
     if discs.is_empty() {
         return None;
@@ -307,7 +284,7 @@ fn coverage(discs: &[Disc], flat: bool, clip: Bounds) -> Option<Cov> {
     }
     let (w, h) = ((bx1 - bx0) as usize, (by1 - by0) as usize);
     let mut v = vec![0f32; w * h];
-    // flat ends: everything behind the first dab and beyond the last one is cut off square
+
     let cut = if flat && discs.len() >= 2 {
         let dir = |a: Disc, b: Disc| {
             let (dx, dy) = (b.x - a.x, b.y - a.y);
@@ -356,7 +333,6 @@ fn coverage(discs: &[Disc], flat: bool, clip: Bounds) -> Option<Cov> {
     Some(Cov { x0: bx0, y0: by0, w, h, v })
 }
 
-/// Put a coverage buffer onto a layer in `color` at `opacity`. Returns false when nothing landed.
 fn composite(layer: &mut Layer, cov: &Cov, color: [u8; 3], opacity: f32) {
     let t = TILE as i32;
     let src = [color[0] as f32 / 255.0, color[1] as f32 / 255.0, color[2] as f32 / 255.0];
@@ -366,7 +342,7 @@ fn composite(layer: &mut Layer, cov: &Cov, color: [u8; 3], opacity: f32) {
         for tx in cov.x0.div_euclid(t)..=(x1 - 1).div_euclid(t) {
             let (bx, by) = (tx * t, ty * t);
             let (px0, py0, px1, py1) = (cov.x0.max(bx), cov.y0.max(by), x1.min(bx + t), y1.min(by + t));
-            // anything to paint in this tile?
+
             let any = (py0..py1).any(|y| {
                 let row = (y - cov.y0) as usize * cov.w;
                 (px0..px1).any(|x| cov.v[row + (x - cov.x0) as usize] > 0.003)
@@ -395,7 +371,6 @@ fn composite(layer: &mut Layer, cov: &Cov, color: [u8; 3], opacity: f32) {
     }
 }
 
-/// Draw one finished line onto the layer's pixels.
 pub fn draw_stroke(layer: &mut Layer, s: &VecStroke, width: f32, clip: Bounds) {
     if s.pts.len() < 2 {
         return;
@@ -406,7 +381,6 @@ pub fn draw_stroke(layer: &mut Layer, s: &VecStroke, width: f32, clip: Bounds) {
     }
 }
 
-/// Draw part of a line that is still being drawn: the dabs from `from` on.
 pub fn draw_live(layer: &mut Layer, discs: &[Disc], from: usize, st: &LineStyle, clip: Bounds) {
     let from = from.saturating_sub(1).min(discs.len().saturating_sub(1));
     if let Some(cov) = coverage(&discs[from..], false, clip) {
@@ -414,7 +388,6 @@ pub fn draw_live(layer: &mut Layer, discs: &[Disc], from: usize, st: &LineStyle,
     }
 }
 
-/// Erase the layer's pixels inside `bounds` (the vector lines are redrawn there afterwards).
 fn clear_region(layer: &mut Layer, bounds: Bounds) {
     let t = TILE as i32;
     let (x0, y0, x1, y1) = bounds;
@@ -447,7 +420,6 @@ fn clear_region(layer: &mut Layer, bounds: Bounds) {
     }
 }
 
-/// Redraw the part of a vector layer inside `bounds` from its lines.
 pub fn render_region(layer: &mut Layer, bounds: Bounds) {
     let Some(data) = layer.vector.clone() else {
         clear_region(layer, bounds);
@@ -468,12 +440,9 @@ pub fn render_region(layer: &mut Layer, bounds: Bounds) {
     layer.rev += 1;
 }
 
-/// Redraw a whole vector layer.
 pub fn render_all(layer: &mut Layer, doc_w: u32, doc_h: u32) {
     render_region(layer, (0, 0, doc_w as i32, doc_h as i32));
 }
-
-// ---------- Color shapes ----------
 
 pub fn fill_bounds(f: &VecFill) -> Bounds {
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
@@ -488,7 +457,6 @@ pub fn fill_bounds(f: &VecFill) -> Bounds {
     ((x0 - 2.0).floor() as i32, (y0 - 2.0).floor() as i32, (x1 + 2.0).ceil() as i32, (y1 + 2.0).ceil() as i32)
 }
 
-/// Is (x, y) inside the shape (even-odd, so inner outlines are holes)?
 pub fn inside_fill(f: &VecFill, x: f32, y: f32) -> bool {
     let mut inside = false;
     for r in &f.rings {
@@ -504,7 +472,6 @@ pub fn inside_fill(f: &VecFill, x: f32, y: f32) -> bool {
     inside
 }
 
-/// Anti-aliased even-odd coverage of a shape over `clip`.
 fn fill_coverage(f: &VecFill, clip: Bounds) -> Option<Cov> {
     let b = fill_bounds(f);
     let (bx0, by0, bx1, by1) = (b.0.max(clip.0), b.1.max(clip.1), b.2.min(clip.2), b.3.min(clip.3));
@@ -512,8 +479,8 @@ fn fill_coverage(f: &VecFill, clip: Bounds) -> Option<Cov> {
         return None;
     }
     let (w, h) = ((bx1 - bx0) as usize, (by1 - by0) as usize);
-    // edges, listed for every pixel row they cross
-    let mut edges: Vec<(f32, f32, f32, f32)> = Vec::new(); // (x at top, top y, x at bottom, bottom y)
+
+    let mut edges: Vec<(f32, f32, f32, f32)> = Vec::new();
     for r in &f.rings {
         for i in 0..r.len() {
             let (a, c) = (r[i], r[(i + 1) % r.len()]);
@@ -556,7 +523,7 @@ fn fill_coverage(f: &VecFill, clip: Bounds) -> Option<Cov> {
             }
         }
         for c in row.iter_mut() {
-            // a little extra at the edge hides the thin seams between neighbouring shapes
+
             *c = (*c * 1.5).min(1.0);
         }
     });
@@ -569,17 +536,14 @@ pub fn draw_fill(layer: &mut Layer, f: &VecFill, clip: Bounds) {
     }
 }
 
-// ---------- Erasing ----------
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EraseMode {
-    /// Remove only the touched part: the rest stays as clean separate lines.
+
     Cut,
-    /// Remove every line the eraser touches.
+
     Whole,
 }
 
-/// The eraser path as (x, y, radius), filled in so fast movements skip nothing.
 fn fill_path(path: &[(f32, f32, f32)]) -> Vec<(f32, f32, f32)> {
     let Some(first) = path.first() else { return Vec::new() };
     let mut out = vec![*first];
@@ -594,8 +558,6 @@ fn fill_path(path: &[(f32, f32, f32)]) -> Vec<(f32, f32, f32)> {
     out
 }
 
-/// Run the eraser over the lines. Returns the new list and the area that changed, or None when
-/// nothing was touched.
 pub fn erase(strokes: &[VecStroke], path: &[(f32, f32, f32)], mode: EraseMode, width: f32) -> Option<(Vec<VecStroke>, Bounds)> {
     let er = fill_path(path);
     if er.is_empty() {
@@ -650,10 +612,6 @@ pub fn erase(strokes: &[VecStroke], path: &[(f32, f32, f32)], mode: EraseMode, w
     changed.map(|b| (out, b))
 }
 
-// ---------- Editing existing lines ----------
-
-/// The "remove whole lines" eraser also removes color shapes it passes over.
-/// Returns the remaining shapes and the area that changed.
 pub fn erase_fills(fills: &[VecFill], path: &[(f32, f32, f32)]) -> Option<(Vec<VecFill>, Bounds)> {
     let er = fill_path(path);
     let mut changed: Option<Bounds> = None;
@@ -668,7 +626,6 @@ pub fn erase_fills(fills: &[VecFill], path: &[(f32, f32, f32)]) -> Option<(Vec<V
     changed.map(|b| (out, b))
 }
 
-/// The top-most line under (x, y), within `tol` pixels of its edge.
 pub fn hit_stroke(strokes: &[VecStroke], x: f32, y: f32, tol: f32, width: f32) -> Option<usize> {
     for (k, s) in strokes.iter().enumerate().rev() {
         let b = stroke_bounds(s, width);
@@ -683,8 +640,6 @@ pub fn hit_stroke(strokes: &[VecStroke], x: f32, y: f32, tol: f32, width: f32) -
     None
 }
 
-/// The nodes worth showing as handles: on dense freehand lines only nodes at least `min_dist`
-/// apart (plus both ends), so the handles don't cover the line.
 pub fn key_nodes(s: &VecStroke, min_dist: f32) -> Vec<usize> {
     let n = s.pts.len();
     if n <= 2 {
@@ -705,7 +660,6 @@ pub fn key_nodes(s: &VecStroke, min_dist: f32) -> Vec<usize> {
     out
 }
 
-/// The node of this line nearest to (x, y) within `tol`, among the handles `key_nodes` shows.
 pub fn nearest_node(s: &VecStroke, x: f32, y: f32, tol: f32, spacing: f32) -> Option<usize> {
     let mut best = None;
     let mut bd = tol;
@@ -719,8 +673,6 @@ pub fn nearest_node(s: &VecStroke, x: f32, y: f32, tol: f32, spacing: f32) -> Op
     best
 }
 
-/// Move node `k` by (dx, dy). With `soft` > 0 the nodes beside it (up to `soft` pixels away along
-/// the line) follow smoothly, so freehand lines bend instead of spiking.
 pub fn move_node(s: &VecStroke, k: usize, dx: f32, dy: f32, soft: f32) -> VecStroke {
     let mut pts = s.pts.clone();
     let shift = |pts: &mut Vec<VPt>, i: usize, w: f32| {
@@ -751,7 +703,6 @@ pub fn move_stroke(s: &VecStroke, dx: f32, dy: f32) -> VecStroke {
     VecStroke { pts: s.pts.iter().map(|p| [round2(p[0] + dx), round2(p[1] + dy), p[2]]).collect(), style: s.style }
 }
 
-/// The line without node `k` (a line keeps at least 2 nodes).
 pub fn delete_node(s: &VecStroke, k: usize) -> VecStroke {
     if s.pts.len() <= 2 {
         return s.clone();
@@ -761,7 +712,6 @@ pub fn delete_node(s: &VecStroke, k: usize) -> VecStroke {
     VecStroke { pts, style: s.style }
 }
 
-/// A new node on the line where it passes nearest to (x, y). Returns the line and the node's index.
 pub fn insert_node(s: &VecStroke, x: f32, y: f32) -> (VecStroke, usize) {
     let (mut best, mut bd, mut bt) = (0usize, f32::MAX, 0.0f32);
     for i in 0..s.pts.len().saturating_sub(1) {
@@ -782,17 +732,14 @@ pub fn insert_node(s: &VecStroke, x: f32, y: f32) -> (VecStroke, usize) {
     (VecStroke { pts, style: s.style }, best + 1)
 }
 
-/// Smoother curve (amount 0..1).
 pub fn smooth_stroke(s: &VecStroke, amount: f32) -> VecStroke {
     VecStroke { pts: clean_line(&densify(&s.pts, 3.0), amount), style: s.style }
 }
 
-/// Fewer nodes, the same look.
 pub fn simplify_stroke(s: &VecStroke, eps: f32) -> VecStroke {
     VecStroke { pts: rounded(simplify(&s.pts, eps)), style: s.style }
 }
 
-/// A node every `step` pixels, so the pressure can be edited finely.
 pub fn densify_stroke(s: &VecStroke, step: f32) -> VecStroke {
     VecStroke { pts: rounded(densify(&s.pts, step)), style: s.style }
 }
@@ -805,7 +752,6 @@ pub fn set_pressures(s: &VecStroke, pressures: &[f32]) -> VecStroke {
     VecStroke { pts, style: s.style }
 }
 
-/// Where each node sits along the line, 0..1 (for the pressure graph).
 pub fn node_fractions(s: &VecStroke) -> Vec<f32> {
     let mut d = vec![0.0f32];
     for i in 1..s.pts.len() {
@@ -815,14 +761,12 @@ pub fn node_fractions(s: &VecStroke) -> Vec<f32> {
     d.iter().map(|v| v / total).collect()
 }
 
-/// Used by tests and the pen: tiles of a layer as plain alpha for a pixel.
 #[cfg(test)]
 pub fn alpha_at(layer: &Layer, x: i32, y: i32) -> u8 {
     let t = TILE as i32;
     layer.tiles.get(&(x.div_euclid(t), y.div_euclid(t))).map(|tile| tile[(y.rem_euclid(t) * t + x.rem_euclid(t)) as usize].a()).unwrap_or(0)
 }
 
-/// Shared helper: a snapshot of the pixels of a layer (cheap: tiles are reference counted).
 pub fn snapshot(layer: &Layer) -> HashMap<TileKey, crate::doc::TileData> {
     layer.tiles.clone()
 }
@@ -901,7 +845,7 @@ mod tests {
         let (mut d, i) = vec_layer();
         let mut st = style(12.0);
         st.opacity = 0.5;
-        // a loop that crosses itself at (100, 100)
+
         let s = line(&[(40.0, 60.0), (160.0, 140.0), (160.0, 60.0), (40.0, 140.0)], st);
         draw_stroke(&mut d.layers[i], &s, 1.0, (0, 0, 300, 200));
         let l = &d.layers[i];
@@ -930,7 +874,7 @@ mod tests {
         data.strokes.push(line(&[(40.0, 150.0), (250.0, 60.0)], style(8.0)));
         render_all(&mut d.layers[i], 300, 200);
         let full = crate::files::layer_rgba(&d.layers[i], 0, 0, 300, 200);
-        // change one line, redraw only around it: the rest must be identical
+
         let data = data_mut(&mut d.layers[i]);
         data.strokes[1].style.color = [200, 30, 30];
         let b = stroke_bounds(&data.strokes[1].clone(), 1.0);
@@ -953,7 +897,7 @@ mod tests {
         let (whole, _) = erase(&strokes, &path, EraseMode::Whole, 1.0).unwrap();
         assert_eq!(whole.len(), 1);
         assert!(erase(&strokes, &[(150.0, 60.0, 10.0)], EraseMode::Cut, 1.0).is_none(), "nothing touched");
-        // a quick stroke across a line is not skipped
+
         let (fast, _) = erase(&strokes, &[(100.0, 150.0, 6.0), (100.0, 50.0, 6.0)], EraseMode::Whole, 1.0).unwrap();
         assert_eq!(fast.len(), 1);
     }

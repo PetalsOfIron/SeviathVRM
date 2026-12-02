@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Blend modes and compositing on premultiplied float pixels, following the W3C Compositing spec
-// (the same math Photoshop-compatible apps use, so PSD export later looks the same).
-
 use eframe::egui::Color32;
 
 use crate::doc::Blend;
 
-/// Premultiplied RGBA, 0..1.
 pub type Px = [f32; 4];
 
 pub const CLEAR: Px = [0.0; 4];
@@ -21,15 +17,14 @@ pub fn to_px(c: Color32) -> Px {
 pub fn from_px(p: Px) -> Color32 {
     let q = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
     let a = q(p[3]);
-    // Keep premultiplied invariants (color ≤ alpha) after rounding.
+
     Color32::from_rgba_premultiplied(q(p[0]).min(a), q(p[1]).min(a), q(p[2]).min(a), a)
 }
 
-/// Blend `src` over `dst` with `mode` and an extra opacity on the source.
 #[inline]
 pub fn over(dst: Px, src: Px, opacity: f32, mode: Blend) -> Px {
     let sa = src[3] * opacity;
-    // these two do not put color on: they keep or cut away what is below
+
     match mode {
         Blend::DestIn => return [dst[0] * sa, dst[1] * sa, dst[2] * sa, dst[3] * sa],
         Blend::DestOut => return [dst[0] * (1.0 - sa), dst[1] * (1.0 - sa), dst[2] * (1.0 - sa), dst[3] * (1.0 - sa)],
@@ -48,15 +43,13 @@ pub fn over(dst: Px, src: Px, opacity: f32, mode: Blend) -> Px {
     let b = mix(mode, cb, cs);
     let mut out = [0.0; 4];
     for i in 0..3 {
-        // co = cs·(1−ab) + cb·(1−as) + as·ab·B(Cb, Cs)   (premultiplied)
+
         out[i] = sa * cs[i] * (1.0 - da) + da * cb[i] * (1.0 - sa) + sa * da * b[i];
     }
     out[3] = sa + da * (1.0 - sa);
     out
 }
 
-/// Like `over`, but the result keeps `dst`'s alpha: used for clipping masks
-/// (a clipped layer only shows where the layer it is clipped to has paint).
 #[inline]
 pub fn atop(dst: Px, src: Px, opacity: f32, mode: Blend) -> Px {
     let sa = src[3] * opacity;
@@ -75,7 +68,6 @@ pub fn atop(dst: Px, src: Px, opacity: f32, mode: Blend) -> Px {
     out
 }
 
-/// Linear mix between two premultiplied pixels (pass-through folder opacity).
 #[inline]
 pub fn lerp(a: Px, b: Px, t: f32) -> Px {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t]
@@ -90,7 +82,6 @@ fn unpremul(p: Px) -> [f32; 3] {
     }
 }
 
-/// B(Cb, Cs): the blend function on straight (unpremultiplied) colors.
 fn mix(mode: Blend, b: [f32; 3], s: [f32; 3]) -> [f32; 3] {
     let sep = |f: fn(f32, f32) -> f32| [f(b[0], s[0]), f(b[1], s[1]), f(b[2], s[2])];
     match mode {
@@ -211,13 +202,13 @@ mod tests {
         assert!(close(over(GRAY, GRAY, 1.0, Blend::Screen), [0.75, 0.75, 0.75, 1.0]));
         assert!(close(over(GRAY, WHITE, 1.0, Blend::Difference), [0.5, 0.5, 0.5, 1.0]));
         assert!(close(over(GRAY, GRAY, 1.0, Blend::Add), WHITE));
-        // destination out punches a hole, destination in keeps only what is under the paint
+
         let paint = [1.0, 0.0, 0.0, 1.0];
         assert_eq!(over(GRAY, paint, 1.0, Blend::DestOut), [0.0; 4]);
         assert_eq!(over(GRAY, paint, 0.25, Blend::DestOut), [GRAY[0] * 0.75, GRAY[1] * 0.75, GRAY[2] * 0.75, GRAY[3] * 0.75]);
         assert_eq!(over(GRAY, [0.0; 4], 1.0, Blend::DestIn), [0.0; 4]);
         assert_eq!(over(GRAY, paint, 1.0, Blend::DestIn), GRAY);
-        // Overlay with white backdrop stays white; with mid-gray source it's neutral.
+
         assert!(close(over(WHITE, GRAY, 1.0, Blend::Overlay), WHITE));
         assert!(close(over(GRAY, GRAY, 1.0, Blend::SoftLight), GRAY));
     }
@@ -225,7 +216,7 @@ mod tests {
     #[test]
     fn blend_onto_transparent_is_plain_source() {
         let red = [1.0, 0.0, 0.0, 1.0];
-        // the two that cut or keep what is below put nothing on an empty backdrop
+
         for m in Blend::ALL.into_iter().filter(|m| !matches!(m, Blend::DestIn | Blend::DestOut)) {
             assert!(close(over(CLEAR, red, 1.0, m), red), "{m:?}");
         }
@@ -241,7 +232,7 @@ mod tests {
 
     #[test]
     fn atop_keeps_base_alpha() {
-        let base = [0.5, 0.0, 0.0, 0.5]; // half-transparent red
+        let base = [0.5, 0.0, 0.0, 0.5];
         let out = atop(base, [0.0, 0.0, 1.0, 1.0], 1.0, Blend::Normal);
         assert!(close(out, [0.0, 0.0, 0.5, 0.5]));
         assert!(close(atop(CLEAR, WHITE, 1.0, Blend::Normal), CLEAR));

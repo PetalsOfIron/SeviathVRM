@@ -1,25 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Makes pictures of a character from a text with Stable Diffusion XL (CreativeML Open RAIL++-M licence: free to use, also for work).
-# Run by the app as a helper program; it prints one line of JSON: {"images": ["<path>", ...], "seed": n} or {"error": "..."}.
-#   python text2image.py --prompt "..." --negative "..." --out-dir C:\folder --count 4 --seed 123 --steps 30 --guidance 6.5 --width 832 --height 1216
-# The model (stabilityai/stable-diffusion-xl-base-1.0, about 7 GB in half precision) comes from the Hugging Face cache, or is downloaded
-# the first time. It runs in 8 GB of video memory by keeping the parts of the model on the processor until they are needed.
-# The pose is exact: a stick figure in the standard rig pose (A-pose or T-pose) is drawn here and given to a pose ControlNet
-# (xinsir/controlnet-openpose-sdxl-1.0, Apache 2.0), so every character stands the way a skeleton wants it. --pose none skips that.
 import argparse
 import json
 import os
 import sys
 
-
 def fail(message):
     print(json.dumps({"error": message}))
     sys.exit(1)
 
-
-# the colours of the limbs of an OpenPose picture, in the order of LIMBS
 COLORS = [(255, 0, 0), (255, 85, 0), (255, 170, 0), (255, 255, 0), (170, 255, 0), (85, 255, 0), (0, 255, 0), (0, 255, 85), (0, 255, 170), (0, 255, 255), (0, 170, 255), (0, 85, 255), (0, 0, 255), (85, 0, 255), (170, 0, 255), (255, 0, 255), (255, 0, 170), (255, 0, 85)]
-# the points of the 18 point body, as (across, down) in units of a head height from the middle of the top of the head
+
 STAND = {
     0: (0.0, 0.55), 1: (0.0, 1.15), 2: (-0.85, 1.4), 3: (-1.25, 2.6), 4: (-1.65, 3.6), 5: (0.85, 1.4), 6: (1.25, 2.6), 7: (1.65, 3.6),
     8: (-0.5, 3.7), 9: (-0.55, 5.4), 10: (-0.6, 7.2), 11: (0.5, 3.7), 12: (0.55, 5.4), 13: (0.6, 7.2),
@@ -28,17 +18,11 @@ STAND = {
 T_ARMS = {3: (-2.3, 1.45), 4: (-3.6, 1.5), 6: (2.3, 1.45), 7: (3.6, 1.5)}
 LIMBS = [(1, 2), (1, 5), (2, 3), (3, 4), (5, 6), (6, 7), (1, 8), (8, 9), (9, 10), (1, 11), (11, 12), (12, 13), (1, 0), (0, 14), (14, 16), (0, 15), (15, 17)]
 
-
 def figure_frame(width, height):
-    """The size of a head (the unit of the figure) and where the middle of the top of the head is: the whole body, feet included, fits with a
-    margin all round."""
     unit = 0.84 * height / 7.2
     return unit, width / 2.0, 0.04 * height
 
-
 def refine_face(pipe, image, width, height, prompt, negative, seed, steps, guidance):
-    """The face is small in a picture of the whole body, so the eyes come out soft. The head is where the pose says it is: it is cut out,
-    drawn again in a bigger picture (a light touch, so it stays the same face) and put back with soft edges."""
     import numpy as np
     import torch
     from diffusers import StableDiffusionXLImg2ImgPipeline
@@ -61,7 +45,7 @@ def refine_face(pipe, image, width, height, prompt, negative, seed, steps, guida
         negative_prompt=negative + ", blurry eyes, deformed eyes, asymmetrical eyes",
         image=crop, strength=0.38, num_inference_steps=max(steps, 24), guidance_scale=guidance, generator=gen,
     ).images[0].resize((side, side), Image.LANCZOS)
-    # the edge of the patch fades, so there is no seam
+
     mask = Image.new("L", (side, side), 0)
     ImageDraw.Draw(mask).ellipse((side * 0.08, side * 0.04, side * 0.92, side * 0.96), fill=255)
     mask = mask.filter(ImageFilter.GaussianBlur(side * 0.07))
@@ -69,9 +53,7 @@ def refine_face(pipe, image, width, height, prompt, negative, seed, steps, guida
     result.paste(out, box[:2], mask)
     return result
 
-
 def pose_picture(kind, width, height):
-    """The stick figure of a standing body (OpenPose style) that the picture is made around."""
     import cv2
     import numpy as np
 
@@ -91,7 +73,6 @@ def pose_picture(kind, width, height):
     for i, (x, y) in xy.items():
         cv2.circle(img, (x, y), 4, COLORS[i % len(COLORS)][::-1], thickness=-1)
     return img
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -136,21 +117,20 @@ def main():
             pipe = StableDiffusionXLPipeline.from_single_file(args.model, torch_dtype=torch.float16)
         else:
             pipe = StableDiffusionXLPipeline.from_pretrained(args.model, torch_dtype=torch.float16, variant="fp16", use_safetensors=True)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         fail(f"The picture model could not be loaded ({e}). The first run needs an internet connection (about 10 GB).")
     if args.lora:
         try:
             pipe.load_lora_weights(args.lora)
             pipe.fuse_lora(lora_scale=args.lora_weight)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             fail(f"The style file could not be loaded ({e}).")
-    # 8 GB of video memory (some of it is used by the desktop): the big parts are kept in 8 bit numbers and worked on in 16 bit, so the
-    # picture model and the pose model fit together and nothing has to be swapped in and out at every step
+
     for part in (getattr(pipe, "unet", None), getattr(pipe, "controlnet", None)):
         if part is not None and hasattr(part, "enable_layerwise_casting"):
             try:
                 part.enable_layerwise_casting(storage_dtype=torch.float8_e4m3fn, compute_dtype=torch.float16)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 sys.stderr.write("8 bit storage skipped: %s" % e)
     pipe.enable_model_cpu_offload()
     pipe.enable_vae_tiling()
@@ -176,13 +156,12 @@ def main():
         if pose is not None and args.refine_face:
             try:
                 img = refine_face(pipe, img, width, height, args.prompt, args.negative, seed + i, args.steps, args.guidance)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 sys.stderr.write("face refinement skipped: %s" % e)
         path = os.path.join(args.out_dir, f"gen_{seed + i}.png")
         img.save(path)
         paths.append(path)
     print(json.dumps({"images": paths, "seed": seed}))
-
 
 if __name__ == "__main__":
     main()

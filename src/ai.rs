@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Optional AI helpers. They are small Python programs that the user installs the models for; the app writes the helper
-// next to its settings, runs it as a separate program on one picture, and reads one line of JSON back. Only one helper
-// runs at a time (the graphics card is small), and the app works without any of them: it falls back to its own guess.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -17,25 +13,21 @@ const TRACK_SCRIPT: &str = include_str!("../tools/ai/track.py");
 const TRIPOSR_SCRIPT: &str = include_str!("../tools/ai/shape_triposr.py");
 const CHARACTERGEN_SCRIPT: &str = include_str!("../tools/ai/shape_charactergen.py");
 
-/// The AI that makes the 3D shape from the picture.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum ShapeModel {
-    /// TripoSR: MIT licence, about 6 GB of video memory, about 20 seconds (usable everywhere).
+
     #[default]
     TripoSr,
-    /// CharacterGen: Apache 2.0, made for anime characters: it draws the character from four sides in an A-pose and builds the shape from them, so
-    /// arms, hair and clothes are kept apart better. Slower (a few minutes) and needs its own set-up (see the Downloads window).
+
     CharacterGen,
 }
 
-/// Only one helper at a time.
 static BUSY: Mutex<()> = Mutex::new(());
 
 pub fn helper_folder() -> PathBuf {
     dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("SeviathStudio").join("ai")
 }
 
-/// Run a Python program with arguments and read the last line of its output as JSON.
 pub fn run_json(python: &str, script: &Path, args: &[String]) -> Result<Value, String> {
     let _one_at_a_time = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     let mut cmd = Command::new(python.trim());
@@ -61,7 +53,6 @@ pub fn run_json(python: &str, script: &Path, args: &[String]) -> Result<Value, S
     }
 }
 
-/// The face points from the helper's answer.
 pub fn parse_face(v: &Value) -> Result<FaceMarks, String> {
     let pt = |k: &str| -> Option<[f32; 2]> {
         let a = v.get(k)?.as_array()?;
@@ -76,8 +67,6 @@ pub fn parse_face(v: &Value) -> Result<FaceMarks, String> {
     FaceMarks { eye_l, eye_r, mouth, eye_w, mouth_w }.sanitized().ok_or_else(|| "The helper's answer has numbers that make no sense.".to_string())
 }
 
-/// Find the eyes and the mouth in a picture. `crop` is (x, y, width, height) of the head in page pixels; `backend` is
-/// "auto", "mediapipe" (real faces) or "dino" (drawings).
 pub fn find_face(python: &str, page: &RgbaImage, crop: [f32; 4], backend: &str) -> Result<FaceMarks, String> {
     let dir = helper_folder();
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make the helper folder: {e}"))?;
@@ -100,7 +89,6 @@ pub fn find_face(python: &str, page: &RgbaImage, crop: [f32; 4], backend: &str) 
     parse_face(&v)
 }
 
-/// Where the CharacterGen code is (next to the other AI files), and the Python of its own environment (it needs older packages than the others).
 pub fn charactergen_folder() -> PathBuf {
     crate::aisetup::root().join("CharacterGen-code")
 }
@@ -109,8 +97,6 @@ pub fn charactergen_python() -> PathBuf {
     crate::aisetup::root().join("CG-venv").join("Scripts").join("python.exe")
 }
 
-/// The program that starts the CharacterGen helper: it makes the build tools of Visual Studio 2022 ready (the graphics part of CharacterGen is
-/// compiled for the graphics card the first time) and runs the Python of CharacterGen with what it is given.
 fn charactergen_launcher(dir: &Path) -> Result<PathBuf, String> {
     let vcvars = [r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat", r"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"];
     let mut text = String::from("@echo off\r\n");
@@ -123,13 +109,10 @@ fn charactergen_launcher(dir: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// The picture of the back that CharacterGen drew in its last run.
 pub fn charactergen_back() -> Option<RgbaImage> {
     image::open(helper_folder().join("cg_views").join("back.png")).ok().map(|i| i.to_rgba8())
 }
 
-/// Make the shape of the character from the picture: the bytes of a GLB with the points and triangles. TripoSR takes about twenty seconds,
-/// CharacterGen a few minutes; the first time they download their models.
 pub fn make_shape(python: &str, page: &RgbaImage, model: ShapeModel) -> Result<Vec<u8>, String> {
     let repo = match model {
         ShapeModel::CharacterGen => charactergen_folder(),
@@ -164,7 +147,7 @@ pub fn make_shape(python: &str, page: &RgbaImage, model: ShapeModel) -> Result<V
     }
     match model {
         ShapeModel::CharacterGen => {
-            // it keeps the four pictures it draws (front, back, left and right): the back of the character is made from them
+
             let views = dir.join("cg_views");
             let _ = std::fs::remove_dir_all(&views);
             args.push("--views-out".into());
@@ -194,7 +177,7 @@ mod tests {
         let f = parse_face(&v).unwrap();
         assert_eq!(f.eye_l, [600.0, 400.0]);
         assert_eq!((f.eye_w, f.mouth_w), (70.0, 90.0));
-        // sizes missing: taken from the distance between the eyes
+
         let v: Value = serde_json::from_str(r#"{"eye_l":[600,400],"eye_r":[400,400],"mouth":[500,600]}"#).unwrap();
         let f = parse_face(&v).unwrap();
         assert!((f.eye_w - 72.0).abs() < 0.1 && (f.mouth_w - 160.0).abs() < 0.1);
@@ -217,7 +200,7 @@ mod tests {
         let crash = dir.join("crash.py");
         std::fs::write(&crash, "raise RuntimeError('boom')\n").unwrap();
         assert!(run_json(&py, &crash, &[]).unwrap_err().contains("boom"));
-        // a program that does not exist
+
         assert!(run_json("definitely-not-python-xyz", &ok, &[]).unwrap_err().contains("Install Python"));
     }
 
@@ -226,14 +209,13 @@ mod tests {
         let Some(py) = python() else { return };
         let page = RgbaImage::from_pixel(64, 64, image::Rgba([200, 180, 160, 255]));
         match find_face(&py, &page, [0.0, 0.0, 64.0, 64.0], "mediapipe") {
-            // nothing installed: a clear message; installed: no face in a flat picture is also a clear message
+
             Err(e) => assert!(e.contains("mediapipe") || e.contains("Pillow"), "{e}"),
             Ok(_) => panic!("a flat picture has no face"),
         }
     }
 }
 
-/// Start the camera tracker as a program of its own. It sends what it sees to this computer on `port` and runs until it is killed.
 pub fn start_tracker(python: &str, camera: i32, port: u16) -> Result<std::process::Child, String> {
     let folder = helper_folder();
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -244,7 +226,7 @@ pub fn start_tracker(python: &str, camera: i32, port: u16) -> Result<std::proces
     let err = log.try_clone().map_err(|e| e.to_string())?;
     let mut cmd = Command::new(python);
     cmd.arg(&script).arg("--model").arg(&model).args(["--camera", &camera.to_string(), "--port", &port.to_string()]);
-    // the arms, the lean and the fingers too, when their models are there
+
     if crate::aisetup::pose_model().exists() {
         cmd.arg("--pose-model").arg(crate::aisetup::pose_model());
     }

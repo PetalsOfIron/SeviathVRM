@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Brush settings and the built-in brush collection. Every brush is made of the same settings,
-// so imported and saved brushes work exactly like the built-in ones (same as the web version).
-
 pub mod engine;
 pub mod formats;
 pub mod local;
@@ -32,7 +29,7 @@ pub enum Tip {
     Scale,
     Sponge,
     Feather,
-    /// Your own picture (see `tip_image`).
+
     Image,
 }
 
@@ -165,14 +162,13 @@ pub enum Ends {
     Flat,
 }
 
-/// How paint behaves where it meets other paint.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Paint {
-    /// The old way: colors lie over each other (and mix as plain RGB when the brush mixes).
+
     Normal,
-    /// Real paint: colors mix like pigments (blue and yellow make green, not gray).
+
     Mix,
-    /// A thin transparent layer: colors multiply and deepen what is below.
+
     Glaze,
 }
 
@@ -184,17 +180,16 @@ impl Paint {
     ];
 }
 
-/// What changes the color along a stroke (from the brush color toward the second color).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Transition {
     Off,
-    /// Over the length of the stroke.
+
     Length,
-    /// The faster you draw, the more of the second color.
+
     Speed,
-    /// The harder you press, the more of the second color.
+
     Pressure,
-    /// Back and forth between the two colors along the stroke.
+
     Cycle,
 }
 
@@ -208,15 +203,14 @@ impl Transition {
     ];
 }
 
-/// The edge fray engine: how the edge of a stroke breaks up (on top of the edge type).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Fray {
     Off,
-    /// Tiny regular teeth, like a cheap saw.
+
     Serrated,
-    /// Long splits along the stroke, like a dry brush with split hairs.
+
     Split,
-    /// Lumpy, bitten and broken, like a worn crayon or chalk.
+
     Knotted,
 }
 
@@ -229,14 +223,13 @@ impl Fray {
     ];
 }
 
-/// How often a mixing brush is dipped in fresh paint.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Dip {
-    /// Fresh paint slowly comes back as you go (the default).
+
     Gradual,
-    /// Loaded once at the start; it runs out and keeps picking up what it paints over.
+
     Once,
-    /// Dipped again every so many pixels.
+
     Every,
 }
 
@@ -272,7 +265,7 @@ pub enum TexKind {
     Grunge,
     Crosshatch,
     Dots,
-    // nature & materials
+
     Bark,
     Sand,
     Marble,
@@ -281,7 +274,7 @@ pub enum TexKind {
     Feathers,
     SnakeSkin,
     Foliage,
-    /// A texture of your own (see `tex_image`).
+
     Custom,
 }
 
@@ -341,7 +334,7 @@ impl TexKind {
             TexKind::Custom => "My texture",
         }
     }
-    /// Section in the texture list.
+
     pub fn section(self) -> &'static str {
         match self {
             TexKind::Paper | TexKind::Watercolor | TexKind::Canvas | TexKind::Crosshatch | TexKind::Dots | TexKind::Grunge => "Basic",
@@ -354,31 +347,29 @@ impl TexKind {
             TexKind::Custom => "Mine",
         }
     }
-    /// Hair and fur lie along the stroke (part of the tip); the rest is fixed to the canvas.
+
     pub fn directional(self) -> bool {
         matches!(self, TexKind::Hair | TexKind::Fur | TexKind::Feathers)
     }
 }
 
-/// Where a texture's colors come from when "keep texture colors" is on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum TexPalette {
-    /// The texture's own natural colors (wood browns, snake greens…).
+
     Natural,
-    /// Light and dark shades generated from your brush color.
+
     FromBrush,
 }
 
-/// Extra tip for dual / triple brushes: it masks, adds to, or cuts the main tip (like CSP's 2-brush tip).
 #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SubTip {
     pub tip: Tip,
     pub shape_base: ShapeBase,
-    pub scale: f32,        // size × main tip, 0.1..2
-    pub scatter: f32,      // 0..1, moves around inside the main tip
-    pub angle_jitter: f32, // 0..1
+    pub scale: f32,
+    pub scatter: f32,
+    pub angle_jitter: f32,
     pub mode: SubMode,
-    pub strength: f32, // 0..1
+    pub strength: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
@@ -421,121 +412,115 @@ pub struct BrushSettings {
     pub taper: f32,
     pub mix: f32,
     pub mix_refer: MixRefer,
-    // real paint
+
     pub paint: Paint,
     pub dip: Dip,
-    /// Pixels of stroke between dips (Dip::Every).
+
     pub dip_every: f32,
-    // wet paint
-    /// 0..1: thins the paint and leaves it wet.
+
     pub water: f32,
-    /// 0..1: how far wet paint spreads into the paint around it.
+
     pub bleed: f32,
-    /// 0..1: pigment pools darker at the edge of a wash.
+
     pub pool: f32,
-    /// 0..1: pigment settles into the paper tooth.
+
     pub granulation: f32,
-    /// An eraser that only dries wet paint (and lifts a little).
+
     pub blot: bool,
-    // width behavior
-    /// 0..1: how deep the stroke pinches in.
+
     pub pinch: f32,
-    /// Pixels of stroke from one pinch to the next.
+
     pub pinch_every: f32,
-    /// -1..1: bends the pressure response (negative = light touch is enough, positive = press harder).
+
     pub pressure_curve: f32,
-    /// Width at the very start and end of a tapered stroke, as a share of the full width.
+
     pub tip_start: f32,
     pub tip_end: f32,
-    // color along the stroke
+
     pub transition: Transition,
     pub trans_color: [f32; 3],
-    /// Pixels over which the color goes from one to the other.
+
     pub trans_len: f32,
     pub trans_back: bool,
-    /// -1..1: the paint runs out along the stroke: positive darkens, negative lightens.
+
     pub drift: f32,
-    /// Pixels until the paint has run out.
+
     pub drift_len: f32,
-    // dots
-    /// 0..1: how much of the stroke is made of separate dots.
+
     pub dots: f32,
     pub dot_min: f32,
     pub dot_max: f32,
     pub dot_count: u32,
-    /// How far from the line the dots land (x brush size).
+
     pub dot_spread: f32,
-    /// 0..1: dots take colors between the brush color and the second color.
+
     pub dot_colors: f32,
-    // lines and waves inside the stroke
+
     pub lines: u32,
-    /// Sideways swing of each thread, as a share of the stroke's half width.
+
     pub line_wave: f32,
-    /// Pixels of stroke for one wave.
+
     pub line_len: f32,
-    /// Thread width, as a share of the stroke's half width.
+
     pub line_width: f32,
     pub line_strength: f32,
-    /// -1..1: threads are darker (negative) or lighter (positive) than the stroke.
+
     pub line_shade: f32,
-    // edge fray
+
     pub fray: Fray,
     pub fray_amount: f32,
-    /// Pixels: size of the teeth, splits or lumps.
+
     pub fray_len: f32,
-    // dashes
-    /// Pixels painted, then `gap_len` pixels left empty (0 = no gaps).
+
     pub dash_len: f32,
     pub gap_len: f32,
-    // hair
-    /// Strands drawn along the stroke (0 = off).
+
     pub strands: u32,
-    /// Strand thickness as a share of the stroke width.
+
     pub strand_width: f32,
-    /// 0..1: a solid underpaint between the strands (volume).
+
     pub strand_fill: f32,
-    /// 0..1: strands gather in clumps instead of spreading evenly.
+
     pub clump: f32,
     pub clump_count: u32,
-    /// 0..1: strands wave from side to side like curls.
+
     pub curl: f32,
-    /// Pixels of stroke for one curl.
+
     pub curl_len: f32,
     pub strand_wobble: f32,
-    /// 0..1: stray hairs lift off the edge.
+
     pub flyaways: f32,
-    /// 0..1: a band of shine moves across the strands.
+
     pub sheen: f32,
-    /// 0..1: a blender pulls colors along the strands under the brush, not across them.
+
     pub comb: f32,
-    /// 0..1: shine added by a blender.
+
     pub gloss: f32,
-    // skin
-    /// 0..1: dots gather in natural clusters.
+
     pub dot_cluster: f32,
-    /// 0..1: a clear, readable edge between light and shade (0 = the tip's own softness).
+
     pub terminator: f32,
-    /// -1 cool .. 1 warm.
+
     pub tint: f32,
-    /// 0..1: a blender changes the soft color and keeps the fine texture (pores).
+
     pub keep_detail: f32,
-    /// 0..1: light through skin: mid tones glow a little red.
+
     pub sss: f32,
-    /// A blender that evens out warm and cool patches without flattening the lights and darks.
+
     pub temp_blend: bool,
-    // tip and shape
+
     pub tip: Tip,
-    /// The picture stamped when the tip is Picture.
+
     pub tip_image: Option<tipimage::TipImage>,
     pub roundness: f32,
-    pub angle: f32, // degrees
+    pub angle: f32,
     pub follow_direction: bool,
     pub scatter: f32,
     pub size_jitter: f32,
     pub angle_jitter: f32,
     pub opacity_jitter: f32,
     pub color_jitter: f32,
-    // tip designer
+
     pub shape_base: ShapeBase,
     pub sides: u32,
     pub star_inner: f32,
@@ -553,16 +538,16 @@ pub struct BrushSettings {
     pub outline_width: f32,
     pub particles: u32,
     pub particle_size: f32,
-    pub particle_gap: f32, // 0..1, keeps particles apart so they don't overlap or clump
-    // texture
+    pub particle_gap: f32,
+
     pub tex_kind: TexKind,
-    /// The picture used when the texture is My texture (it repeats).
+
     pub tex_image: Option<tipimage::TipImage>,
     pub tex_scale: f32,
-    pub tex_color: f32, // 0 = brush color only … 1 = the texture's own colors
+    pub tex_color: f32,
     pub tex_palette: TexPalette,
     pub seed: u32,
-    // dual / triple tips
+
     pub extra_tips: Vec<SubTip>,
 }
 
@@ -677,7 +662,7 @@ impl Default for BrushSettings {
 }
 
 impl BrushSettings {
-    /// A brush from outside (a file, a card) held to values the sliders allow.
+
     pub fn sanitized(mut self) -> BrushSettings {
         let d = BrushSettings::default();
         let f = |v: f32, lo: f32, hi: f32, def: f32| if v.is_finite() { v.clamp(lo, hi) } else { def };
@@ -741,7 +726,6 @@ impl BrushSettings {
         self
     }
 
-    /// Effects worked into the tip (edges, rim, grain, streaks, warp, in-tip texture, extra tips).
     pub fn has_edge_effects(&self) -> bool {
         self.edge != Edge::Smooth
             || self.wet_rim > 0.0
@@ -752,17 +736,14 @@ impl BrushSettings {
             || !self.extra_tips.is_empty()
     }
 
-    /// Hair/fur textures live inside the tip and follow the stroke.
     pub fn dir_texture(&self) -> bool {
         self.texture > 0.0 && self.tex_kind.directional()
     }
 
-    /// Looks that only make sense along the stroke turn with it.
     pub fn follows_stroke(&self) -> bool {
         self.follow_direction || self.dir_texture() || self.streaks > 0.0 || matches!(self.edge, Edge::Dry | Edge::Bristly)
     }
 
-    /// Whole-stroke effects applied when the pen lifts (wet media edges, outline only, holes…).
     pub fn has_stroke_edges(&self) -> bool {
         if self.hollow > 0.0 || self.edge_holes > 0.0 {
             return true;
@@ -803,7 +784,6 @@ pub const CATEGORIES: [&str; 13] = [
     "My brushes",
 ];
 
-/// The built-in brushes. Settings not mentioned keep their defaults.
 pub fn presets() -> Vec<Preset> {
     use Edge::*;
     use Ends::{Flat, Taper};
@@ -814,7 +794,7 @@ pub fn presets() -> Vec<Preset> {
     let p = |name, category, about, s: BrushSettings| Preset { name, category, about, s };
     let layer = MixRefer::Layer;
     vec![
-        // ---- Pens
+
         p("Pen", "Pens", "Ballpoint: an even, solid line.", BrushSettings { size: 8.0, opacity: 1.0, flow: 1.0, hardness: 0.85, min_size: 0.65, opacity_pressure: true, texture: 0.0, stabilize: 0.3, ends: Taper, taper: 0.25, ..d() }),
         p("Ink", "Pens", "Sharp, clean lineart. Thin to thick with pen pressure.", BrushSettings { size: 4.0, hardness: 1.0, spacing: 0.04, min_size: 0.25, stabilize: 0.55, ends: Taper, taper: 0.5, ..d() }),
         p("G-pen", "Pens", "Manga G-pen: very thin to very thick, crisp ends.", BrushSettings { size: 10.0, hardness: 1.0, spacing: 0.03, min_size: 0.08, stabilize: 0.5, ends: Taper, taper: 0.6, ..d() }),
@@ -829,7 +809,7 @@ pub fn presets() -> Vec<Preset> {
         p("Anime lineart", "Pens", "Clean manga/anime line art: sharp, strong taper, steady.", BrushSettings { size: 5.0, hardness: 1.0, spacing: 0.025, min_size: 0.05, stabilize: 0.6, ends: Taper, taper: 0.7, ..d() }),
         p("Hair strands", "Pens", "Long thin strands for hair: very pointed ends, light pressure stays thin.", BrushSettings { size: 6.0, hardness: 1.0, spacing: 0.025, min_size: 0.02, stabilize: 0.45, ends: Taper, taper: 0.9, opacity_pressure: true, ..d() }),
         p("Quill feather", "Pens", "Real goose-quill pen: scratchy ink that runs out and catches the paper.", BrushSettings { size: 7.0, hardness: 1.0, roundness: 0.35, angle: 30.0, edge: Torn, edge_amount: 0.2, edge_detail: 0.95, variants: 4, opacity_jitter: 0.35, texture: 0.25, spacing: 0.02, min_size: 0.15, ends: Taper, taper: 0.5, stabilize: 0.35, ..d() }),
-        // ---- Pencils
+
         p("Pencil", "Pencils", "HB pencil for sketching. Press harder for darker lines.", BrushSettings { size: 6.0, hardness: 0.7, min_size: 0.5, opacity_pressure: true, texture: 0.45, stabilize: 0.1, ..d() }),
         p("Soft pencil 2B", "Pencils", "Softer, darker, grainier.", BrushSettings { size: 9.0, hardness: 0.55, min_size: 0.45, opacity_pressure: true, texture: 0.4, stabilize: 0.1, ..d() }),
         p("Dark pencil 6B", "Pencils", "Very soft and dark, good for shading.", BrushSettings { size: 14.0, hardness: 0.45, min_size: 0.4, opacity_pressure: true, texture: 0.38, stabilize: 0.05, ..d() }),
@@ -840,12 +820,12 @@ pub fn presets() -> Vec<Preset> {
         p("Wax crayon", "Pencils", "Waxy crayon that skips over the paper grain.", BrushSettings { size: 18.0, tip: T::Chalk, hardness: 0.7, edge: Torn, edge_amount: 0.3, grain: 0.35, variants: 4, opacity: 0.95, spacing: 0.06, min_size: 0.7, texture: 0.65, tex_kind: TK::Canvas, tex_scale: 0.6, ..d() }),
         p("Rough pencil", "Pencils", "Big, loose sketching pencil with a rough edge.", BrushSettings { size: 14.0, tip: T::Chalk, hardness: 0.6, edge: Torn, edge_amount: 0.35, edge_detail: 0.8, grain: 0.25, variants: 4, min_size: 0.4, opacity_pressure: true, texture: 0.5, stabilize: 0.05, ..d() }),
         p("Silverpoint", "Pencils", "Old-master metal stylus: very fine, faint gray-brown lines that build up slowly.", BrushSettings { size: 2.0, hardness: 0.9, opacity: 0.55, flow: 0.6, min_size: 0.7, opacity_pressure: true, texture: 0.35, stabilize: 0.25, ..d() }),
-        // ---- Markers
+
         p("Marker", "Markers", "Flat, see-through color that does not get darker where it overlaps itself.", BrushSettings { size: 30.0, opacity: 0.5, hardness: 0.85, size_pressure: false, min_size: 1.0, ends: Flat, ..d() }),
         p("Highlighter", "Markers", "Wide chisel tip, see-through.", BrushSettings { size: 34.0, opacity: 0.4, hardness: 0.95, size_pressure: false, min_size: 1.0, roundness: 0.3, ends: Flat, stabilize: 0.3, ..d() }),
         p("Alcohol marker", "Markers", "Soft-edged marker that blends a little with what is under it.", BrushSettings { size: 26.0, opacity: 0.65, flow: 0.5, hardness: 0.55, min_size: 0.7, mix: 0.12, opacity_pressure: true, ..d() }),
         p("Outline marker", "Markers", "Hollow marker: a colored outline around an empty middle.", BrushSettings { size: 30.0, hardness: 0.95, hollow: 1.0, outline_width: 0.2, size_pressure: false, min_size: 1.0, stabilize: 0.3, ..d() }),
-        // ---- Paint
+
         p("Oil paint", "Paint", "Thick paint with bristle marks; mixes with the paint already there.", BrushSettings { size: 40.0, tip: T::Shape, shape_base: SB::Rounded, roundness: 0.35, angle: 90.0, streaks: 0.6, follow_direction: true, edge: Bristly, edge_amount: 0.35, edge_detail: 0.6, variants: 3, spacing: 0.05, flow: 0.9, mix: 0.45, min_size: 0.5, opacity_pressure: true, stabilize: 0.1, ..d() }),
         p("Acrylic", "Paint", "Opaque paint with a little bristle texture.", BrushSettings { size: 34.0, tip: T::Shape, shape_base: SB::Square, roundness: 0.3, angle: 90.0, streaks: 0.4, follow_direction: true, spacing: 0.05, mix: 0.2, min_size: 0.5, texture: 0.15, stabilize: 0.1, ..d() }),
         p("Gouache", "Paint", "Matte, flat and opaque, slightly chalky, with soft uneven edges.", BrushSettings { size: 30.0, hardness: 0.75, edge: Ragged, edge_amount: 0.2, edge_detail: 0.5, variants: 4, angle_jitter: 1.0, mix: 0.15, min_size: 0.5, texture: 0.15, flow: 0.9, ..d() }),
@@ -868,7 +848,7 @@ pub fn presets() -> Vec<Preset> {
         p("Gloss highlight", "Paint", "Small bright highlights for eyes, hair shine, glass and metal.", BrushSettings { size: 10.0, hardness: 0.9, spacing: 0.04, min_size: 0.1, ends: Taper, taper: 0.6, stabilize: 0.35, ..d() }),
         p("Sea sponge", "Paint", "Dab a natural sea sponge: holey, organic texture for foliage, rust and stone.", BrushSettings { size: 70.0, tip: T::Sponge, hardness: 0.9, spacing: 0.35, angle_jitter: 1.0, size_jitter: 0.25, variants: 6, opacity_jitter: 0.3, size_pressure: false, min_size: 1.0, stabilize: 0.0, ..d() }),
         p("Toothbrush spatter", "Paint", "Flick paint off a toothbrush: a fine mist of tiny drops (stars, snow, dirt).", BrushSettings { size: 120.0, particles: 30, particle_size: 0.03, hardness: 0.95, spacing: 0.6, scatter: 0.5, opacity_jitter: 0.6, size_pressure: false, min_size: 1.0, stabilize: 0.0, ..d() }),
-        // ---- Watercolor
+
         p("Watercolor", "Watercolor", "See-through paint with uneven, darker wet edges and paper grain.", BrushSettings { size: 50.0, hardness: 0.7, edge: Ragged, edge_amount: 0.65, edge_detail: 0.35, wet_rim: 0.7, variants: 6, angle_jitter: 1.0, opacity: 0.75, flow: 0.3, spacing: 0.08, min_size: 0.5, opacity_pressure: true, texture: 0.3, stabilize: 0.1, ..d() }),
         p("Watercolor wash", "Watercolor", "Big soft wash for skies and backgrounds.", BrushSettings { size: 140.0, hardness: 0.4, edge: Feathered, edge_amount: 0.6, edge_detail: 0.2, wet_rim: 0.45, variants: 5, angle_jitter: 1.0, opacity: 0.6, flow: 0.15, size_pressure: false, min_size: 1.0, texture: 0.25, ..d() }),
         p("Watercolor bloom", "Watercolor", "Drops of water spreading into paint: blotchy cauliflower edges.", BrushSettings { size: 70.0, hardness: 0.6, edge: Ragged, edge_amount: 0.6, edge_detail: 0.7, wet_rim: 0.8, variants: 8, angle_jitter: 1.0, size_jitter: 0.3, scatter: 0.25, opacity: 0.7, flow: 0.5, spacing: 0.3, min_size: 0.6, texture: 0.3, ..d() }),
@@ -888,7 +868,7 @@ pub fn presets() -> Vec<Preset> {
         p("Salt watercolor", "Watercolor", "Salt sprinkled into wet paint: speckled, starry light spots.", BrushSettings { size: 70.0, hardness: 0.55, edge: Ragged, edge_amount: 0.5, edge_detail: 0.3, wet_rim: 0.5, grain: 0.6, variants: 5, angle_jitter: 1.0, opacity: 0.8, flow: 0.45, spacing: 0.07, min_size: 0.6, texture: 0.45, tex_kind: TK::Stone, ..d() }),
         p("Watercolor splatter", "Watercolor", "Drops and spatters of watery paint with dark rims.", BrushSettings { size: 80.0, tip: T::Splatter, hardness: 0.8, edge: Ragged, edge_amount: 0.4, wet_rim: 0.7, variants: 6, angle_jitter: 1.0, size_jitter: 0.6, scatter: 1.0, opacity_jitter: 0.4, opacity: 0.8, flow: 0.6, spacing: 0.7, size_pressure: false, min_size: 1.0, stabilize: 0.0, ..d() }),
         p("Watercolor dots", "Watercolor", "Separate wet dots and blots, each with its own rim.", BrushSettings { size: 60.0, particles: 7, particle_size: 0.22, hardness: 0.7, edge: Ragged, edge_amount: 0.6, wet_rim: 0.8, variants: 6, angle_jitter: 1.0, opacity_jitter: 0.4, opacity: 0.8, flow: 0.6, spacing: 0.5, scatter: 0.3, size_pressure: false, min_size: 1.0, stabilize: 0.0, ..d() }),
-        // ---- Airbrush
+
         p("Soft round", "Airbrush", "Soft edges for shading and smooth color.", BrushSettings { size: 60.0, flow: 0.35, hardness: 0.2, spacing: 0.08, min_size: 0.2, opacity_pressure: true, stabilize: 0.0, ..d() }),
         p("Airbrush", "Airbrush", "Very soft spray that builds up slowly.", BrushSettings { size: 150.0, flow: 0.06, hardness: 0.0, size_pressure: false, min_size: 1.0, opacity_pressure: true, stabilize: 0.0, ..d() }),
         p("Hard airbrush", "Airbrush", "Builds up slowly but keeps a firm edge.", BrushSettings { size: 60.0, flow: 0.12, hardness: 0.65, size_pressure: false, min_size: 1.0, opacity_pressure: true, stabilize: 0.0, ..d() }),
@@ -905,7 +885,7 @@ pub fn presets() -> Vec<Preset> {
         p("Serrated pen", "Pens", "An edge with tiny regular teeth.", BrushSettings { size: 30.0, hardness: 0.95, fray: Fray::Serrated, fray_amount: 0.7, fray_len: 5.0, ..d() }),
         p("Split brush", "Paint", "A dry brush with split hairs: long splits run along the stroke.", BrushSettings { size: 56.0, hardness: 0.8, fray: Fray::Split, fray_amount: 0.85, fray_len: 5.0, stabilize: 0.3, ..d() }),
         p("Worn chalk", "Pencils", "Lumpy, bitten, broken edges like a worn piece of chalk.", BrushSettings { size: 34.0, hardness: 0.85, fray: Fray::Knotted, fray_amount: 0.8, fray_len: 4.0, texture: 0.25, ..d() }),
-        // ---- Hair
+
         p("Hair clumps", "Hair", "Tapered clumps of fine strands that follow your stroke: the main line-hair brush.", BrushSettings { size: 70.0, strands: 14, strand_width: 0.035, clump: 0.8, clump_count: 4, sheen: 0.4, flyaways: 0.2, ends: Taper, taper: 0.6, spacing: 0.035, stabilize: 0.35, flow: 0.9, min_size: 0.5, hardness: 1.0, ..d() }),
         p("Straight hair", "Hair", "Long, smooth, nearly parallel strands with a soft shine.", BrushSettings { size: 80.0, strands: 22, strand_width: 0.03, clump: 0.3, strand_wobble: 0.15, sheen: 0.5, ends: Taper, taper: 0.7, spacing: 0.035, stabilize: 0.4, flow: 0.9, min_size: 0.5, hardness: 1.0, ..d() }),
         p("Wavy hair", "Hair", "Strands that sway in long waves.", BrushSettings { size: 70.0, strands: 18, strand_width: 0.032, clump: 0.6, curl: 0.35, curl_len: 150.0, sheen: 0.35, flyaways: 0.15, ends: Taper, taper: 0.6, spacing: 0.035, stabilize: 0.4, flow: 0.9, min_size: 0.5, hardness: 1.0, ..d() }),
@@ -917,7 +897,7 @@ pub fn presets() -> Vec<Preset> {
         p("Comb blender", "Hair", "Blends along the strands under the brush instead of across them, so strands never mush together.", BrushSettings { size: 60.0, mix: 1.0, comb: 1.0, follow_direction: true, hardness: 0.6, spacing: 0.06, flow: 0.9, min_size: 0.5, stabilize: 0.15, ..d() }),
         p("Gloss blender", "Hair", "Combs the color along the strands and adds shine.", BrushSettings { size: 60.0, mix: 0.85, comb: 0.8, gloss: 1.0, follow_direction: true, hardness: 0.5, spacing: 0.06, flow: 0.8, min_size: 0.5, stabilize: 0.15, ..d() }),
         p("Tone blender", "Hair", "Combs along the strands and shifts the tone warmer: roots to tips.", BrushSettings { size: 60.0, mix: 0.9, comb: 0.6, tint: 0.5, follow_direction: true, hardness: 0.5, spacing: 0.06, flow: 0.8, min_size: 0.5, stabilize: 0.15, ..d() }),
-        // ---- Skin
+
         p("Skin grain", "Skin", "Soft skin with a fine natural grain that stays put on the canvas.", BrushSettings { size: 90.0, hardness: 0.2, flow: 0.4, tex_kind: TexKind::Skin, texture: 0.4, tex_scale: 0.8, tint: 0.2, opacity_pressure: true, min_size: 0.6, ..d() }),
         p("Freckles", "Skin", "Freckles in natural patches, not an even sprinkle.", BrushSettings { size: 50.0, hardness: 0.6, opacity: 0.7, spacing: 0.3, dots: 1.0, dot_min: 0.03, dot_max: 0.09, dot_count: 3, dot_spread: 1.2, dot_cluster: 0.9, dot_colors: 0.4, trans_color: [0.5, 0.28, 0.2], size_pressure: false, stabilize: 0.0, ..d() }),
         p("Blush scatter", "Skin", "Big, faint, soft patches of color for blush, in natural clusters.", BrushSettings { size: 90.0, hardness: 0.1, opacity: 0.4, flow: 0.5, spacing: 0.35, dots: 1.0, dot_min: 0.2, dot_max: 0.5, dot_count: 3, dot_spread: 0.9, dot_cluster: 0.8, tint: 0.8, color_jitter: 0.15, size_pressure: false, stabilize: 0.0, ..d() }),
@@ -929,7 +909,7 @@ pub fn presets() -> Vec<Preset> {
         p("Temperature blender", "Skin", "Evens out warm and cool patches without flattening the lights and darks.", BrushSettings { size: 80.0, hardness: 0.2, mix: 1.0, temp_blend: true, flow: 0.8, spacing: 0.06, min_size: 0.6, stabilize: 0.1, ..d() }),
         p("Splatter", "Airbrush", "Random paint drops.", BrushSettings { size: 70.0, tip: T::Splatter, spacing: 0.7, scatter: 1.4, size_jitter: 0.8, angle_jitter: 1.0, opacity_jitter: 0.3, min_size: 0.4, stabilize: 0.0, ..d() }),
         p("Soft blush", "Airbrush", "Gentle color for cheeks, glow and soft shading in anime art.", BrushSettings { size: 80.0, flow: 0.12, hardness: 0.1, spacing: 0.08, size_pressure: false, min_size: 1.0, opacity_pressure: true, opacity: 0.7, stabilize: 0.0, ..d() }),
-        // ---- Blend
+
         p("Blender", "Blend", "Adds no color. Smears and blends the colors already there.", BrushSettings { size: 50.0, flow: 0.6, hardness: 0.3, spacing: 0.08, min_size: 0.4, opacity_pressure: true, mix: 1.0, stabilize: 0.1, ..d() }),
         p("Smudge", "Blend", "Pushes paint along like a finger.", BrushSettings { size: 36.0, flow: 0.9, hardness: 0.5, spacing: 0.05, min_size: 0.5, mix: 0.95, stabilize: 0.05, ..d() }),
         p("Bristle blender", "Blend", "Blends with brush marks, like a dry brush.", BrushSettings { size: 46.0, tip: T::Bristle, roundness: 0.6, follow_direction: true, flow: 0.7, spacing: 0.05, mix: 0.9, min_size: 0.5, ..d() }),
@@ -939,7 +919,7 @@ pub fn presets() -> Vec<Preset> {
         p("Textured blend", "Blend", "Blends with a grainy chalk texture, keeps a painterly look.", BrushSettings { size: 50.0, tip: T::Chalk, flow: 0.6, hardness: 0.6, spacing: 0.06, grain: 0.25, angle_jitter: 1.0, variants: 4, mix: 0.95, min_size: 0.5, opacity_pressure: true, ..d() }),
         p("Soft blur", "Blend", "Very soft blending that just melts edges together.", BrushSettings { size: 80.0, flow: 0.3, hardness: 0.0, spacing: 0.08, mix: 1.0, size_pressure: false, min_size: 1.0, opacity_pressure: true, ..d() }),
         p("Water blend", "Blend", "Softly blends and lightens, like a wet brush.", BrushSettings { size: 60.0, tip: T::Wet, flow: 0.4, hardness: 0.3, mix: 0.85, min_size: 0.5, texture: 0.15, ..d() }),
-        // ---- Textures
+
         p("Hair texture", "Textures", "Paints with fine hair strands inside: shade hair quickly.", BrushSettings { size: 60.0, hardness: 0.7, flow: 0.55, texture: 0.95, tex_kind: TK::Hair, min_size: 0.6, opacity_pressure: true, ends: Taper, taper: 0.4, stabilize: 0.15, ..d() }),
         p("Fur texture", "Textures", "Short fur texture for animals and fluffy clothes.", BrushSettings { size: 60.0, hardness: 0.6, flow: 0.55, texture: 0.9, tex_kind: TK::Fur, scatter: 0.1, angle_jitter: 0.04, min_size: 0.6, opacity_pressure: true, ends: Taper, ..d() }),
         p("Skin texture", "Textures", "Soft color with subtle pores and mottling for realistic skin.", BrushSettings { size: 70.0, hardness: 0.2, flow: 0.35, texture: 0.45, tex_kind: TK::Skin, min_size: 0.7, opacity_pressure: true, ..d() }),
@@ -963,7 +943,7 @@ pub fn presets() -> Vec<Preset> {
         p("Feathers", "Textures", "Soft overlapping feathers that follow the stroke.", BrushSettings { size: 70.0, hardness: 0.7, flow: 0.8, texture: 0.85, tex_kind: TK::Feathers, min_size: 0.7, ..d() }),
         p("Snake skin", "Textures", "Seviath's own: overlapping snake scales with green and gold shades.", BrushSettings { size: 80.0, hardness: 0.85, flow: 0.95, texture: 0.9, tex_kind: TK::SnakeSkin, tex_color: 1.0, tex_scale: 1.2, min_size: 0.9, ..d() }),
         p("Foliage", "Textures", "Dense leafy texture in fresh greens for trees and bushes.", BrushSettings { size: 90.0, hardness: 0.6, flow: 0.85, texture: 0.75, tex_kind: TK::Foliage, tex_color: 1.0, min_size: 0.8, ..d() }),
-        // ---- Rough & particles
+
         p("Grunge stamp", "Rough & particles", "Worn, blotchy stamps for dirt, rust and wear.", BrushSettings { size: 90.0, tip: T::Grunge, spacing: 0.7, scatter: 0.6, size_jitter: 0.4, angle_jitter: 1.0, opacity_jitter: 0.3, deform: 0.3, variants: 4, size_pressure: false, min_size: 1.0, stabilize: 0.0, ..d() }),
         p("Dust particles", "Rough & particles", "Separate fine particles: dust, snow, sparkle spray.", BrushSettings { size: 80.0, particles: 16, particle_size: 0.07, hardness: 0.8, spacing: 0.4, scatter: 0.3, opacity_jitter: 0.5, size_pressure: false, min_size: 1.0, stabilize: 0.0, ..d() }),
         p("Speckle spray", "Rough & particles", "Clusters of separate dots of different sizes.", BrushSettings { size: 60.0, tip: T::Speckle, spacing: 0.45, scatter: 0.5, size_jitter: 0.4, angle_jitter: 1.0, opacity_jitter: 0.3, min_size: 0.6, stabilize: 0.0, ..d() }),
@@ -973,7 +953,7 @@ pub fn presets() -> Vec<Preset> {
         p("Dry scratch", "Rough & particles", "Scratchy, broken dry strokes with bent bristles.", BrushSettings { size: 40.0, tip: T::Bristle, roundness: 0.4, follow_direction: true, edge: Dry, edge_amount: 0.7, edge_detail: 0.85, deform: 0.4, grain: 0.15, variants: 5, streaks: 0.5, spacing: 0.04, min_size: 0.6, stabilize: 0.05, ..d() }),
         p("Particle sparkle", "Rough & particles", "Tiny four-point stars scattered as particles.", BrushSettings { size: 70.0, tip: T::Star, particles: 6, particle_size: 0.22, spacing: 0.9, scatter: 0.4, opacity_jitter: 0.4, size_pressure: false, min_size: 1.0, stabilize: 0.0, ..d() }),
         p("Chalk + sponge", "Rough & particles", "Dual tip: a chalk tip masked by a sea sponge for broken, weathered strokes.", BrushSettings { size: 50.0, tip: T::Chalk, hardness: 0.8, spacing: 0.06, variants: 4, angle_jitter: 1.0, texture: 0.2, min_size: 0.6, extra_tips: vec![SubTip { tip: T::Sponge, scale: 0.8, scatter: 0.5, ..SubTip::default() }], ..d() }),
-        // ---- Nature & FX
+
         p("Leaves", "Nature & FX", "Scattered leaves in slightly different colors.", BrushSettings { size: 40.0, tip: T::Leaf, spacing: 0.45, scatter: 0.9, size_jitter: 0.5, angle_jitter: 1.0, color_jitter: 0.35, min_size: 0.5, stabilize: 0.0, ..d() }),
         p("Grass", "Nature & FX", "Blades of grass that follow your stroke upwards.", BrushSettings { size: 45.0, tip: T::Grass, spacing: 0.12, scatter: 0.5, size_jitter: 0.5, angle_jitter: 0.12, color_jitter: 0.25, min_size: 0.5, stabilize: 0.0, ..d() }),
         p("Clouds", "Nature & FX", "Soft puffy clouds; build them up in layers.", BrushSettings { size: 120.0, tip: T::Cloud, flow: 0.35, spacing: 0.2, scatter: 0.5, size_jitter: 0.5, angle_jitter: 1.0, opacity_jitter: 0.4, size_pressure: false, min_size: 1.0, stabilize: 0.0, ..d() }),

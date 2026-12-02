@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Selections: a soft mask (0..255 per pixel) kept in the same 256×256 tiles as the layers.
-// Missing tiles are "not selected". Built from rectangles, ellipses, lassos and the magic wand,
-// combined (new / add / subtract / intersect), inverted, grown, shrunk and feathered.
-// Also the shared pixel helpers for flood fills and distance-based growing.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -36,14 +31,13 @@ impl Combine {
 
 #[derive(Clone, Debug)]
 pub struct Selection {
-    /// Changes whenever the selection changes (history compares it).
+
     pub id: u64,
     pub tiles: HashMap<TileKey, MaskTile>,
-    /// Bounds, worked out once (a selection never changes after it is made).
+
     bounds: Arc<OnceLock<Option<(i32, i32, i32, i32)>>>,
 }
 
-/// A rectangle of the canvas as one plain buffer.
 pub struct Dense {
     pub x0: i32,
     pub y0: i32,
@@ -70,13 +64,11 @@ impl Selection {
         self.tiles.get(&key).map(|t| t.as_slice())
     }
 
-    /// Everything on the canvas.
     pub fn all(w: u32, h: u32) -> Selection {
         let d = Dense { x0: 0, y0: 0, w: w as usize, h: h as usize, px: vec![255; w as usize * h as usize] };
         Selection::from_dense(&d, w, h).expect("canvas is not empty")
     }
 
-    /// Smallest pixel rectangle `(x0, y0, x1, y1)` holding everything selected.
     pub fn bounds(&self) -> Option<(i32, i32, i32, i32)> {
         *self.bounds.get_or_init(|| self.find_bounds())
     }
@@ -119,7 +111,6 @@ impl Selection {
         Dense { x0, y0, w, h, px }
     }
 
-    /// Tiles from a buffer (clipped to the canvas). None when nothing is selected.
     pub fn from_dense(d: &Dense, doc_w: u32, doc_h: u32) -> Option<Selection> {
         let t = TILE as i32;
         let (x0, y0) = (d.x0.max(0), d.y0.max(0));
@@ -157,13 +148,11 @@ impl Selection {
         (!tiles.is_empty()).then(|| Selection::make(tiles))
     }
 
-    /// A filled polygon (nonzero winding), soft-edged when `smooth`.
     pub fn polygon(pts: &[Pos2], doc_w: u32, doc_h: u32, smooth: bool) -> Option<Selection> {
         let d = raster_polygon(pts, doc_w, doc_h, smooth)?;
         Selection::from_dense(&d, doc_w, doc_h)
     }
 
-    /// `new` combined into `old`.
     pub fn combine(old: Option<&Selection>, new: Option<Selection>, how: Combine) -> Option<Selection> {
         let old = match (how, old) {
             (Combine::New, _) | (_, None) => {
@@ -198,7 +187,6 @@ impl Selection {
         (!tiles.is_empty()).then(|| Selection::make(tiles))
     }
 
-    /// Everything that was not selected (no selection → nothing, like "select all" inverted).
     pub fn inverted(sel: Option<&Selection>, doc_w: u32, doc_h: u32) -> Option<Selection> {
         let Some(s) = sel else { return None };
         let mut d = s.dense(0, 0, doc_w as usize, doc_h as usize);
@@ -206,7 +194,6 @@ impl Selection {
         Selection::from_dense(&d, doc_w, doc_h)
     }
 
-    /// Grow (`r > 0`) or shrink (`r < 0`) by `r` pixels with round corners.
     pub fn grown(&self, r: f32, doc_w: u32, doc_h: u32) -> Option<Selection> {
         let (x0, y0, x1, y1) = self.bounds()?;
         let pad = r.abs().ceil() as i32 + 2;
@@ -222,7 +209,7 @@ impl Selection {
                 *v = (*v).max(c);
             });
         } else {
-            // distance to the nearest unselected pixel; the canvas edge counts as unselected
+
             let (pw, ph) = (w + 2, h + 2);
             let mut outside = vec![true; pw * ph];
             for j in 0..h {
@@ -243,7 +230,6 @@ impl Selection {
         Selection::from_dense(&d, doc_w, doc_h)
     }
 
-    /// Soft edge of about `r` pixels.
     pub fn feathered(&self, r: f32, doc_w: u32, doc_h: u32) -> Option<Selection> {
         if r < 0.5 {
             return Some(self.clone());
@@ -260,21 +246,20 @@ impl Selection {
         Selection::from_dense(&Dense { px, ..d }, doc_w, doc_h)
     }
 
-    /// The outline (where the mask crosses 50%) as closed lines in canvas pixels, for the marching ants.
     pub fn outline(&self) -> Vec<Vec<Pos2>> {
         let Some((x0, y0, x1, y1)) = self.bounds() else { return Vec::new() };
         let (bx0, by0) = (x0 - 1, y0 - 1);
         let (w, h) = ((x1 - x0 + 2) as usize, (y1 - y0 + 2) as usize);
         let d = self.dense(bx0, by0, w, h);
         let on = |x: i32, y: i32| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && d.px[y as usize * w + x as usize] >= 128;
-        // unit edges, directed so "selected" is on the left: chains then close by themselves
+
         let mut next: HashMap<(i32, i32), Vec<(i32, i32)>> = HashMap::new();
         let mut add = |a: (i32, i32), b: (i32, i32)| next.entry(a).or_default().push(b);
         for y in 0..=h as i32 {
             for x in 0..=w as i32 {
                 let c = on(x, y);
                 if c != on(x, y - 1) {
-                    // horizontal edge on top of (x, y)
+
                     if c { add((x + 1, y), (x, y)) } else { add((x, y), (x + 1, y)) }
                 }
                 if c != on(x - 1, y) {
@@ -297,7 +282,7 @@ impl Selection {
                     }
                     guard += 1;
                 }
-                // keep only the corners (the loop is closed, so look across the start too)
+
                 let n = pts.len();
                 let mut simple: Vec<Pos2> = Vec::with_capacity(n / 2 + 1);
                 for i in 0..n {
@@ -317,7 +302,6 @@ impl Selection {
     }
 }
 
-/// Scanline polygon fill with 4 sub-rows and exact horizontal coverage.
 pub fn raster_polygon(pts: &[Pos2], doc_w: u32, doc_h: u32, smooth: bool) -> Option<Dense> {
     if pts.len() < 3 {
         return None;
@@ -359,7 +343,7 @@ pub fn raster_polygon(pts: &[Pos2], doc_w: u32, doc_h: u32, smooth: bool) -> Opt
                 let before = wind;
                 wind += xs[k].1;
                 if before == 0 && wind != 0 {
-                    // span starts here; find where winding returns to zero
+
                     let mut w2 = wind;
                     let mut e = k + 1;
                     while e < xs.len() {
@@ -389,18 +373,17 @@ pub fn raster_polygon(pts: &[Pos2], doc_w: u32, doc_h: u32, smooth: bool) -> Opt
     Some(Dense { x0, y0, w, h, px })
 }
 
-/// Squared distance from every pixel to the nearest `true` pixel (Felzenszwalb & Huttenlocher).
 pub fn distance(set: &[bool], w: usize, h: usize) -> Vec<f32> {
     const INF: f32 = 1e20;
     let mut g: Vec<f32> = set.iter().map(|&s| if s { 0.0 } else { INF }).collect();
-    // columns
+
     let mut cols: Vec<Vec<f32>> = (0..w).into_par_iter().map(|x| edt_1d(&(0..h).map(|y| g[y * w + x]).collect::<Vec<_>>())).collect();
     for (x, c) in cols.iter_mut().enumerate() {
         for (y, v) in c.iter().enumerate() {
             g[y * w + x] = *v;
         }
     }
-    // rows
+
     g.par_chunks_mut(w).for_each(|row| {
         let r = edt_1d(row);
         row.copy_from_slice(&r);
@@ -427,7 +410,7 @@ fn edt_1d(f: &[f32]) -> Vec<f32> {
             s = inter(q, v[k]);
         }
         if s <= z[k] {
-            // only possible at k == 0 with z[0] = -inf; keep the parabola order valid
+
             v[0] = q;
             z[1] = f32::INFINITY;
             continue;
@@ -448,7 +431,6 @@ fn edt_1d(f: &[f32]) -> Vec<f32> {
     d
 }
 
-/// Three box blurs ≈ a gaussian with this sigma, in place.
 pub fn gaussian(f: &mut [f32], w: usize, h: usize, sigma: f32) {
     if sigma < 0.3 {
         return;
@@ -487,7 +469,6 @@ fn box_1d(v: &mut [f32], r: usize) {
     }
 }
 
-/// Scanline flood fill: the pixels `ok` connected to `(sx, sy)` (4-neighbours).
 pub fn flood(ok: &[bool], w: usize, h: usize, sx: usize, sy: usize) -> Vec<bool> {
     let mut out = vec![false; w * h];
     if sx >= w || sy >= h || !ok[sy * w + sx] {
@@ -531,7 +512,6 @@ pub fn flood(ok: &[bool], w: usize, h: usize, sx: usize, sy: usize) -> Vec<bool>
     out
 }
 
-/// Pixels whose color is within `tol` (0..255) of `c` (transparent matches transparent).
 pub fn similar(img: &image::RgbaImage, c: [u8; 4], tol: u8) -> Vec<bool> {
     img.as_raw()
         .par_chunks(4)
@@ -544,7 +524,6 @@ pub fn similar(img: &image::RgbaImage, c: [u8; 4], tol: u8) -> Vec<bool> {
         .collect()
 }
 
-/// Magic wand: the area around `(x, y)` with a similar color (or every such pixel when not contiguous).
 pub fn wand(img: &image::RgbaImage, x: u32, y: u32, tol: u8, contiguous: bool, smooth: bool) -> Option<Selection> {
     let (w, h) = (img.width() as usize, img.height() as usize);
     if x as usize >= w || y as usize >= h {
@@ -555,7 +534,7 @@ pub fn wand(img: &image::RgbaImage, x: u32, y: u32, tol: u8, contiguous: bool, s
     let region = if contiguous { flood(&ok, w, h, x as usize, y as usize) } else { ok };
     let mut px: Vec<u8> = region.iter().map(|&b| if b { 255 } else { 0 }).collect();
     if smooth {
-        // a half-pixel soft edge so the outline isn't jagged when painted into
+
         let mut f: Vec<f32> = px.iter().map(|&v| v as f32).collect();
         gaussian(&mut f, w, h, 0.5);
         for (v, f) in px.iter_mut().zip(&f) {
@@ -622,7 +601,7 @@ mod tests {
         let lines = a.outline();
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].first(), lines[0].last());
-        assert_eq!(lines[0].len(), 5); // 4 corners + back to start
+        assert_eq!(lines[0].len(), 5);
     }
 
     #[test]

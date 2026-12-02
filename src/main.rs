@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// SeviathVRM — type a prompt or give a picture, get a rigged, textured anime character as a VRM file (egui). Part of the SeviathStudio family, same license.
-
-
 mod actions;
 mod ai;
 mod aigen;
@@ -106,7 +103,7 @@ fn main() -> eframe::Result<()> {
         }
         return Ok(());
     }
-    // anything that goes wrong is written to a file the user can send
+
     std::panic::set_hook(Box::new(|info| {
         let text = format!("{info}
 {}", std::backtrace::Backtrace::force_capture());

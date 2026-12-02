@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Views of a character: the same character drawn from the front, three quarters, the side and the back. Every drawn layer is put in a
-// view, and one slider ("View") says which view shows: at 0 the first, at 1 the second and so on. Between two views they fade into
-// each other (or cut, when crossfade is off), so the slider can be moved by the head turn of the face tracker, a hotkey or the timeline.
-// It is made of ordinary changers (a Fade changer for every layer), so it saves, animates and streams like the rest of the rig.
-
 use serde::{Deserialize, Serialize};
 
 use super::{Binding, Ease, Form, Id, Kind, Rig};
 
-/// What building the views changed for one drawing, to take it back.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Made {
     pub mesh: Id,
@@ -20,11 +14,11 @@ pub struct Made {
 #[serde(default)]
 pub struct Views {
     pub names: Vec<String>,
-    /// (layer, view number): which view a drawing belongs to.
+
     pub assign: Vec<(u64, usize)>,
-    /// Fade into the next view (true) or cut to it.
+
     pub crossfade: bool,
-    /// The slider, once the views are built.
+
     pub param: Option<Id>,
     pub made: Vec<Made>,
 }
@@ -42,7 +36,6 @@ impl Views {
         !self.made.is_empty()
     }
 
-    /// Put a layer in a view (it can be in one only); a view number past the end takes it out.
     pub fn assign_layer(&mut self, layer: u64, view: usize) {
         self.assign.retain(|(l, _)| *l != layer);
         if view < self.names.len() {
@@ -56,7 +49,7 @@ impl Views {
 }
 
 impl Rig {
-    /// Take the views away: the drawings go back to the changers they hung in, and the slider stays (it may be animated).
+
     pub fn clear_views(&mut self) {
         let made = std::mem::take(&mut self.views.made);
         for m in &made {
@@ -68,8 +61,6 @@ impl Rig {
         }
     }
 
-    /// Make (or remake) the views from the layers that are in a view. Returns how many drawings got a fade. Drawings without a mesh
-    /// are left out.
     pub fn build_views(&mut self, layer_has_mesh: &dyn Fn(u64) -> bool) -> Result<usize, String> {
         let n = self.views.names.len();
         if n < 2 {
@@ -103,7 +94,7 @@ impl Rig {
                 let shown = if i == view { 1.0 } else { 0.0 };
                 keys.push(i as f32);
                 forms.push(Form::Vals { v: vec![shown] });
-                // cutting: stay as it is until just before the next view
+
                 if !crossfade && i + 1 < n {
                     keys.push((i + 1) as f32 - 0.001);
                     forms.push(Form::Vals { v: vec![shown] });
@@ -153,13 +144,13 @@ mod tests {
             let m = r.mesh_of(layer).unwrap().clone();
             r.mesh_fade(&m, &r.pose(&v))
         };
-        // at a view only its drawings show
+
         assert_eq!((fade(&r, 11, 0.0), fade(&r, 12, 0.0), fade(&r, 13, 0.0)), (1.0, 0.0, 0.0));
         assert_eq!((fade(&r, 11, 1.0), fade(&r, 12, 1.0), fade(&r, 13, 1.0)), (0.0, 1.0, 0.0));
         assert_eq!((fade(&r, 11, 2.0), fade(&r, 13, 2.0)), (0.0, 1.0));
-        // half way they cross fade
+
         assert!((fade(&r, 11, 0.5) - 0.5).abs() < 1e-4 && (fade(&r, 12, 0.5) - 0.5).abs() < 1e-4);
-        // cutting instead: stays on its view until just before the next
+
         r.views.crossfade = false;
         r.build_views(&|_| true).unwrap();
         assert_eq!(r.views.param, Some(p), "the same slider is kept");
@@ -195,7 +186,7 @@ mod tests {
         r.views.assign_layer(11, 0);
         r.views.assign_layer(99, 1);
         assert_eq!(r.build_views(&|l| l == 11).unwrap(), 1, "a drawing without a mesh is left out");
-        // taking a layer out of its view
+
         r.views.assign_layer(11, 99);
         assert_eq!(r.views.view_of(11), None);
     }

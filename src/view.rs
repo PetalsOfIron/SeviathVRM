@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Canvas view: zoom, pan, rotation and mirror. Maps between document pixels and screen points.
-//
-// screen = screen_center + R(angle) · M(flip) · (doc − center) · zoom
-
 use std::f32::consts::PI;
 
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
@@ -13,9 +9,9 @@ pub const MAX_ZOOM: f32 = 64.0;
 #[derive(Clone, Copy, Debug)]
 pub struct View {
     pub zoom: f32,
-    pub angle: f32, // radians, clockwise on screen
-    pub flip: bool, // mirror left/right
-    pub center: Pos2, // document point shown at the middle of the canvas
+    pub angle: f32,
+    pub flip: bool,
+    pub center: Pos2,
     pub screen_center: Pos2,
 }
 
@@ -47,7 +43,6 @@ impl View {
         self.center + d
     }
 
-    /// Screen-space delta → document-space delta (for panning).
     fn screen_delta_to_doc(&self, v: Vec2) -> Vec2 {
         let mut d = rot(v, -self.angle) / self.zoom;
         if self.flip {
@@ -60,7 +55,6 @@ impl View {
         self.center -= self.screen_delta_to_doc(screen_delta);
     }
 
-    /// Zoom by `factor`, keeping the document point under `anchor` (screen) in place.
     pub fn zoom_at(&mut self, anchor: Pos2, factor: f32) {
         let before = self.screen_to_doc(anchor);
         self.zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
@@ -72,7 +66,6 @@ impl View {
         self.zoom = z.clamp(MIN_ZOOM, MAX_ZOOM);
     }
 
-    /// Rotate around the middle of the canvas. Angle is kept in −180°..180°.
     pub fn rotate(&mut self, da: f32) {
         self.angle = wrap(self.angle + da);
     }
@@ -81,7 +74,6 @@ impl View {
         self.angle = wrap(a);
     }
 
-    /// Fit the whole document into `area`, keeping rotation and mirror.
     pub fn fit(&mut self, area: Rect, doc: Vec2) {
         let (s, c) = self.angle.sin_cos();
         let bw = (doc.x * c).abs() + (doc.y * s).abs();
@@ -92,7 +84,6 @@ impl View {
         self.center = pos2(doc.x / 2.0, doc.y / 2.0);
     }
 
-    /// The four screen corners of the canvas area, in document coordinates (for the navigator frame).
     pub fn visible_quad(&self, area: Rect) -> [Pos2; 4] {
         [
             self.screen_to_doc(area.left_top()),

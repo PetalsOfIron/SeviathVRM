@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ComfyUI bridge: the program does not make pictures itself, it asks a ComfyUI that the user already runs on this computer (or the network),
-// the same way aibridge.rs asks Ollama. A workflow (the graph that ComfyUI saves with "Save (API format)") has places for the words, the
-// size and the seed; the picture that comes back is put on a new layer. Nothing the server says is run: only picture bytes are read, and
-// they must open as a picture.
-
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-/// The graph used when the user has none of their own: a plain text to picture with one checkpoint.
 pub const DEFAULT_WORKFLOW: &str = r#"{
   "3": {"class_type": "KSampler", "inputs": {"seed": "{{seed}}", "steps": 20, "cfg": 7, "sampler_name": "euler", "scheduler": "normal", "denoise": 1, "model": ["4", 0], "positive": ["6", 0], "negative": ["7", 0], "latent_image": ["5", 0]}},
   "4": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "{{checkpoint}}"}},
@@ -19,7 +13,6 @@ pub const DEFAULT_WORKFLOW: &str = r#"{
   "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "SeviathStudio", "images": ["8", 0]}}
 }"#;
 
-/// What goes into the places of a workflow.
 #[derive(Clone, Debug)]
 pub struct Fill {
     pub prompt: String,
@@ -30,8 +23,6 @@ pub struct Fill {
     pub height: u32,
 }
 
-/// The workflow with its places filled. A text that is only `{{seed}}`, `{{width}}` or `{{height}}` becomes a number; in other texts the
-/// places are replaced where they stand. Anything else is left as it is.
 pub fn fill_workflow(template: &str, f: &Fill) -> Result<Value, String> {
     let mut v: Value = serde_json::from_str(template).map_err(|e| format!("The workflow is not readable ({e}). Save it from ComfyUI with Save (API format)."))?;
     if !v.is_object() {
@@ -64,7 +55,6 @@ pub fn fill_workflow(template: &str, f: &Fill) -> Result<Value, String> {
     Ok(v)
 }
 
-/// A picture ComfyUI made: where to ask for it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Made {
     pub filename: String,
@@ -102,14 +92,12 @@ impl Comfy {
         }
     }
 
-    /// The checkpoints ComfyUI has (for the list in the window).
     pub fn checkpoints(&self) -> Result<Vec<String>, String> {
         let info = self.get_json("/object_info/CheckpointLoaderSimple")?;
         let list = info.pointer("/CheckpointLoaderSimple/input/required/ckpt_name/0").and_then(|v| v.as_array()).ok_or("ComfyUI did not list its checkpoints.")?;
         Ok(list.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
     }
 
-    /// Put the workflow in the queue; the answer is the number of the job.
     pub fn queue(&self, workflow: &Value) -> Result<String, String> {
         self.check()?;
         let body = json!({ "prompt": workflow, "client_id": "seviathstudio" });
@@ -119,7 +107,7 @@ impl Comfy {
                 a.get("prompt_id").and_then(|v| v.as_str()).map(str::to_owned).ok_or_else(|| "ComfyUI did not give a job number.".to_string())
             }
             Err(ureq::Error::Status(code, r)) => {
-                // ComfyUI says what is wrong with a workflow (a missing checkpoint, a node it does not know)
+
                 let text = r.into_string().unwrap_or_default();
                 let why = serde_json::from_str::<Value>(&text).ok().and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(str::to_owned));
                 Err(format!("ComfyUI did not accept the workflow ({code}){}", why.map(|w| format!(": {w}")).unwrap_or_default()))
@@ -128,7 +116,6 @@ impl Comfy {
         }
     }
 
-    /// Wait for the job to finish and say which pictures it made.
     pub fn wait(&self, id: &str, limit: Duration, every: Duration) -> Result<Vec<Made>, String> {
         let t = Instant::now();
         loop {
@@ -160,7 +147,6 @@ impl Comfy {
         }
     }
 
-    /// The picture itself, checked to open as a picture.
     pub fn fetch(&self, m: &Made) -> Result<image::RgbaImage, String> {
         self.check()?;
         let enc = |s: &str| -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() };
@@ -171,7 +157,6 @@ impl Comfy {
         image::load_from_memory(&bytes).map(|i| i.to_rgba8()).map_err(|_| "What ComfyUI sent is not a picture.".to_string())
     }
 
-    /// The whole way: fill, queue, wait, fetch the first picture.
     pub fn make(&self, template: &str, f: &Fill) -> Result<image::RgbaImage, String> {
         let wf = fill_workflow(template, f)?;
         let id = self.queue(&wf)?;
@@ -201,16 +186,15 @@ mod tests {
         assert_eq!(wf["6"]["inputs"]["text"], "a fox in snow");
         assert_eq!(wf["7"]["inputs"]["text"], "blurry");
         assert_eq!(wf["4"]["inputs"]["ckpt_name"], "model.safetensors");
-        // links between nodes are left alone
+
         assert_eq!(wf["3"]["inputs"]["model"], json!(["4", 0]));
-        // words inside a longer text, and a workflow that is not one
+
         let wf = fill_workflow(r#"{"1": {"class_type": "X", "inputs": {"text": "masterpiece, {{prompt}}, 4k"}}}"#, &fill()).unwrap();
         assert_eq!(wf["1"]["inputs"]["text"], "masterpiece, a fox in snow, 4k");
         assert!(fill_workflow("not json", &fill()).is_err());
         assert!(fill_workflow("[1, 2]", &fill()).is_err());
     }
 
-    /// A small program that answers like ComfyUI: a job takes two questions before it is done, and the picture is a 2 x 2 PNG.
     fn fake_comfy(listener: TcpListener, seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         std::thread::spawn(move || {
             let mut asked = 0;
@@ -280,7 +264,7 @@ mod tests {
         assert_eq!(made, vec![Made { filename: "out 1.png".into(), subfolder: String::new(), kind: "output".into() }]);
         let img = c.fetch(&made[0]).unwrap();
         assert_eq!((img.width(), img.height()), (2, 2));
-        // what was sent: the filled graph
+
         let sent = seen.lock().unwrap().iter().find(|t| t.starts_with("POST /prompt")).cloned().unwrap();
         assert!(sent.contains("a fox in snow") && sent.contains("\"client_id\":\"seviathstudio\"") && sent.contains("\"seed\":42"), "{sent}");
     }

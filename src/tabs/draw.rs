@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Draw tab: tool strip, brush panel, canvas, and the right column (Color → Sub view → Layers).
-// Painting itself arrives with the brush engine; this is the layout and all panel state.
-
 use eframe::egui::{
     self, Align, Color32, CornerRadius, CursorIcon, Event, Key, Layout, Margin,
     MouseWheelUnit, Panel, PointerButton, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, TouchPhase, Ui, UiBuilder, Vec2,
@@ -62,7 +59,6 @@ pub enum Tool {
     Zoom,
 }
 
-/// Tools in groups; a thin line separates the groups in the strip.
 const TOOL_GROUPS: &[&[Tool]] = &[
     &[Tool::Brush, Tool::Eraser, Tool::Smudge],
     &[Tool::Fill, Tool::Gradient, Tool::Picker],
@@ -142,51 +138,50 @@ pub struct DrawState {
     trace: trace_ui::TraceUi,
     filter: filters_ui::FilterUi,
     pub check: crate::check::CheckView,
-    /// Print proof on the canvas (display only).
+
     pub proof: crate::colorprofiles::Proof,
     color_open: bool,
-    layer_rows: Vec<(LayerId, Rect)>, // where each layer row was drawn last frame
+    layer_rows: Vec<(LayerId, Rect)>,
     pub(crate) view: View,
     view_ready: bool,
     renderer: CanvasRenderer,
     stroke: Option<BrushStroke>,
-    pen_stroke: bool, // the stroke in progress comes from a pen (has pressure)
-    /// What the last finished stroke changed (for undo).
+    pen_stroke: bool,
+
     pub last_stroke: Option<StrokeResult>,
     rotate_raw: f32,
-    /// The Zoom tool was chosen with its key: after one zoom click the tool that was on comes back.
+
     pub(crate) zoom_return: Option<Tool>,
     canvas_rect: Rect,
     cursor_doc: Option<Pos2>,
     notice: Option<&'static str>,
-    /// Onion skin of a frame by frame animation: the pictures of the frames around the one being drawn, and how each is tinted. The app
-    /// puts them in before the canvas is drawn.
+
     pub onion: Vec<(egui::TextureHandle, Color32)>,
-    /// App settings (copied in by the app when they change).
+
     pub set: Settings,
-    /// Reference pictures (Sub view → References).
+
     pub refs: RefStore,
     ref_popout: bool,
     mixchart: mixchart_ui::MixChart,
     text_ui: text_ui::TextUi,
     sign_replay: Option<sign_ui::SignReplay>,
-    /// Where the panels are, and the workspaces (layout.rs).
+
     pub layouts: crate::layout::Layouts,
     layouts_saved: crate::layout::Layouts,
-    /// Keep layouts in their file (off in tests).
+
     pub persist_layouts: bool,
-    /// Where the reference pop-out window was last drawn.
+
     ref_rect: Rect,
-    ref_view_rect: Option<Rect>, // where the docked reference picture was drawn last frame
-    /// Project files dropped onto the window (the app opens them).
+    ref_view_rect: Option<Rect>,
+
     pub open_requests: Vec<std::path::PathBuf>,
-    /// Document as it was when the current change started (recorded when the pointer lifts).
+
     pending: Option<DocState>,
     label_hint: Option<String>,
-    /// Finished changes for the app's history: (label, before, after).
+
     pub changes: Vec<(String, DocState, DocState)>,
     p_smooth: f32,
-    /// Selection, fill, move & transform, symmetry.
+
     tools: tools::ToolState,
 }
 
@@ -289,13 +284,12 @@ impl DrawState {
         s
     }
 
-    /// Short message for the status bar (e.g. why a stroke didn't paint).
     pub fn notice(&self) -> Option<&str> {
         self.tool_notice().or(self.notice)
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
-        // settings that live in the document and the renderer
+
         if self.doc.checker != self.set.checker_size as usize {
             self.doc.checker = self.set.checker_size as usize;
             self.doc.mark_all_dirty();
@@ -307,19 +301,18 @@ impl DrawState {
 
         let frame_before = self.doc.snapshot();
         self.handle_dropped_files(ui.ctx());
-        // switching to another tool puts a gradient that is being laid out down
+
         if self.tool != Tool::Gradient && self.gradient_editing() {
             self.apply_gradient();
         }
-        // keys with Alt / Ctrl first: a plain tool key (like L) would also swallow Alt+L
+
         self.action_keys(ui.ctx());
         self.tool_shortcuts(ui.ctx());
-        // switching away from Move puts a floating picture down; a half-drawn polygon is dropped
+
         if self.tool != Tool::Move && self.transforming() {
             self.apply_transform();
         }
 
-        // left-handed: tools and brushes on the right, color and layers on the left
         let lefty = self.set.left_handed;
         let near = |id: &str| if lefty { Panel::right(id.to_owned()) } else { Panel::left(id.to_owned()) };
 
@@ -348,8 +341,6 @@ impl DrawState {
         self.track_history(ui.ctx(), frame_before);
     }
 
-    /// Turns everything that changed the document into history steps. A change counts as
-    /// finished when the pointer is up (so a whole stroke or slider drag is one step).
     fn track_history(&mut self, ctx: &egui::Context, before: DocState) {
         if self.pending.is_none() && !self.doc.same_as(&before) {
             self.pending = Some(before);
@@ -375,7 +366,6 @@ impl DrawState {
         self.label_hint = None;
     }
 
-    /// A different document (opened file or new project): fresh view, selection and caches.
     pub fn replace_document(&mut self, doc: Document) {
         self.doc = doc;
         self.tools.new_document(self.doc.w, self.doc.h);
@@ -386,7 +376,7 @@ impl DrawState {
         self.renderer.reset();
         self.view_ready = false;
         self.layer_counter = self.doc.layers.len();
-        // start on the top layer you can paint on (visible, not locked), else any raster layer
+
         let paintable = self.doc.layers.iter().find(|l| l.kind == LayerKind::Raster && l.visible && !l.locked);
         let raster = self.doc.layers.iter().find(|l| l.kind == LayerKind::Raster);
         self.active = paintable.or(raster).or(self.doc.layers.first()).map(|l| l.id).unwrap_or(0);
@@ -395,7 +385,6 @@ impl DrawState {
         self.doc.mark_all_dirty();
     }
 
-    /// A change made from outside the Draw tab's own panels (menus, imports): recorded as one history step.
     pub fn apply_external(&mut self, label: &str, f: impl FnOnce(&mut Self)) {
         let before = self.doc.snapshot();
         f(self);
@@ -405,7 +394,6 @@ impl DrawState {
         }
     }
 
-    /// A picture as a new layer above the selected one, centered and fit inside the canvas.
     pub fn import_picture_layer(&mut self, img: &image::RgbaImage, name: &str) {
         let (w, h) = (self.doc.w, self.doc.h);
         let k = (w as f32 / img.width() as f32).min(h as f32 / img.height() as f32).min(1.0);
@@ -424,9 +412,8 @@ impl DrawState {
         });
     }
 
-    /// The document was replaced by undo/redo: drop anything in progress.
     pub fn after_restore(&mut self) {
-        // undo while transforming: the document is already back to before the lift
+
         self.tools.floating = None;
         self.grad.edit = None;
         self.vec.reset();
@@ -446,7 +433,6 @@ impl DrawState {
         self.ref_view_rect
     }
 
-    /// Add colours to the swatches (the newest first); the oldest go when there are more than the settings allow.
     pub fn add_swatches(&mut self, colors: &[Color32]) {
         for c in colors.iter().rev() {
             self.swatches.retain(|s| s != c);
@@ -462,20 +448,17 @@ impl DrawState {
         self.mixchart.open = true;
     }
 
-    /// The reference picture that is on show right now (in the Sub view or over the page), if any.
     pub fn shown_reference(&self) -> Option<String> {
         let shown = (self.subview_open && self.subview_tab == SubTab::References) || self.refs.overlay;
         shown.then(|| self.refs.current().map(|r| r.name.clone())).flatten()
     }
 
-    /// Show a place on the page up close, with a layer selected (the pre-rig improver uses this).
     pub fn look_at(&mut self, layer: LayerId, x: f32, y: f32, zoom: f32) {
         self.focus_layer(layer);
         self.view.set_zoom(zoom);
         self.view.center = egui::pos2(x, y);
     }
 
-    /// Make a layer the one being drawn on (the Parts tab uses this).
     pub fn focus_layer(&mut self, id: LayerId) {
         if self.doc.index_of(id).is_some() {
             self.active = id;
@@ -532,7 +515,6 @@ impl DrawState {
         self.view.zoom
     }
 
-    /// Rotation back to 0°.
     pub fn straighten(&mut self) {
         self.view.set_angle(0.0);
     }
@@ -608,7 +590,7 @@ impl DrawState {
                     None => self.hex = hex_of(self.primary),
                 }
             } else if !r.has_focus() && parse_hex(&self.hex) != Some(self.primary) {
-                // Color changed elsewhere (picker tool, swatch, swap): follow it.
+
                 self.hex = hex_of(self.primary);
             }
             if ui.button("Save").help("Add this color to the swatches").clicked() && !self.swatches.contains(&self.primary) {
@@ -641,7 +623,7 @@ impl DrawState {
         if self.primary != before {
             self.hex = hex_of(self.primary);
         }
-        // "Before" swatch: the color you had before the last finished change.
+
         if !ui.input(|i| i.pointer.any_down()) && self.primary != self.color_committed {
             self.color_old = self.color_committed;
             self.color_committed = self.primary;
@@ -684,7 +666,7 @@ impl DrawState {
                         p.rect_filled(page, 0.0, self.doc.paper);
                     }
                 }
-                // Where the canvas is looking right now (rotated with the view).
+
                 if self.canvas_rect.is_positive() {
                     let quad: Vec<Pos2> =
                         self.view.visible_quad(self.canvas_rect).iter().map(|d| page.min + d.to_vec2() * z).collect();
@@ -698,7 +680,6 @@ impl DrawState {
             }
         }
 
-        // Drag the grip under the preview to resize the docked sub view.
         let (grip, gresp) = ui.allocate_exact_size(vec2(w, 10.0), Sense::drag());
         let gresp = gresp.on_hover_cursor(CursorIcon::ResizeVertical);
         if gresp.dragged() {
@@ -733,7 +714,6 @@ impl DrawState {
         });
         let hover = resp.hover_pos();
 
-        // ---- Zoom (wheel / pinch) and rotate (Alt+wheel / trackpad twist), around the pointer.
         if let Some(hp) = hover {
             let mut factor = 1.0f32;
             let mut turn = 0.0f32;
@@ -774,7 +754,6 @@ impl DrawState {
             }
         }
 
-        // ---- Pan: middle drag, Space + drag, or the Hand tool.
         let primary_drag = resp.dragged_by(PointerButton::Primary);
         let nav_key = space || rkey;
         if resp.dragged_by(PointerButton::Middle)
@@ -783,7 +762,6 @@ impl DrawState {
             self.view.pan(resp.drag_delta());
         }
 
-        // ---- Rotate: R + drag around the middle of the canvas, Shift snaps to 15°.
         if resp.drag_started() {
             self.rotate_raw = self.view.angle;
         }
@@ -804,7 +782,6 @@ impl DrawState {
             }
         }
 
-        // ---- Zoom tool: click to zoom in (Alt: out), drag sideways to scrub.
         let mut zoom_clicked = false;
         if self.tool == Tool::Zoom && !nav_key {
             if resp.clicked() {
@@ -819,12 +796,11 @@ impl DrawState {
             }
         }
 
-        // ---- Selections, fill, move & transform, symmetry center.
         if ctx.input(|i| i.pointer.primary_pressed()) && resp.hovered() {
             self.tools.notice = None;
         }
         if zoom_clicked {
-            // a click that zooms is easy to take for a broken brush: say which tool is on and how to get the brush back
+
             if let Some(back) = self.zoom_return.take() {
                 self.tool = back;
             } else {
@@ -833,7 +809,6 @@ impl DrawState {
         }
         let tool_used = !nav_key && self.tool_input(&resp, &ctx);
 
-        // ---- Painting and color picking.
         let painting_tool = matches!(self.tool, Tool::Brush | Tool::Eraser | Tool::Smudge | Tool::Pen) && !tool_used;
         let pressed_here = resp.is_pointer_button_down_on() && primary_down;
         let picking = self.tool == Tool::Picker || (painting_tool && alt && self.stroke.is_none());
@@ -858,14 +833,13 @@ impl DrawState {
                 }
             }
         } else if painting_tool && !nav_key && (pressed_here || self.stroke.is_some() || self.vec_live()) && primary_down {
-            // Pen samples carry pressure (Windows Ink arrives as touch events with force);
-            // otherwise it's a mouse: every pointer sample of this frame at full pressure.
+
             let view = self.view;
             let to_doc = |p: Pos2, pressure: f32| {
                 let d = view.screen_to_doc(p);
                 Sample { x: d.x, y: d.y, p: pressure.clamp(0.0, 1.0) }
             };
-            // pen pressure: your range and curve from Settings, then optional smoothing
+
             let smooth = self.set.pressure_smoothing;
             if self.stroke.is_none() && !self.vec_live() {
                 self.p_smooth = -1.0;
@@ -895,7 +869,7 @@ impl DrawState {
                     && ctx.input(|i| i.pointer.press_origin().zip(i.pointer.latest_pos()).map(|(o, l)| (l - o).length()).unwrap_or(0.0))
                         < self.set.min_stroke_move
                 {
-                    // wait until the pen really moves (no accidental dots)
+
                 } else {
                     self.notice = None;
                     let mut start = if is_pen && !samples.is_empty() {
@@ -903,7 +877,7 @@ impl DrawState {
                     } else {
                         ctx.input(|i| i.pointer.press_origin()).map(|o| to_doc(o, mouse_p))
                     };
-                    // Shift + click: a straight line from where the last stroke ended
+
                     if let (true, Some(from), Some(click)) = (shift, self.tools.last_end, start) {
                         samples.insert(0, click);
                         start = Some(Sample { x: from.x, y: from.y, p: click.p });
@@ -914,7 +888,7 @@ impl DrawState {
                         self.vec_begin(start, now);
                     } else if let Some(start) = start {
                         let mut settings = self.lib.mem[brushes::slot(self.tool)].s.clone();
-                        // tremor help adds steadiness on top of every brush's own stabilizer
+
                         let t = self.set.tremor_help;
                         settings.stabilize = 1.0 - (1.0 - settings.stabilize) * (1.0 - t);
                         let erase = self.tool == Tool::Eraser;
@@ -927,7 +901,7 @@ impl DrawState {
                         self.label_hint = Some(format!("{verb} · {} · {layer_name}", self.brush_name()));
                         self.pen_stroke = is_pen;
                         let mirrors = if self.tools.sym.on() { self.tools.sym.mirrors() } else { Vec::new() };
-                        // painting the quick mask: always in its red, only the coverage counts
+
                         let color = if self.doc.layers[ai].name == tools::QUICK_MASK { Color32::from_rgb(230, 40, 70) } else { self.primary };
                         let sample_all = sampler(&self.renderer);
                         let mut st = BrushStroke::begin_mirrored(&mut self.doc, ai, &settings, color, erase, view.zoom, is_pen, start, &sample_all, mirrors);
@@ -961,7 +935,6 @@ impl DrawState {
             self.pen_stroke = false;
         }
 
-        // ---- Draw.
         self.doc.clock = ctx.input(|i| i.time);
         if !self.doc.wet.is_empty() {
             self.doc.wet.prune(self.doc.clock as f32);
@@ -1013,7 +986,6 @@ impl DrawState {
         p.add(Shape::closed_line(quad, Stroke::new(1.0, Color32::from_black_alpha(80))));
         self.tool_overlay(ui, &p, rect);
 
-        // ---- Cursor.
         self.cursor_doc = hover.map(|h| self.view.screen_to_doc(h));
         if let Some(hp) = hover {
             let dragging = resp.dragged();
@@ -1060,7 +1032,6 @@ impl DrawState {
         self.view_bar(ui, rect);
     }
 
-    /// Thin lines between pixels when zoomed in far (for pixel art and clean edges).
     fn pixel_grid(&self, p: &egui::Painter, rect: Rect) {
         let q = self.view.visible_quad(rect);
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
@@ -1088,7 +1059,6 @@ impl DrawState {
         }
     }
 
-    /// Floating bar at the bottom of the canvas: zoom, fit, rotation and mirror.
     fn view_bar(&mut self, ui: &mut Ui, rect: Rect) {
         let bar = Rect::from_center_size(pos2(rect.center().x, rect.bottom() - 30.0), vec2(436.0, 38.0));
         let c = rect.center();
@@ -1146,7 +1116,6 @@ impl DrawState {
     }
 }
 
-/// The picture as it is shown (all layers), read by pixel: for mixing brushes and the color picker.
 fn sampler(r: &CanvasRenderer) -> impl Fn(i32, i32) -> Option<Color32> + '_ {
     move |x, y| if x < 0 || y < 0 { None } else { r.pixel(x as usize, y as usize) }
 }

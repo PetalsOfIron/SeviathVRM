@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Brush textures: tileable 256×256 patterns. `a` = how much paint is taken away (0..1), the same
-// way paper grain works; textures stay fixed to the canvas so patterns line up across strokes.
-// Every texture also has natural colors, used when "Keep texture colors" is on.
-
 use std::f32::consts::TAU;
 use std::sync::OnceLock;
 
@@ -20,12 +16,11 @@ pub struct Texture {
 static CACHE: [OnceLock<Texture>; 24] = [const { OnceLock::new() }; 24];
 
 pub fn get(kind: TexKind) -> &'static Texture {
-    // "My texture" needs its picture: without it the brush uses plain paper
+
     let kind = if kind == TexKind::Custom { TexKind::Paper } else { kind };
     CACHE[kind as usize].get_or_init(|| make(kind))
 }
 
-/// The texture a brush uses: one of the built-in ones, or the picture of its own.
 pub fn for_brush(kind: TexKind, image: &Option<super::tipimage::TipImage>) -> &'static Texture {
     match (kind, image) {
         (TexKind::Custom, Some(img)) => custom(img),
@@ -33,8 +28,6 @@ pub fn for_brush(kind: TexKind, image: &Option<super::tipimage::TipImage>) -> &'
     }
 }
 
-/// A texture made from a picture (dark = paint stays, light = paint is taken away), repeating.
-/// Made once per picture and kept: a few can exist at the same time.
 fn custom(img: &super::tipimage::TipImage) -> &'static Texture {
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -45,7 +38,7 @@ fn custom(img: &super::tipimage::TipImage) -> &'static Texture {
         return t;
     }
     if m.len() >= 48 {
-        return get(TexKind::Paper); // more than this at once is not a thing: do not grow without end
+        return get(TexKind::Paper);
     }
     let k = img.n as f32 / TEX as f32;
     let a: Vec<f32> = (0..TEX * TEX).map(|i| 1.0 - img.at(((i % TEX) as f32 + 0.5) * k, ((i / TEX) as f32 + 0.5) * k)).collect();
@@ -55,7 +48,6 @@ fn custom(img: &super::tipimage::TipImage) -> &'static Texture {
     tex
 }
 
-/// Bilinear, wrapping sample of the "paint taken away" value at document position (x, y).
 #[inline]
 pub fn sample_a(t: &Texture, x: f32, y: f32, scale: f32) -> f32 {
     let s = scale.max(0.1);
@@ -77,7 +69,6 @@ pub fn sample_col(t: &Texture, x: f32, y: f32, scale: f32) -> [f32; 3] {
     t.col[w(y / s) * TEX + w(x / s)]
 }
 
-/// Shades of `base` (0..1 rgb) for "colors from my brush": gaps darker, raised parts lighter.
 pub fn brush_shade(base: [f32; 3], a: f32) -> [f32; 3] {
     let t = 1.0 - a;
     let dark = base.map(|c| c * 0.45);
@@ -95,7 +86,6 @@ fn rgb(hex: u32) -> [f32; 3] {
     [((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0]
 }
 
-/// Natural colors, from the gaps (dark) to the raised parts (light).
 fn palette(kind: TexKind) -> [[f32; 3]; 3] {
     let p = |a, b, c| [rgb(a), rgb(b), rgb(c)];
     match kind {
@@ -124,7 +114,6 @@ fn palette(kind: TexKind) -> [[f32; 3]; 3] {
     }
 }
 
-/// Anisotropic tiling noise: separate repeat periods for x and y.
 fn pn2(x: f32, y: f32, px: i32, py: i32, seed: i32) -> f32 {
     let (xf, yf) = (x.floor(), y.floor());
     let (fx, fy) = (x - xf, y - yf);
@@ -135,7 +124,6 @@ fn pn2(x: f32, y: f32, px: i32, py: i32, seed: i32) -> f32 {
     a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy
 }
 
-/// Distances to the nearest and second-nearest random point (tiling cells).
 fn worley(u: f32, v: f32, cells: i32, seed: i32) -> (f32, f32) {
     let (cx, cy) = (u * cells as f32, v * cells as f32);
     let (mut d1, mut d2) = (9.0f32, 9.0f32);
@@ -161,7 +149,7 @@ fn frac(x: f32) -> f32 {
 }
 
 fn paper() -> Vec<f32> {
-    // Coarse paper bumps + fine grain, blurred with wrap-around so the tile is seamless.
+
     let mut r = Rng::new(1234);
     let coarse: Vec<f32> = (0..64 * 64).map(|_| r.next().powi(3)).collect();
     let fine: Vec<f32> = (0..TEX * TEX).map(|_| r.next().powi(3)).collect();
@@ -308,7 +296,7 @@ fn texel(kind: TexKind, u: f32, v: f32) -> f32 {
             smoothstep(0.25, 0.32, (fx * fx + fy * fy).sqrt()) * 0.9
         }
         TexKind::Bark => {
-            // vertical ridges split by deep cracks
+
             let ridge = pn2(u * 20.0 + pfbm(u, v, 4, 31, 3) * 3.0, v * 3.0, 20, 3, 32);
             let crack = smoothstep(0.62, 0.8, ridge);
             let fiber = pn2(u * 96.0, v * 12.0, 96, 12, 33);
@@ -338,19 +326,18 @@ fn texel(kind: TexKind, u: f32, v: f32) -> f32 {
             let off = if row % 2 == 0 { 0.0 } else { 0.5 };
             let bx = frac(u * 4.0 + off);
             let by = frac(ry);
-            // mortar lines: thin vertical joints between bricks, horizontal joints between rows
+
             let joint_x = 1.0 - smoothstep(0.015, 0.035, bx.min(1.0 - bx));
             let joint_y = 1.0 - smoothstep(0.04, 0.08, by.min(1.0 - by));
             let mortar = joint_x.max(joint_y);
             mortar + (1.0 - mortar) * pfbm(u, v, 16, 41, 3) * 0.25
         }
         TexKind::Feathers => {
-            // Rows of overlapping feathers lying along the stroke (x): an oval vane around a
-            // shaft, with barbs slanting back from the shaft. Odd rows are shifted half a feather.
+
             let row = (v * 5.0).floor() as i32;
             let shift = if row % 2 == 0 { 0.0 } else { 0.5 };
-            let fx = frac(u * 3.0 + shift); // 0 = quill end … 1 = tip
-            let fy = frac(v * 5.0) - 0.5; // across the feather
+            let fx = frac(u * 3.0 + shift);
+            let fy = frac(v * 5.0) - 0.5;
             let half = 0.46 * (std::f32::consts::PI * fx).sin().powf(0.55);
             let outside = smoothstep(half - 0.03, half + 0.01, fy.abs());
             let shaft = 1.0 - smoothstep(0.012, 0.03, fy.abs());
@@ -360,11 +347,10 @@ fn texel(kind: TexKind, u: f32, v: f32) -> f32 {
             outside.max(body * (1.0 - outside))
         }
         TexKind::SnakeSkin => {
-            // Diamond scales: a square cell in the 45°-turned grid is a diamond on the canvas.
-            // Each scale is darker toward its rim, light along a center ridge, with a thin dark gap.
+
             let (x, y) = ((u + v) * 7.0, (v - u) * 7.0);
             let (fx, fy) = (frac(x) - 0.5, frac(y) - 0.5);
-            let d = fx.abs().max(fy.abs()) * 2.0; // 0 at the center, 1 at the rim
+            let d = fx.abs().max(fy.abs()) * 2.0;
             let gap = smoothstep(0.86, 0.96, d);
             let ridge = 1.0 - smoothstep(0.0, 0.12, (fx + fy).abs());
             let shade = smoothstep(0.2, 0.9, d) * 0.55 - ridge * (1.0 - d) * 0.3;
@@ -382,7 +368,6 @@ fn texel(kind: TexKind, u: f32, v: f32) -> f32 {
 mod tests {
     use super::*;
 
-    /// All textures in their natural colors: target/screens/texture_sheet.png (6 × 4, 200 px each).
     #[test]
     fn texture_sheet() {
         let (cell, cols) = (200u32, 6usize);

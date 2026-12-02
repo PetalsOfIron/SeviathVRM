@@ -1,23 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Color profiles: how the RGB numbers of a drawing are meant to look.
-//
-// The canvas always holds plain RGB numbers. The RGB profile says how to read them:
-//  - sRGB is the web / most-screens standard (what every app assumes without a profile).
-//  - Display P3, Adobe RGB and ProPhoto RGB are wider color spaces.
-//  - "Seviath Illustration" is SeviathStudio's own profile, tuned on anime / illustration
-//    references: deep but clean blacks, clean whites, slightly cool shadows and warm highlights,
-//    and a little more color in the mid tones.
-// The app shows the canvas through the chosen profile, exports can carry it (an ICC file written
-// here, no outside library) or have it baked into the pixels for apps that ignore profiles.
-//
-// A profile is a tone curve per channel (in linear light) and a 3×3 matrix to XYZ, which is
-// exactly what an ICC "matrix/TRC" profile stores, so one set of numbers drives the preview, the
-// baked pixels and the ICC file.
-//
-// Print: a press model (ink colors, darkest black, ink limit, black generation, dot gain) pulls
-// colors that ink can't reach back to what it can print. That is an approximation of a coated
-// paper press; a print shop with a real ICC profile gives the exact result.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -38,13 +19,13 @@ enum Trc {
 
 pub struct RgbProfile {
     pub id: &'static str,
-    /// As written in the ICC file.
+
     pub name: &'static str,
     pub about: &'static str,
-    /// Chromaticities (x, y) of red, green, blue and the white point.
+
     primaries: [[f64; 2]; 4],
     trc: Trc,
-    /// Extra linear 3×3 applied after the curves, in the profile's own primaries.
+
     look: Option<M3>,
 }
 
@@ -71,7 +52,6 @@ pub fn rgb_profile(id: &str) -> &'static RgbProfile {
     RGB_PROFILES.iter().find(|p| p.id == id).unwrap_or(&RGB_PROFILES[0])
 }
 
-/// Is this a profile we know?
 pub fn known_rgb(id: &str) -> bool {
     RGB_PROFILES.iter().any(|p| p.id == id)
 }
@@ -89,7 +69,6 @@ fn smooth(a: f64, b: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The Seviath curve: a gentle S (deeper darks, cleaner light end), cool shadows, warm highlights.
 fn seviath_curve(ch: usize, v: f64) -> f64 {
     let shadow = [-0.012, -0.004, 0.018][ch];
     let light = [0.012, 0.005, -0.012][ch];
@@ -108,7 +87,7 @@ const fn saturation(s: f64) -> M3 {
 }
 
 impl Trc {
-    /// Stored value (0..1) → linear light.
+
     fn decode(self, ch: usize, v: f64) -> f64 {
         match self {
             Trc::Srgb => srgb_decode(v),
@@ -117,8 +96,6 @@ impl Trc {
         }
     }
 }
-
-// ---------- matrix math ----------
 
 fn mul(a: &M3, b: &M3) -> M3 {
     let mut o = [0.0; 9];
@@ -143,7 +120,6 @@ fn xyz(p: [f64; 2]) -> [f64; 3] {
     [p[0] / p[1], 1.0, (1.0 - p[0] - p[1]) / p[1]]
 }
 
-/// RGB (linear) → XYZ with the profile's own white.
 fn rgb_to_xyz(p: &[[f64; 2]; 4]) -> M3 {
     let (r, g, b) = (xyz(p[0]), xyz(p[1]), xyz(p[2]));
     let pm = [r[0], g[0], b[0], r[1], g[1], b[1], r[2], g[2], b[2]];
@@ -153,7 +129,6 @@ fn rgb_to_xyz(p: &[[f64; 2]; 4]) -> M3 {
     [pm[0] * s[0], pm[1] * s[1], pm[2] * s[2], pm[3] * s[0], pm[4] * s[1], pm[5] * s[2], pm[6] * s[0], pm[7] * s[1], pm[8] * s[2]]
 }
 
-/// Bradford white point adaptation.
 fn adapt(from: [f64; 2], to: [f64; 2]) -> M3 {
     const BRAD: M3 = [0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296];
     if from == to {
@@ -165,7 +140,6 @@ fn adapt(from: [f64; 2], to: [f64; 2]) -> M3 {
     mul(&inv(&BRAD), &mul(&[cd[0] / cs[0], 0.0, 0.0, 0.0, cd[1] / cs[1], 0.0, 0.0, 0.0, cd[2] / cs[2]], &BRAD))
 }
 
-/// The profile's linear RGB → XYZ under D50 (what ICC files store), look included.
 fn to_d50(p: &RgbProfile) -> M3 {
     let m = mul(&adapt(p.primaries[3], D50), &rgb_to_xyz(&p.primaries));
     match &p.look {
@@ -174,15 +148,11 @@ fn to_d50(p: &RgbProfile) -> M3 {
     }
 }
 
-/// The profile's linear RGB → linear sRGB (to show it on a normal screen).
 fn to_srgb_matrix(p: &RgbProfile) -> M3 {
     let to_s = inv(&mul(&adapt(D65, D50), &rgb_to_xyz(&SRGB_P)));
     mul(&to_s, &to_d50(p))
 }
 
-// ---------- showing and baking ----------
-
-/// Reads stored colors in a profile and gives sRGB for the screen (or for baking).
 #[derive(Clone)]
 pub struct ProfileXform {
     decode: [[f32; 256]; 3],
@@ -198,7 +168,7 @@ fn encode_table() -> Arc<Vec<u8>> {
 }
 
 impl ProfileXform {
-    /// None for sRGB (nothing to do).
+
     pub fn new(id: &str) -> Option<ProfileXform> {
         if id == "srgb" || !known_rgb(id) {
             return None;
@@ -222,7 +192,6 @@ impl ProfileXform {
     }
 }
 
-/// For apps and websites that ignore profiles: turn the pixels into sRGB that looks the same.
 pub fn bake_to_srgb(img: &mut image::RgbaImage, id: &str) {
     let Some(x) = ProfileXform::new(id) else { return };
     img.par_chunks_mut(4).for_each(|p| {
@@ -232,8 +201,6 @@ pub fn bake_to_srgb(img: &mut image::RgbaImage, id: &str) {
         }
     });
 }
-
-// ---------- the ICC profile file (version 2, matrix/TRC display profile) ----------
 
 fn put32(v: &mut Vec<u8>, x: u32) {
     v.extend_from_slice(&x.to_be_bytes());
@@ -256,7 +223,7 @@ fn desc_tag(text: &str) -> Vec<u8> {
     put32(&mut b, text.len() as u32 + 1);
     b.extend_from_slice(text.as_bytes());
     b.push(0);
-    b.extend_from_slice(&[0u8; 4 + 4 + 2 + 1 + 67]); // no unicode, no Macintosh text
+    b.extend_from_slice(&[0u8; 4 + 4 + 2 + 1 + 67]);
     b
 }
 
@@ -278,7 +245,6 @@ fn curve_tag(p: &RgbProfile, ch: usize) -> Vec<u8> {
     b
 }
 
-/// The profile as an ICC file others can read.
 pub fn icc_profile(id: &str) -> Vec<u8> {
     let p = rgb_profile(id);
     let m = to_d50(p);
@@ -305,7 +271,7 @@ pub fn icc_profile(id: &str) -> Vec<u8> {
     out[4..8].copy_from_slice(b"SVTH");
     out[8..12].copy_from_slice(&0x0210_0000u32.to_be_bytes());
     out[12..24].copy_from_slice(b"mntrRGB XYZ ");
-    // creation date: fixed, so the same profile is always the same bytes
+
     for (i, v) in [2026u16, 1, 1, 0, 0, 0].iter().enumerate() {
         out[24 + i * 2..26 + i * 2].copy_from_slice(&v.to_be_bytes());
     }
@@ -325,8 +291,6 @@ pub fn icc_profile(id: &str) -> Vec<u8> {
     }
     out
 }
-
-// ---------- print: the press model ----------
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Intent {
@@ -357,15 +321,15 @@ pub struct Press {
     pub id: &'static str,
     pub name: &'static str,
     pub about: &'static str,
-    /// C, C+M, M, M+Y, Y, C+Y as printed.
+
     inks: [&'static str; 6],
-    /// Darkest printable lightness (OKLab).
+
     black_l: f32,
-    /// Total ink limit, percent.
+
     tac: f32,
-    /// How much gray is printed with black ink instead of C+M+Y.
+
     gcr: f32,
-    /// Mid-tone darkening on press.
+
     dot_gain: f32,
 }
 
@@ -398,7 +362,6 @@ struct Cusp {
     c: f32,
 }
 
-/// What a press can print, ready to pull colors in.
 pub struct Printer {
     press: &'static Press,
     intent: Intent,
@@ -420,7 +383,6 @@ impl Printer {
         Printer { press, intent, cusps }
     }
 
-    /// The most colorful printable color for any hue, blended between the two nearest inks.
     fn cusp_at(&self, h: f32) -> (f32, f32) {
         let cs = &self.cusps;
         let n = cs.len();
@@ -443,7 +405,6 @@ impl Printer {
         (cs[0].l, cs[0].c)
     }
 
-    /// Pull a color into the printable range. Colors that already print stay (nearly) the same.
     pub fn to_printable(&self, rgb: [f32; 3]) -> [u8; 3] {
         let [l0, mut a, mut b] = rgb_to_oklab([rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0]);
         let lb = self.press.black_l * 0.9;
@@ -451,7 +412,7 @@ impl Printer {
         let c = a.hypot(b);
         if c > 1e-4 {
             let (cl, cc) = self.cusp_at(b.atan2(a));
-            // the most colorful printable color at lightness `x` (the edges bulge outward a little)
+
             let max_at = |x: f32| {
                 if x >= cl {
                     cc * (1.0 - ((x - cl) / (1.0 - cl).max(1e-3)).min(1.0).powf(1.6))
@@ -492,7 +453,7 @@ impl Printer {
                 b *= lo;
             }
         }
-        // dot gain: ink spreads on paper, mid tones print a little darker
+
         l -= self.press.dot_gain * 0.25 * 4.0 * l * (1.0 - l) * 0.5;
         if self.intent == Intent::Absolute {
             l *= 0.965;
@@ -502,7 +463,6 @@ impl Printer {
         [(o[0] * 255.0).round() as u8, (o[1] * 255.0).round() as u8, (o[2] * 255.0).round() as u8]
     }
 
-    /// A table of 64 steps per channel (index = r>>2, g>>2, b>>2), for whole pictures.
     pub fn table(press_id: &str, intent: Intent) -> Arc<Vec<u8>> {
         static CACHE: OnceLock<Mutex<HashMap<(String, Intent), Arc<Vec<u8>>>>> = OnceLock::new();
         let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -525,7 +485,6 @@ impl Printer {
         t
     }
 
-    /// C, M, Y, K in percent for a screen color as it would print (black generation and ink limit included).
     pub fn cmyk(&self, rgb: [u8; 3]) -> [f32; 4] {
         let t = Printer::table(self.press.id, self.intent);
         let j = (((rgb[0] >> 2) as usize) << 12 | ((rgb[1] >> 2) as usize) << 6 | (rgb[2] >> 2) as usize) * 3;
@@ -547,16 +506,13 @@ impl Printer {
     }
 }
 
-/// How far a color moves when printed (sum of the three channel differences).
 fn print_shift(table: &[u8], rgb: [u8; 3]) -> i32 {
     let j = (((rgb[0] >> 2) as usize) << 12 | ((rgb[1] >> 2) as usize) << 6 | (rgb[2] >> 2) as usize) * 3;
     (0..3).map(|k| (table[j + k] as i32 - rgb[k] as i32).abs()).sum()
 }
 
-/// Colors that move more than this don't print as they look.
 const UNPRINTABLE: i32 = 18;
 
-/// Share (0..1) of the visible pixels that ink can't reproduce.
 pub fn unprintable_share(img: &image::RgbaImage, press_id: &str, intent: Intent) -> f32 {
     let t = Printer::table(press_id, intent);
     let (bad, all) = img
@@ -567,15 +523,13 @@ pub fn unprintable_share(img: &image::RgbaImage, press_id: &str, intent: Intent)
     if all == 0 { 0.0 } else { bad as f32 / all as f32 }
 }
 
-// ---------- how the canvas is shown ----------
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Proof {
     #[default]
     Off,
-    /// The drawing as it would print.
+
     Print,
-    /// Colors that can't be printed show as flat gray.
+
     Warn,
 }
 
@@ -587,7 +541,6 @@ impl Proof {
     ];
 }
 
-/// Everything that changes how the canvas is *shown* (never the drawing itself).
 #[derive(Clone, PartialEq, Debug)]
 pub struct Look {
     pub check: CheckView,
@@ -616,12 +569,10 @@ impl Display {
         Display { look, xf, table }
     }
 
-    /// True when the display is the plain numbers.
     pub fn is_plain(&self) -> bool {
         self.xf.is_none() && self.table.is_none() && self.look.check == CheckView::Normal
     }
 
-    /// The color as shown (premultiplied in, premultiplied out).
     pub fn apply(&self, c: Color32) -> Color32 {
         if c.a() == 0 || self.is_plain() {
             return c;
@@ -652,13 +603,13 @@ mod tests {
         assert!(ProfileXform::new("srgb").is_none());
         assert!(ProfileXform::new("nonsense-id").is_none(), "an unknown profile reads as sRGB");
         let p3 = ProfileXform::new("p3").unwrap();
-        // gray stays gray
+
         let g = p3.apply([128, 128, 128]);
         assert!(g.iter().all(|v| (*v as i32 - 128).abs() <= 2), "{g:?}");
-        // a pure P3 red is more colorful than sRGB can show: it lands on the sRGB edge
+
         let r = p3.apply([255, 0, 0]);
         assert!(r[0] >= 254 && r[1] == 0 && r[2] == 0, "{r:?}");
-        // a mild P3 color is shown less saturated in sRGB terms (the same numbers mean a stronger color)
+
         let mild = p3.apply([200, 120, 120]);
         assert!(mild[0] > 200 && mild[1] < 120, "more colorful on screen: {mild:?}");
         let adobe = ProfileXform::new("adobe").unwrap();
@@ -712,7 +663,7 @@ mod tests {
                 assert!(sigs.iter().any(|s| s == want), "{want}");
             }
         }
-        // the white point of the matrix columns adds up to D50 (so white is white)
+
         let m = to_d50(rgb_profile("p3"));
         let (x, y, z) = (m[0] + m[1] + m[2], m[3] + m[4] + m[5], m[6] + m[7] + m[8]);
         assert!((x - 0.9642).abs() < 0.003 && (y - 1.0).abs() < 0.003 && (z - 0.8249).abs() < 0.003, "{x} {y} {z}");
@@ -730,7 +681,7 @@ mod tests {
         assert!(l_out < l_in + 0.05);
         let black = pr.to_printable([0.0, 0.0, 0.0]);
         assert!(black[0] > 5, "printed black is not pure black: {black:?}");
-        // an uncoated press dulls more than the coated one
+
         let un = Printer::new("fogra29", Intent::Relative).to_printable([230.0, 40.0, 140.0]);
         let co = Printer::new("fogra39", Intent::Relative).to_printable([230.0, 40.0, 140.0]);
         let chroma = |c: [u8; 3]| rgb_to_oklab([c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]);
@@ -780,7 +731,7 @@ mod tests {
         let g = Display::new(look.clone()).apply(neon);
         assert_eq!((g.r(), g.g(), g.b()), (128, 128, 128), "flagged colors go flat gray");
         assert_eq!(Display::new(look.clone()).apply(Color32::from_rgb(235, 235, 235)), Color32::from_rgb(235, 235, 235), "printable colors are left");
-        // the check view still applies on top, and clear pixels stay clear
+
         look.proof = Proof::Off;
         look.check = CheckView::Gray;
         let d = Display::new(look);
@@ -788,8 +739,6 @@ mod tests {
         assert!(c.r() == c.g() && c.g() == c.b());
         assert_eq!(d.apply(Color32::TRANSPARENT), Color32::TRANSPARENT);
     }
-
-    // ---------- files ----------
 
     fn red_doc(profile: &str, bake: bool) -> crate::doc::Document {
         let mut d = crate::doc::Document::new(40, 30);
@@ -849,7 +798,7 @@ mod tests {
         let back = crate::files::project::load(&path).unwrap();
         std::fs::remove_file(&path).ok();
         assert_eq!((back.meta.rgb_profile.as_str(), back.meta.cmyk_profile.as_str(), back.meta.intent.as_str(), back.meta.export_bake), ("seviath", "fogra29", "saturation", true));
-        // junk from a file falls back to the defaults
+
         let m = crate::meta::ProjectMeta { rgb_profile: "x".into(), cmyk_profile: "y".into(), intent: "z".into(), ..Default::default() }.sanitized();
         assert_eq!((m.rgb_profile.as_str(), m.cmyk_profile.as_str(), m.intent.as_str()), ("srgb", "japan2001", "perceptual"));
     }

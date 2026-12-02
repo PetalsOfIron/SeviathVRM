@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Frame by frame animation in the Animate tab. A cel track is a folder of layers: every layer is one drawing (a cel), drawn in the Draw
-// tab, and the track says which drawing shows from which frame on. The Animate tab shows the picture put together from the layers
-// (the drawings of the frame, onion skin of the frames around it), plays it, and saves it like the rig animation. A character that is
-// both rigged and drawn frame by frame works as well: the rig (posed by the sliders and their tracks) is the base and the drawings are over it.
-
 use crate::widgets::HelpExt;
 use std::hash::{Hash, Hasher};
 
@@ -15,7 +10,6 @@ use crate::doc::LayerKind;
 use crate::theme::*;
 use crate::widgets::{self, section_title};
 
-/// Put `top` over `base` (both the same size, not premultiplied).
 pub(super) fn composite_over(base: &mut image::RgbaImage, top: &image::RgbaImage) {
     for (b, t) in base.pixels_mut().zip(top.pixels()) {
         let ta = t.0[3] as f32 / 255.0;
@@ -31,7 +25,6 @@ pub(super) fn composite_over(base: &mut image::RgbaImage, top: &image::RgbaImage
     }
 }
 
-/// A texture (the whole of it) on four corners, which may be turned and scaled; the default texture is a plain colour.
 pub(super) fn tex_quad(p: &egui::Painter, tex: egui::TextureId, corners: [Pos2; 4], tint: Color32) {
     let mut m = egui::Mesh::with_texture(tex);
     let uvs = [pos2(0.0, 0.0), pos2(1.0, 0.0), pos2(1.0, 1.0), pos2(0.0, 1.0)];
@@ -43,7 +36,6 @@ pub(super) fn tex_quad(p: &egui::Painter, tex: egui::TextureId, corners: [Pos2; 
     p.add(egui::Shape::mesh(m));
 }
 
-/// The biggest side of the pictures the preview keeps.
 const PREVIEW_SIDE: f32 = 1100.0;
 const MAX_CACHED: usize = 90;
 
@@ -52,17 +44,14 @@ impl SeviathApp {
         !self.draw.doc.rig.anim.cel_tracks.is_empty()
     }
 
-    /// The character is rigged too: its picture (posed by the sliders) is the base, and the cel drawings are drawn over it.
     pub(super) fn has_rig(&self) -> bool {
         !self.draw.doc.rig.meshes.is_empty()
     }
 
-    /// Whether each drawing shows at a frame (drawings whose layer is gone are left out).
     fn cel_vis(&self, frame: u32) -> Vec<(u64, bool)> {
         self.draw.doc.rig.anim.cel_visibility(frame).into_iter().filter(|(id, _)| self.draw.doc.index_of(*id).is_some()).collect()
     }
 
-    /// Show the drawings of a frame on the layers (the layers go back as they were when the animation stops).
     pub(super) fn cel_apply(&mut self, frame: f32) {
         let vis = self.cel_vis(frame.round().max(0.0) as u32);
         if vis.is_empty() {
@@ -85,12 +74,11 @@ impl SeviathApp {
         }
     }
 
-    /// What the layers look like with these drawings shown and the paper left out: a key for the picture cache.
     fn cel_key(&self, vis: &[(u64, bool)]) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         for l in &self.draw.doc.layers {
             let shown = vis.iter().find(|(id, _)| *id == l.id).map(|(_, v)| *v).unwrap_or(l.visible);
-            // a layer that is not shown does not matter, so drawing on one drawing leaves the pictures of the other frames as they are
+
             let rev = if shown { l.rev } else { 0 };
             (l.id, shown, l.opacity.to_bits(), rev, l.kind as u8, l.parent).hash(&mut h);
         }
@@ -98,10 +86,9 @@ impl SeviathApp {
         h.finish()
     }
 
-    /// The picture of the layers with `vis` set (and the paper hidden), at full size. The layers are put back.
     fn cel_flatten(&mut self, vis: &[(u64, bool)]) -> image::RgbaImage {
         let saved: Vec<(u64, bool)> = self.draw.doc.layers.iter().map(|l| (l.id, l.visible)).collect();
-        // the layers of a rigged character are drawn by the rig, not here
+
         let rigged: std::collections::HashSet<u64> = self.draw.doc.rig.meshes.iter().map(|m| m.layer).collect();
         for l in self.draw.doc.layers.iter_mut() {
             if l.kind == LayerKind::Paper || rigged.contains(&l.id) {
@@ -117,7 +104,6 @@ impl SeviathApp {
         img
     }
 
-    /// The picture of a frame for the preview (kept, so playing a second time is quick).
     pub(super) fn cel_texture(&mut self, ctx: &egui::Context, frame: u32) -> Option<egui::TextureHandle> {
         let vis = self.cel_vis(frame);
         let key = self.cel_key(&vis);
@@ -136,7 +122,6 @@ impl SeviathApp {
         Some(tex)
     }
 
-    /// The picture of the frame that is applied now, `size` pixels, with `paper` behind it (None: see-through). For saving.
     pub(super) fn cel_picture(&mut self, size: (u32, u32), paper: Option<Color32>) -> image::RgbaImage {
         let vis: Vec<(u64, bool)> = Vec::new();
         let full = self.cel_flatten(&vis);
@@ -154,7 +139,6 @@ impl SeviathApp {
         img
     }
 
-    /// The preview of a cel animation: paper, the frames around the one shown as onion skin, then the frame itself.
     pub(super) fn cel_preview(&mut self, ui: &mut Ui, rect: Rect) {
         let ctx = ui.ctx().clone();
         let (w, h) = (self.draw.doc.w as f32, self.draw.doc.h as f32);
@@ -189,7 +173,6 @@ impl SeviathApp {
         }
     }
 
-    /// The Draw tab shows the frames around the playhead faintly, to draw the next drawing by.
     pub(super) fn cel_onion_for_draw(&mut self, ctx: &egui::Context) {
         self.draw.onion.clear();
         let o = self.draw.doc.rig.anim.onion;
@@ -205,7 +188,7 @@ impl SeviathApp {
                 if f < 0 || f >= self.draw.doc.rig.anim.length as i64 {
                     continue;
                 }
-                // a frame that looks like one that is already there (a held drawing) is not put again
+
                 let key = self.cel_key(&self.cel_vis(f as u32));
                 if seen.contains(&key) {
                     continue;
@@ -219,8 +202,6 @@ impl SeviathApp {
         }
     }
 
-    /// A small bar over the Draw tab canvas: which frame it is, and buttons to go to the one before or after (the drawing that shows
-    /// there is picked to draw on).
     pub(super) fn cel_frame_bar(&mut self, ctx: &egui::Context) {
         if !self.cel_mode() {
             return;
@@ -250,7 +231,7 @@ impl SeviathApp {
             self.rigs.anim.frame = f as f32;
             self.rigs.anim.playing = false;
             self.cel_apply(f as f32);
-            // the drawing that shows in the first track is the one to draw on
+
             let pick = self.draw.doc.rig.anim.cel_tracks.iter().find(|t| !t.muted).and_then(|t| t.shown_at(f as u32));
             if let Some(c) = pick {
                 self.draw.set_active(c);
@@ -258,9 +239,6 @@ impl SeviathApp {
         }
     }
 
-    // ---- the track rows on the timeline ----
-
-    /// The cel track whose row is at this point (rows come after the rows of the slider tracks).
     pub(super) fn cel_row_at(&self, pos: Pos2, rows_top: f32) -> Option<usize> {
         let first = self.draw.doc.rig.anim.tracks.len() as f32;
         let ci = ((pos.y - rows_top) / ROW - first).floor();
@@ -306,7 +284,6 @@ impl SeviathApp {
         }
     }
 
-    /// A click on a cel row: the playhead goes there and the exposure under it is picked.
     pub(super) fn cel_row_click(&mut self, ci: usize, frame: f32) {
         let f = frame.round().max(0.0) as u32;
         self.rigs.anim.frame = f as f32;
@@ -317,8 +294,6 @@ impl SeviathApp {
         self.rigs.anim.sel = None;
     }
 
-    /// The X-sheet: a row for every frame and a column for every cel track. A cell shows the drawing that starts there, or a line while a
-    /// drawing is held. Click a cell, then type a number to show that drawing from there (0 for blank), or Delete to take the change away.
     pub(super) fn cel_xsheet_ui(&mut self, ui: &mut Ui) {
         let a = self.draw.doc.rig.anim.clone();
         if a.cel_tracks.is_empty() {
@@ -379,7 +354,7 @@ impl SeviathApp {
             self.rigs.anim.frame = f as f32;
             self.rigs.anim.playing = false;
         }
-        // typing a number puts that drawing at the picked cell
+
         let Some((ci, f)) = self.rigs.anim.sel_x else { return };
         if ui.ctx().egui_wants_keyboard_input() {
             return;
@@ -398,8 +373,6 @@ impl SeviathApp {
         }
     }
 
-    // ---- making and changing tracks ----
-
     fn cel_new_track(&mut self) {
         let n = self.draw.doc.rig.anim.cel_tracks.len() + 1;
         let _ = self.anim_mut("New cel track");
@@ -416,8 +389,6 @@ impl SeviathApp {
         self.rigs.anim.applied = None;
     }
 
-    /// Pictures (frames of a video, the frames of a GIF, an image sequence) as the drawings of a new cel track, one after the other from
-    /// the playhead. Every picture is fitted into the canvas. Returns how many drawings were made.
     pub(super) fn cel_import_pictures(&mut self, pictures: Vec<image::RgbaImage>, name: &str) -> usize {
         if pictures.is_empty() {
             return 0;
@@ -431,7 +402,7 @@ impl SeviathApp {
         let fid = folder.id;
         doc.layers.insert(0, folder);
         let mut ids = Vec::new();
-        // the first drawing goes in the folder, the next ones above it, so the numbers run from the bottom up
+
         for (i, pic) in pictures.iter().enumerate() {
             let k = (w as f32 / pic.width().max(1) as f32).min(h as f32 / pic.height().max(1) as f32);
             let (nw, nh) = (((pic.width() as f32 * k).round() as u32).clamp(1, w), ((pic.height() as f32 * k).round() as u32).clamp(1, h));
@@ -462,7 +433,6 @@ impl SeviathApp {
         ids.len()
     }
 
-    /// The frames of a video, made by ffmpeg when the computer has it (it is looked for on the path): `fps` pictures a second.
     fn cel_read_video(path: &std::path::Path, fps: f32) -> Result<Vec<image::RgbaImage>, String> {
         let dir = std::env::temp_dir().join(format!("seviath_video_{}_{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -485,7 +455,6 @@ impl SeviathApp {
         pics
     }
 
-    /// The pictures of a file: the frames of a GIF, of a video (with ffmpeg), or the one picture.
     fn cel_read_pictures(path: &std::path::Path) -> Result<Vec<image::RgbaImage>, String> {
         use image::AnimationDecoder;
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -502,10 +471,9 @@ impl SeviathApp {
         Ok(vec![image::open(path).map_err(|e| format!("{}: {e}", path.display()))?.to_rgba8()])
     }
 
-    /// Ask for pictures and make drawings of them.
     fn cel_import_dialog(&mut self) {
         let Some(mut files) = rfd::FileDialog::new().set_title("Pictures or a GIF").set_directory(self.settings.projects_folder()).add_filter("Pictures, GIF and video", &["png", "jpg", "jpeg", "webp", "bmp", "gif", "mp4", "mov", "webm", "mkv", "avi", "m4v"]).pick_files() else { return };
-        // an image sequence is in the order of its names
+
         files.sort();
         let name = files.first().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "Pictures".into());
         let mut all = Vec::new();
@@ -525,7 +493,6 @@ impl SeviathApp {
         self.rigs.anim.message = Some(format!("{n} pictures are drawings of a new track now. Trace over them in the Draw tab on a new layer, or use them as they are."));
     }
 
-    /// A new blank drawing in the folder of the track, shown from the playhead on.
     fn cel_new_cel(&mut self, ti: usize) {
         let Some(t) = self.draw.doc.rig.anim.cel_tracks.get(ti).cloned() else { return };
         let frame = self.rigs.anim.frame.round().max(0.0) as u32;
@@ -552,7 +519,6 @@ impl SeviathApp {
         self.rigs.anim.applied = None;
     }
 
-    /// Go to the Draw tab with the drawing that shows at the playhead picked, to draw on it.
     fn cel_draw_it(&mut self, ti: usize) {
         let frame = self.rigs.anim.frame.round().max(0.0) as u32;
         let Some(c) = self.draw.doc.rig.anim.cel_tracks.get(ti).and_then(|t| t.shown_at(frame)) else {
@@ -690,7 +656,7 @@ impl SeviathApp {
 
 #[cfg(test)]
 impl SeviathApp {
-    /// The colour of a pixel of the picture put together for the frame that is applied now (None outside the canvas).
+
     pub fn test_still_cels(&mut self, x: i32, y: i32) -> Option<[u8; 4]> {
         let img = self.cel_flatten(&[]);
         (x >= 0 && y >= 0 && (x as u32) < img.width() && (y as u32) < img.height()).then(|| img.get_pixel(x as u32, y as u32).0)

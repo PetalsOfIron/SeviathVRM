@@ -1,23 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The animation of a character: a timeline of tracks. A track moves one thing over time with keys (a frame, a value and how to get
-// to the next key): a slider of the rig (head turn, mouth open...), or a property of a layer (how see-through it is, whether it is
-// shown). The playhead moves along the timeline at a frame rate, and what the tracks say at that frame is put on the rig. Rig clips
-// (recorded while posing, or the motions of a Live2D model) can be turned into tracks with the keys that matter.
-
 use serde::{Deserialize, Serialize};
 
 use crate::rig::{Clip, Id};
 
-/// How the value goes from a key to the next one.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Ease {
     Linear,
-    /// Holds the value until the next key.
+
     Step,
     In,
     Out,
     InOut,
-    /// A curve with two handles (x1, y1, x2, y2), as on the web: x is the share of the time, y the share of the change.
+
     Bezier([f32; 4]),
 }
 
@@ -35,8 +29,6 @@ impl Ease {
         }
     }
 
-    /// The share of the change (0..1) at `t` (0..1) of the time between two keys.
-    /// The same movement played backward: slow at the start becomes slow at the end.
     pub fn reversed(&self) -> Ease {
         match self {
             Ease::In => Ease::Out,
@@ -55,7 +47,7 @@ impl Ease {
             Ease::Out => 1.0 - (1.0 - t).powi(3),
             Ease::InOut => t * t * (3.0 - 2.0 * t),
             Ease::Bezier(h) => {
-                // find the curve parameter whose x is t, then read y
+
                 let bez = |a: f32, b: f32, u: f32| 3.0 * (1.0 - u).powi(2) * u * a + 3.0 * (1.0 - u) * u * u * b + u * u * u;
                 let (mut lo, mut hi) = (0.0f32, 1.0f32);
                 for _ in 0..30 {
@@ -72,20 +64,19 @@ impl Ease {
 pub struct Key {
     pub frame: f32,
     pub value: f32,
-    /// How to go from this key to the next.
+
     pub ease: Ease,
 }
 
-/// What a track moves.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Target {
-    /// A slider of the rig.
+
     Param(Id),
-    /// How see-through a layer is (0 to 100).
+
     Opacity(u64),
-    /// Whether a layer is shown (on from 0.5).
+
     Visible(u64),
-    /// The camera: how far it is moved across and down (pixels), how close it is (percent) and how far it is turned (degrees).
+
     CameraX,
     CameraY,
     CameraZoom,
@@ -108,7 +99,7 @@ pub struct Track {
 }
 
 impl Track {
-    /// The value at `frame`: before the first key and after the last the first and last values, in between by the ease of the key before.
+
     pub fn value_at(&self, frame: f32) -> Option<f32> {
         let k = &self.keys;
         let first = k.first()?;
@@ -125,7 +116,6 @@ impl Track {
         Some(a.value + (b.value - a.value) * a.ease.at((frame - a.frame) / span))
     }
 
-    /// Put a key at `frame` (one that is there is replaced); keeps the keys in order. Returns the index of the key.
     pub fn set_key(&mut self, frame: f32, value: f32, ease: Ease) -> usize {
         if let Some(i) = self.keys.iter().position(|k| (k.frame - frame).abs() < 0.001) {
             self.keys[i].value = value;
@@ -136,7 +126,6 @@ impl Track {
         self.keys.iter().position(|k| (k.frame - frame).abs() < 0.001).unwrap_or(0)
     }
 
-    /// The keys from `a` to `b` played backward (a loop that goes there and back, or a movement undone): the first key is where the last one was.
     pub fn reverse_range(&mut self, a: f32, b: f32) {
         let inside: Vec<usize> = (0..self.keys.len()).filter(|i| self.keys[*i].frame >= a - 0.001 && self.keys[*i].frame <= b + 0.001).collect();
         if inside.len() < 2 {
@@ -146,15 +135,13 @@ impl Track {
         let n = old.len();
         for (m, i) in inside.iter().enumerate() {
             let from = old[n - 1 - m];
-            // the way from this key to the next is the way the old one before it came, backward
+
             let ease = if m + 1 < n { old[n - 2 - m].ease.reversed() } else { from.ease };
             self.keys[*i] = Key { frame: a + b - from.frame, value: from.value, ease };
         }
         self.keys.sort_by(|p, q| p.frame.total_cmp(&q.frame));
     }
 
-    /// The way between the keys from `a` to `b` is smoothed: straight stretches become S curves (slow in, slow out), so a movement does not start and stop
-    /// with a jolt. Keys that hold (Step) or have a curve of their own are left. Returns how many keys changed.
     pub fn smooth_range(&mut self, a: f32, b: f32) -> usize {
         let mut n = 0;
         let last = self.keys.len().saturating_sub(1);
@@ -167,12 +154,10 @@ impl Track {
         n
     }
 
-    /// The keys from `a` to `b`, with their frames counted from `a` (to paste somewhere else).
     pub fn copy_range(&self, a: f32, b: f32) -> Vec<Key> {
         self.keys.iter().filter(|k| k.frame >= a - 0.001 && k.frame <= b + 0.001).map(|k| Key { frame: k.frame - a, ..*k }).collect()
     }
 
-    /// Keys copied with `copy_range`, put so the first is at `at` (keys already there are replaced).
     pub fn put_keys(&mut self, keys: &[Key], at: f32) {
         for k in keys {
             let i = self.set_key((at + k.frame).max(0.0), k.value, k.ease);
@@ -184,14 +169,13 @@ impl Track {
         self.keys.iter().position(|k| (k.frame - frame).abs() < 0.5)
     }
 
-    /// Move a key to another frame (the keys stay in order). Returns its new index.
     pub fn move_key(&mut self, i: usize, frame: f32) -> usize {
         if i >= self.keys.len() {
             return i;
         }
         let mut k = self.keys.remove(i);
         k.frame = frame.max(0.0);
-        // a key already there is taken over by the moved one
+
         self.keys.retain(|o| (o.frame - k.frame).abs() > 0.001);
         self.keys.push(k);
         self.keys.sort_by(|a, b| a.frame.total_cmp(&b.frame));
@@ -199,44 +183,39 @@ impl Track {
     }
 }
 
-/// A shape of a changer at one frame, put by hand on the timeline (Form Animation): it is the whole shape of the changer at that frame.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct FormKey {
     pub frame: f32,
     pub form: crate::rig::Form,
 }
 
-/// The shapes of one changer over the frames, set by hand: between two keys the shape goes from one to the other, before the first key and after the last the
-/// sliders decide again. This is for a look that happens once (a squeeze of the eyes, a gust in the hair) and is not worth a slider.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct FormTrack {
     pub changer: Id,
     pub keys: Vec<FormKey>,
 }
 
-/// From this frame on a track shows this drawing (a layer) until the next exposure; None shows nothing (a blank frame).
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Exposure {
     pub frame: u32,
     pub cel: Option<u64>,
 }
 
-/// Frame by frame animation: a folder of layers, each layer one drawing (a cel), and which of them shows at every frame.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CelTrack {
     pub id: u32,
     pub name: String,
-    /// The folder layer the drawings are in.
+
     pub folder: u64,
-    /// The drawings (layer ids), in the order they were made: their numbers are the positions here, from 1.
+
     pub cels: Vec<u64>,
     pub exposures: Vec<Exposure>,
     pub muted: bool,
 }
 
 impl CelTrack {
-    /// The exposure in force at `frame` (the last one that started at or before it).
+
     pub fn exposure_at(&self, frame: u32) -> Option<usize> {
         self.exposures.partition_point(|e| e.frame <= frame).checked_sub(1)
     }
@@ -245,7 +224,6 @@ impl CelTrack {
         self.exposure_at(frame).and_then(|i| self.exposures[i].cel)
     }
 
-    /// From `frame` on show `cel` (an exposure that starts there is replaced).
     pub fn set_exposure(&mut self, frame: u32, cel: Option<u64>) {
         match self.exposures.iter().position(|e| e.frame == frame) {
             Some(i) => self.exposures[i].cel = cel,
@@ -262,8 +240,6 @@ impl CelTrack {
         self.exposures.len() != n
     }
 
-    /// Make room for `by` frames at `frame` (everything from there moves later), or take `-by` frames away there (what was inside the
-    /// taken part is gone, what was after it moves earlier).
     pub fn shift(&mut self, frame: u32, by: i32) {
         if by >= 0 {
             for e in &mut self.exposures {
@@ -273,7 +249,7 @@ impl CelTrack {
             }
         } else {
             let cut = by.unsigned_abs();
-            // what the first exposure inside the taken part would have shown carries on at the start of the gap
+
             let carry = self.shown_at(frame.saturating_add(cut).saturating_sub(1));
             self.exposures.retain(|e| e.frame < frame || e.frame >= frame + cut);
             for e in &mut self.exposures {
@@ -288,13 +264,11 @@ impl CelTrack {
         }
     }
 
-    /// The number (from 1) a drawing has in this track.
     pub fn number_of(&self, cel: u64) -> Option<usize> {
         self.cels.iter().position(|c| *c == cel).map(|i| i + 1)
     }
 }
 
-/// Onion skin: the drawings before and after the frame, faintly, while drawing and scrubbing.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Onion {
@@ -310,8 +284,6 @@ impl Default for Onion {
     }
 }
 
-/// A named place on the timeline (the start of a walk, the moment of a hit...). Markers cut the animation into parts that can be
-/// played and saved on their own.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Marker {
@@ -319,7 +291,6 @@ pub struct Marker {
     pub name: String,
 }
 
-/// The sound of the animation: the file it is read from (kept by its path) and the frame it starts at (negative: before the start).
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioRef {
@@ -331,20 +302,20 @@ pub struct AudioRef {
 #[serde(default)]
 pub struct Animation {
     pub fps: f32,
-    /// How many frames long the animation is.
+
     pub length: u32,
-    /// The part that plays (first and last frame), the work area; None plays everything.
+
     pub range: Option<[u32; 2]>,
     pub looping: bool,
-    /// When looping, go back and forth instead of jumping back.
+
     pub ping_pong: bool,
-    /// Limited animation: the picture only changes every this many frames (1 is every frame, 2 "on twos", 3 "on threes").
+
     pub step: u32,
     pub tracks: Vec<Track>,
     pub markers: Vec<Marker>,
     pub audio: Option<AudioRef>,
     pub cel_tracks: Vec<CelTrack>,
-    /// Shapes of changers keyed by hand on the timeline.
+
     pub forms: Vec<FormTrack>,
     pub onion: Onion,
     pub shake: crate::camera::Shake,
@@ -366,7 +337,6 @@ impl Animation {
         self.length as f32 / self.fps.max(1.0)
     }
 
-    /// The first and last frame that play.
     pub fn play_range(&self) -> (u32, u32) {
         let last = self.length.saturating_sub(1);
         match self.range {
@@ -375,7 +345,6 @@ impl Animation {
         }
     }
 
-    /// Where the playhead is after `seconds` of play from `frame` going `dir` (1 or -1): the new frame and the new direction.
     pub fn advance(&self, frame: f32, dir: f32, seconds: f32) -> (f32, f32) {
         let (a, b) = self.play_range();
         let (a, b) = (a as f32, b as f32);
@@ -383,7 +352,7 @@ impl Animation {
         let mut d = dir;
         if f > b || f < a {
             if self.ping_pong && self.looping {
-                // back and forth between the ends
+
                 let span = (b - a).max(1.0);
                 let mut t = (f - a).rem_euclid(2.0 * span);
                 if t > span {
@@ -402,7 +371,6 @@ impl Animation {
         (f, d)
     }
 
-    /// Add a marker at `frame` (one that is there is renamed) and keep the list in order. Returns its index.
     pub fn set_marker(&mut self, frame: u32, name: &str) -> usize {
         if let Some(i) = self.markers.iter().position(|m| m.frame == frame) {
             self.markers[i].name = name.to_string();
@@ -413,29 +381,23 @@ impl Animation {
         self.markers.iter().position(|m| m.frame == frame).unwrap_or(0)
     }
 
-    /// The first and last frame of the part a marker begins: up to the frame before the next marker, or the end.
     pub fn marker_range(&self, i: usize) -> Option<[u32; 2]> {
         let m = self.markers.get(i)?;
         let end = self.markers.get(i + 1).map(|n| n.frame.saturating_sub(1)).unwrap_or(self.length.saturating_sub(1));
         Some([m.frame, end.max(m.frame + 1).min(self.length.saturating_sub(1).max(m.frame + 1))])
     }
 
-    /// The part (a marker and what follows it) that is named `tracking_lost`: it is built into the model, and the program that shows the model plays it by
-    /// itself when the tracker loses the face.
     pub fn lost_part(&self) -> Option<[u32; 2]> {
         let i = self.markers.iter().position(|m| m.name.trim().eq_ignore_ascii_case("tracking_lost"))?;
         self.marker_range(i)
     }
 
-    /// The frame of the `tracking_lost` part after `seconds` of the face being lost: it plays from its start and goes round and round. None when there is none.
     pub fn lost_frame(&self, seconds: f32) -> Option<f32> {
         let [a, b] = self.lost_part()?;
         let span = (b - a + 1) as f32;
         Some(a as f32 + (seconds.max(0.0) * self.fps.max(1.0)).rem_euclid(span))
     }
 
-    /// Make (or remake) the track of a slider from a value in 0 to 1 for every frame (the mouth from the loudness of a sound): the keys
-    /// that matter, scaled to the range of the slider. Returns how many keys the track has.
     pub fn set_from_curve(&mut self, param: Id, name: &str, values: &[f32], lo: f32, hi: f32) -> usize {
         let t = self.track_for(Target::Param(param), name);
         let samples: Vec<(f32, f32)> = values.iter().enumerate().map(|(f, v)| (f as f32, lo + (hi - lo) * v.clamp(0.0, 1.0))).collect();
@@ -447,8 +409,6 @@ impl Animation {
         self.tracks[t].keys.len()
     }
 
-    /// The track of a slider gets the keys that matter of `samples` (frame, value) inside the frames they cover: what was keyed there is replaced, the keys
-    /// before and after are kept. Used to bake things that move a slider by themselves (the swinging of hair) into keys. Returns how many keys the span has.
     pub fn set_from_samples(&mut self, param: Id, name: &str, samples: &[(f32, f32)], tolerance: f32) -> usize {
         let (Some(first), Some(last)) = (samples.first(), samples.last()) else { return 0 };
         let (a, b) = (first.0, last.0);
@@ -461,7 +421,6 @@ impl Animation {
         keys.len()
     }
 
-    /// A new frame by frame track on a folder with its first drawing, shown from frame 0. Returns its index.
     pub fn add_cel_track(&mut self, name: &str, folder: u64, first: u64) -> usize {
         let id = self.next_id;
         self.next_id += 1;
@@ -469,7 +428,6 @@ impl Animation {
         self.cel_tracks.len() - 1
     }
 
-    /// For every drawing of every track that is on: whether it shows at `frame`.
     pub fn cel_visibility(&self, frame: u32) -> Vec<(u64, bool)> {
         let mut out = Vec::new();
         for t in self.cel_tracks.iter().filter(|t| !t.muted) {
@@ -479,7 +437,6 @@ impl Animation {
         out
     }
 
-    /// Where the camera looks at a frame: the camera tracks, and the shake on top.
     pub fn camera_at(&self, frame: f32) -> crate::camera::Camera {
         let mut c = crate::camera::Camera::default();
         for (t, v) in self.sample(frame) {
@@ -502,7 +459,6 @@ impl Animation {
         self.tracks.iter().position(|t| t.target == target)
     }
 
-    /// A track for a target (the one there is, or a new one).
     pub fn track_for(&mut self, target: Target, name: &str) -> usize {
         if let Some(i) = self.track(target) {
             return i;
@@ -519,13 +475,11 @@ impl Animation {
         }
     }
 
-    /// What every track that is on says at `frame`.
     pub fn sample(&self, frame: f32) -> Vec<(Target, f32)> {
         let frame = self.stepped(frame);
         self.tracks.iter().filter(|t| !t.muted).filter_map(|t| t.value_at(frame).map(|v| (t.target, v))).collect()
     }
 
-    /// A shape of a changer is kept at `frame` (one that is there is replaced).
     pub fn set_form_key(&mut self, changer: Id, frame: f32, form: crate::rig::Form) {
         let i = match self.forms.iter().position(|t| t.changer == changer) {
             Some(i) => i,
@@ -540,7 +494,6 @@ impl Animation {
         keys.sort_by(|a, b| a.frame.total_cmp(&b.frame));
     }
 
-    /// The key of a changer at `frame` goes; the track goes with its last key. Returns whether there was one.
     pub fn remove_form_key(&mut self, changer: Id, frame: f32) -> bool {
         let Some(i) = self.forms.iter().position(|t| t.changer == changer) else { return false };
         let before = self.forms[i].keys.len();
@@ -552,7 +505,6 @@ impl Animation {
         gone
     }
 
-    /// The shapes keyed by hand that are on at `frame`: between the first and last key of a changer, mixed between the two keys around the frame.
     pub fn form_at(&self, frame: f32) -> Vec<(Id, crate::rig::Form)> {
         let frame = self.stepped(frame);
         self.forms
@@ -571,7 +523,6 @@ impl Animation {
             .collect()
     }
 
-    /// The frame that is shown at `frame` when the picture changes only every `step` frames.
     pub fn stepped(&self, frame: f32) -> f32 {
         if self.step <= 1 {
             frame
@@ -580,13 +531,10 @@ impl Animation {
         }
     }
 
-    /// The last frame with a key (the animation can be cut to this).
     pub fn last_key(&self) -> Option<u32> {
         self.tracks.iter().flat_map(|t| t.keys.iter()).map(|k| k.frame.ceil() as u32).max()
     }
 
-    /// Make tracks of the sliders of a clip, from `start`: for every slider the keys that matter (a straight line between the keys
-    /// is within `tolerance` of the value at every frame of the clip), at the frame rate of the clip.
     pub fn add_clip(&mut self, clip: &Clip, start: f32, names: &dyn Fn(Id) -> String, ranges: &dyn Fn(Id) -> f32) -> usize {
         let mut ids: Vec<Id> = clip.frames.iter().flat_map(|f| f.iter().map(|(i, _)| *i)).collect();
         ids.sort_unstable();
@@ -612,7 +560,6 @@ impl Animation {
     }
 }
 
-/// The samples that matter: the ends, and the ones that a straight line between the kept samples would miss by more than `tol`.
 pub fn simplify(samples: &[(f32, f32)], tol: f32) -> Vec<(f32, f32)> {
     if samples.len() <= 2 {
         return samples.to_vec();
@@ -656,7 +603,7 @@ mod tests {
         let c = a.camera_at(5.0);
         assert_eq!((c.zoom, c.x, c.y, c.rot), (150.0, -25.0, 0.0, 0.0));
         assert!(Target::CameraRotate.is_camera() && !Target::Param(1).is_camera());
-        // a shake moves it a little without a track
+
         a.shake.on = true;
         assert_ne!(a.camera_at(3.0).x, -15.0 + 0.0, "the shake is added");
         assert!((a.camera_at(3.0).x - (-15.0)).abs() <= a.shake.amount + 1e-3);
@@ -674,19 +621,19 @@ mod tests {
         assert_eq!((tr.shown_at(0), tr.shown_at(3), tr.shown_at(4), tr.shown_at(7), tr.shown_at(8), tr.shown_at(9), tr.shown_at(10), tr.shown_at(500)), (Some(11), Some(11), Some(12), Some(12), None, None, Some(13), Some(13)));
         assert_eq!(tr.number_of(13), Some(3));
         assert_eq!(tr.number_of(99), None);
-        // which drawings are on at a frame
+
         assert_eq!(a.cel_visibility(5), [(11, false), (12, true), (13, false)]);
         assert_eq!(a.cel_visibility(8), [(11, false), (12, false), (13, false)], "a blank frame shows none");
         a.cel_tracks[0].muted = true;
         assert!(a.cel_visibility(5).is_empty(), "a muted track leaves the layers alone");
         a.cel_tracks[0].muted = false;
-        // a second drawing at the same frame replaces the first, and one can be taken away
+
         a.cel_tracks[0].set_exposure(4, Some(13));
         assert_eq!(a.cel_tracks[0].shown_at(5), Some(13));
         assert!(a.cel_tracks[0].remove_exposure(4));
         assert!(!a.cel_tracks[0].remove_exposure(4));
         assert_eq!(a.cel_tracks[0].shown_at(5), Some(11));
-        // before the first exposure nothing shows
+
         let mut late = CelTrack::default();
         late.set_exposure(5, Some(1));
         assert_eq!((late.shown_at(2), late.shown_at(5)), (None, Some(1)));
@@ -699,14 +646,14 @@ mod tests {
         for (f, c) in [(0, 1), (3, 2), (6, 3)] {
             t.set_exposure(f, Some(c));
         }
-        // two frames of room at frame 3: the second drawing starts at 5
+
         t.shift(3, 2);
         assert_eq!(t.exposures.iter().map(|e| e.frame).collect::<Vec<_>>(), [0, 5, 8]);
         assert_eq!((t.shown_at(4), t.shown_at(5)), (Some(1), Some(2)), "the first drawing is held longer");
-        // taking two frames away at frame 3 is the other way round
+
         t.shift(3, -2);
         assert_eq!(t.exposures.iter().map(|e| e.frame).collect::<Vec<_>>(), [0, 3, 6]);
-        // taking away a part that holds a drawing start: what was shown at the end of the part goes on
+
         t.shift(2, -2);
         assert_eq!((t.shown_at(1), t.shown_at(2), t.shown_at(4)), (Some(1), Some(2), Some(3)), "{:?}", t.exposures);
     }
@@ -734,11 +681,11 @@ mod tests {
         assert_eq!(a.marker_range(1), Some([40, 69]));
         assert_eq!(a.marker_range(2), Some([70, 99]), "the last part goes to the end");
         assert_eq!(a.marker_range(3), None);
-        // a marker where one is only gives it the new name
+
         assert_eq!(a.set_marker(40, "Run"), 1);
         assert_eq!(a.markers.len(), 3);
         assert_eq!(a.markers[1].name, "Run");
-        // saved and read back (old files have no names)
+
         let back: Animation = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
         assert_eq!(back.markers, a.markers);
         let old: Animation = serde_json::from_str("{\"markers\":[{\"frame\":5}]}").unwrap();
@@ -758,11 +705,11 @@ mod tests {
         assert!((t.value_at(15.0).unwrap() - 5.0).abs() < 1e-5, "linear");
         assert_eq!(t.value_at(25.0), Some(10.0), "step holds");
         assert!((t.value_at(35.0).unwrap() - 2.5).abs() < 1e-4 || t.value_at(35.0).is_some());
-        // ease in and out is slower at the ends than a straight line and the same in the middle
+
         let io = track(&[(0.0, 0.0, Ease::InOut), (10.0, 10.0, Ease::Linear)]);
         assert!(io.value_at(1.0).unwrap() < 1.0 && io.value_at(9.0).unwrap() > 9.0);
         assert!((io.value_at(5.0).unwrap() - 5.0).abs() < 1e-4);
-        // a curve with the handles of a straight line is a straight line
+
         let b = Ease::Bezier([1.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0]);
         for t in [0.1, 0.5, 0.9] {
             assert!((b.at(t) - t).abs() < 0.01, "{t} {}", b.at(t));
@@ -777,11 +724,11 @@ mod tests {
         t.set_key(10.0, 1.0, Ease::Linear);
         t.set_key(30.0, 3.0, Ease::Linear);
         assert_eq!(t.keys.iter().map(|k| k.frame).collect::<Vec<_>>(), vec![10.0, 20.0, 30.0]);
-        // a key at the same frame is replaced, not doubled
+
         t.set_key(20.0, 9.0, Ease::Linear);
         assert_eq!(t.keys.len(), 3);
         assert_eq!(t.value_at(20.0), Some(9.0));
-        // moving a key past another reorders them; landing on a key takes its place
+
         let i = t.move_key(0, 25.0);
         assert_eq!(t.keys[i].frame, 25.0);
         assert_eq!(t.keys.iter().map(|k| k.frame).collect::<Vec<_>>(), vec![20.0, 25.0, 30.0]);
@@ -794,7 +741,7 @@ mod tests {
     #[test]
     fn the_playhead_loops_ping_pongs_or_stops() {
         let mut a = Animation { fps: 10.0, length: 21, ..Default::default() };
-        // 0 to 20, 10 frames a second: a second from frame 15 is frame 25: loops to 4
+
         let (f, d) = a.advance(15.0, 1.0, 1.0);
         assert!((f - 4.0).abs() < 1e-4 && d == 1.0, "{f}");
         a.looping = false;
@@ -803,7 +750,7 @@ mod tests {
         a.ping_pong = true;
         let (f, d) = a.advance(15.0, 1.0, 1.0);
         assert!((f - 15.0).abs() < 1e-3 && d == -1.0, "back from the end: {f} {d}");
-        // the work area
+
         a.ping_pong = false;
         a.range = Some([5, 10]);
         assert_eq!(a.play_range(), (5, 10));
@@ -829,7 +776,7 @@ mod tests {
         assert_eq!(a.last_key(), Some(24));
         a.remove_track(t);
         assert_eq!(a.tracks.len(), 1);
-        // saved and read back; an old project without it is an empty animation
+
         let text = serde_json::to_string(&a).unwrap();
         assert_eq!(serde_json::from_str::<Animation>(&text).unwrap(), a);
         assert!(serde_json::from_str::<Animation>("{}").unwrap().is_empty());
@@ -837,7 +784,7 @@ mod tests {
 
     #[test]
     fn a_clip_becomes_tracks_with_only_the_keys_that_matter() {
-        // a slider that goes 0 to 10 straight over 30 frames, and one that swings
+
         let frames: Vec<Vec<(Id, f32)>> = (0..30).map(|i| vec![(1, i as f32 / 3.0), (2, (i as f32 * 0.4).sin() * 5.0)]).collect();
         let clip = Clip { name: "m".into(), fps: 30.0, frames };
         let mut a = Animation { fps: 30.0, length: 10, ..Default::default() };
@@ -848,13 +795,13 @@ mod tests {
         assert_eq!(straight.keys[0].frame, 5.0);
         let swing = &a.tracks[a.track(Target::Param(2)).unwrap()];
         assert!(swing.keys.len() > 5 && swing.keys.len() < 30, "{}", swing.keys.len());
-        // the tracks give the clip back within the tolerance
+
         for f in [0usize, 7, 15, 29] {
             let want = (f as f32 * 0.4).sin() * 5.0;
             assert!((swing.value_at(f as f32 + 5.0).unwrap() - want).abs() < 0.2, "frame {f}");
         }
         assert!(a.length >= 35, "the animation grew to hold the clip: {}", a.length);
-        // a clip at another frame rate is stretched to this one
+
         let mut b = Animation { fps: 60.0, length: 10, ..Default::default() };
         b.add_clip(&clip, 0.0, &|_| String::new(), &|_| 10.0);
         let s = &b.tracks[0];
@@ -873,14 +820,14 @@ mod tests {
         assert_eq!(frames, vec![(0.0, 20.0), (10.0, 5.0), (20.0, 0.0), (40.0, 99.0)], "the part is backward, the key outside is not touched");
         assert_eq!(tr.keys[1].ease, Ease::Out, "slow at the start of the way there is slow at the end of the way back");
         assert_eq!(Ease::Bezier([0.1, 0.2, 0.3, 0.4]).reversed(), Ease::Bezier([0.7, 0.6, 0.9, 0.8]));
-        // copy a part and paste it later
+
         let part = tr.copy_range(0.0, 20.0);
         assert_eq!(part.len(), 3);
         let mut other = Track { id: 2, name: "o".into(), target: Target::CameraY, keys: Vec::new(), muted: false };
         other.put_keys(&part, 30.0);
         assert_eq!(other.keys.iter().map(|k| k.frame).collect::<Vec<_>>(), vec![30.0, 40.0, 50.0]);
         assert_eq!(other.keys[1].ease, tr.keys[1].ease);
-        // on twos: frames 4 and 5 show the same
+
         let mut a = Animation { length: 50, ..Default::default() };
         let ti = a.track_for(Target::CameraX, "x");
         a.tracks[ti].set_key(0.0, 0.0, Ease::Linear);

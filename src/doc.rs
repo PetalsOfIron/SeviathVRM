@@ -1,12 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The document: size, paper and a stack of layers. Pixels live in 256×256 tiles that are only
-// created where something is drawn, so big canvases and many layers stay light.
-// Pixels are premultiplied RGBA (egui's Color32), the same as the GPU textures.
-//
-// Layers are one flat list, top first, like the layer panel. A folder is followed directly by its
-// contents (children carry the folder's id as `parent`), so a folder and everything in it is always
-// one contiguous block that can be moved or deleted together.
-
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -19,11 +11,9 @@ use crate::stroke::{self, LiveStroke};
 pub const TILE: usize = 256;
 pub type TileKey = (i32, i32);
 pub type LayerId = u64;
-/// Pixels of one tile. Shared and copy-on-write: history steps keep old tiles for free,
-/// and a tile is only copied when it is painted on.
+
 pub type TileData = Arc<Vec<Color32>>;
 
-/// Color labels for organizing many layers (index = Layer::tag, 0 = none).
 pub const TAG_COLORS: [(Color32, &str); 8] = [
     (Color32::TRANSPARENT, "None"),
     (Color32::from_rgb(226, 88, 88), "Red"),
@@ -37,7 +27,7 @@ pub const TAG_COLORS: [(Color32, &str); 8] = [
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Blend {
-    PassThrough, // folders only: contents blend straight into what is below
+    PassThrough,
     Normal,
     Multiply,
     Screen,
@@ -55,14 +45,14 @@ pub enum Blend {
     Color,
     Luminosity,
     Add,
-    /// Keeps what is below only where this layer has paint (Destination In): a mask by the paint of this layer.
+
     DestIn,
-    /// Cuts this layer's paint out of what is below (Destination Out, Slice from Lower): a hole.
+
     DestOut,
 }
 
 impl Blend {
-    /// Modes for normal layers (folders also get Pass through).
+
     pub const ALL: [Blend; 19] = [
         Blend::Normal,
         Blend::Multiply,
@@ -142,9 +132,9 @@ pub enum LayerKind {
     Raster,
     Vector,
     Group,
-    /// Changes the colors of everything below it (one of the color filters).
+
     Adjust,
-    /// Live shading from the depth layers below it.
+
     Light,
 }
 
@@ -158,37 +148,37 @@ pub struct Layer {
     pub locked: bool,
     pub lock_alpha: bool,
     pub clip: bool,
-    pub expanded: bool, // folders: open in the panel
-    pub tag: u8,        // color label, 0 = none (see TAG_COLORS)
-    pub fav: bool,      // starred: shows in the favorites row
-    /// The lines of a vector layer (its tiles are drawn from them).
+    pub expanded: bool,
+    pub tag: u8,
+    pub fav: bool,
+
     pub vector: Option<Arc<crate::vector::VecData>>,
-    /// Non-destructive effects (shadow, glow, outline, overlays), drawn when the picture is put together.
+
     pub fx: Vec<crate::effects::Effect>,
-    /// Adjustment layers: which color filter and its settings.
+
     pub adjust: Option<crate::effects::Adjust>,
-    /// Light layers: where the light is and how it looks.
+
     pub light: Option<crate::light::Light>,
-    /// A depth layer: paint white where things are near, black where they are far. Only shown while selected.
+
     pub depth: bool,
-    /// A material layer: the paint is shaded live as metal, glass, velvet, neon…
+
     pub material: Option<crate::material::Material>,
-    /// A shadow, glow or ray layer: the paint is a shape the light works on.
+
     pub lightfx: Option<crate::lightfx::LightFx>,
-    /// Blocks light: casts shadows and stops rays of the light-effect layers.
+
     pub solid: bool,
-    /// A text layer: the words and how they look (its shapes are in `vector`).
+
     pub text: Option<crate::text::TextData>,
-    /// What this layer is for rigging (left eye, front hair…); see parts.rs.
+
     pub part: Option<crate::parts::Part>,
-    pub opacity: f32,   // 0..100
+    pub opacity: f32,
     pub blend: Blend,
     pub tiles: HashMap<TileKey, TileData>,
-    pub rev: u64, // bumped on every pixel change (thumbnails watch it)
+    pub rev: u64,
 }
 
 impl Layer {
-    /// Pixel layer with at least one effect switched on, or a material (both need the area around a tile).
+
     pub fn fx_active(&self) -> bool {
         matches!(self.kind, LayerKind::Raster | LayerKind::Vector) && (crate::effects::any_on(&self.fx) || self.material.is_some() || self.lightfx.is_some())
     }
@@ -197,18 +187,16 @@ impl Layer {
         self.kind == LayerKind::Raster && !self.locked
     }
 
-    /// Tile for writing, created empty on first use.
     pub fn tile_mut(&mut self, key: TileKey) -> &mut Vec<Color32> {
         Arc::make_mut(self.tiles.entry(key).or_insert_with(|| Arc::new(vec![Color32::TRANSPARENT; TILE * TILE])))
     }
 }
 
-/// Where a dragged layer lands, relative to another layer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Drop {
     Above(LayerId),
     Below(LayerId),
-    Into(LayerId), // top of a folder
+    Into(LayerId),
 }
 
 pub struct Document {
@@ -219,26 +207,26 @@ pub struct Document {
     dirty: HashSet<TileKey>,
     pub revision: u64,
     next_id: LayerId,
-    /// The stroke being drawn right now (shown on top of its layer until the pen lifts).
+
     pub live: Option<LiveStroke>,
-    /// What happened while this picture was made (kept in the project file).
+
     pub log: crate::processlog::ProcessLog,
-    /// Meshes, changers and sliders for moving the drawing (see rig/). Shared between history steps.
+
     pub rig: std::sync::Arc<crate::rig::Rig>,
-    /// The depth layer being looked at (depth layers are hidden otherwise).
+
     pub depth_view: Option<LayerId>,
-    /// Which paint is still wet (for bleeding), and the clock it is measured on (seconds).
+
     pub wet: crate::wet::WetMap,
-    /// Relief of material layers, made once per change of the layer (see material.rs).
+
     height_cache: std::sync::Mutex<HashMap<LayerId, Arc<crate::material::HeightField>>>,
     pub clock: f64,
-    /// Size of the checkerboard squares shown where the picture is transparent.
+
     pub checker: usize,
-    /// What is selected (None = nothing: tools work everywhere).
+
     pub selection: Option<crate::select::Selection>,
-    /// Saved layer-panel filters of this project.
+
     pub filter_presets: Vec<crate::layerfilter::Preset>,
-    /// DPI, notes, tags, guide lines, autosave override.
+
     pub meta: crate::meta::ProjectMeta,
 }
 
@@ -271,7 +259,6 @@ impl Document {
         d
     }
 
-    /// A document from loaded parts (files). Layer ids are kept; new ids continue after them.
     pub fn from_parts(w: u32, h: u32, paper: Color32, layers: Vec<Layer>) -> Self {
         let next_id = layers.iter().map(|l| l.id).max().unwrap_or(0) + 1;
         let mut d = Self { w, h, paper, layers, dirty: HashSet::new(), revision: 0, next_id, live: None, log: Default::default(), rig: Default::default(), depth_view: None, wet: Default::default(), height_cache: Default::default(), clock: 0.0, checker: 16, selection: None, filter_presets: Vec::new(), meta: crate::meta::ProjectMeta::default() };
@@ -311,8 +298,6 @@ impl Document {
         }
     }
 
-    // ---------- Tiles and redraw ----------
-
     pub fn tiles_x(&self) -> i32 {
         (self.w as usize).div_ceil(TILE) as i32
     }
@@ -329,7 +314,6 @@ impl Document {
         self.revision += 1;
     }
 
-    /// Marks the tiles touched by a rectangle in document pixels (inclusive-exclusive).
     pub fn mark_dirty_rect(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
         let t = TILE as i32;
         let (x0, y0) = (x0.max(0), y0.max(0));
@@ -346,7 +330,7 @@ impl Document {
     }
 
     pub fn take_dirty(&mut self) -> Vec<TileKey> {
-        // effects reach into the neighbouring tiles
+
         if self.layers.iter().any(|l| l.visible && (l.fx_active() || l.kind == LayerKind::Light)) {
             let (tx, ty) = (self.tiles_x(), self.tiles_y());
             let near: Vec<TileKey> = self.dirty.iter().flat_map(|&(x, y)| (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| (x + dx, y + dy)))).collect();
@@ -358,8 +342,6 @@ impl Document {
     pub fn paper_visible(&self) -> bool {
         self.layers.iter().any(|l| l.kind == LayerKind::Paper && l.visible)
     }
-
-    // ---------- Tree helpers ----------
 
     pub fn index_of(&self, id: LayerId) -> Option<usize> {
         self.layers.iter().position(|l| l.id == id)
@@ -375,7 +357,6 @@ impl Document {
         d
     }
 
-    /// Number of entries in the block starting at `idx` (1 + everything inside a folder).
     pub fn block_len(&self, idx: usize) -> usize {
         let id = self.layers[idx].id;
         let mut n = 1;
@@ -385,7 +366,6 @@ impl Document {
         n
     }
 
-    /// True when `id` is somewhere inside folder `folder`.
     pub fn is_inside(&self, id: LayerId, folder: LayerId) -> bool {
         let mut p = self.index_of(id).and_then(|i| self.layers[i].parent);
         while let Some(pid) = p {
@@ -397,7 +377,6 @@ impl Document {
         false
     }
 
-    /// Hidden in the panel because some folder above it is closed.
     pub fn collapsed_away(&self, idx: usize) -> bool {
         let mut p = self.layers[idx].parent;
         while let Some(pid) = p {
@@ -410,17 +389,12 @@ impl Document {
         false
     }
 
-    /// The next layer below `idx` in the same folder (skipping folder contents).
     pub fn sibling_below(&self, idx: usize) -> Option<usize> {
         let parent = self.layers[idx].parent;
         let j = idx + self.block_len(idx);
         (j < self.layers.len() && self.layers[j].parent == parent).then_some(j)
     }
 
-    // ---------- Layer operations ----------
-
-    /// Insert a new layer above `target` (in the same folder), or at the top inside it
-    /// when the target is an open folder. Returns its id.
     pub fn insert_layer(&mut self, mut layer: Layer, target: LayerId) -> LayerId {
         let id = layer.id;
         let Some(t) = self.index_of(target) else {
@@ -435,7 +409,6 @@ impl Document {
         id
     }
 
-    /// Insert a layer just below another one (same folder). The paper has nothing below it.
     pub fn insert_below(&mut self, mut layer: Layer, target: LayerId) -> Option<LayerId> {
         let i = self.index_of(target)?;
         if self.layers[i].kind == LayerKind::Paper {
@@ -449,7 +422,6 @@ impl Document {
         Some(id)
     }
 
-    /// Delete a layer (a folder goes with everything in it). The paper can't be deleted.
     pub fn delete(&mut self, id: LayerId) -> bool {
         let Some(i) = self.index_of(id) else { return false };
         if self.layers[i].kind == LayerKind::Paper {
@@ -461,8 +433,6 @@ impl Document {
         true
     }
 
-    /// Move a layer (with its contents) to a drop position. Refuses moves into itself and
-    /// anything below the paper.
     pub fn move_layer(&mut self, id: LayerId, to: Drop) -> bool {
         let Some(from) = self.index_of(id) else { return false };
         if self.layers[from].kind == LayerKind::Paper {
@@ -507,7 +477,7 @@ impl Document {
             return None;
         }
         let n = self.block_len(i);
-        // Copy the whole block with fresh ids, keeping the folder structure inside it.
+
         let mut map = HashMap::new();
         let mut copies = Vec::with_capacity(n);
         for k in 0..n {
@@ -530,7 +500,6 @@ impl Document {
         Some(first)
     }
 
-    /// Put a layer into a new folder in its place. Returns the folder id.
     pub fn group(&mut self, id: LayerId, name: &str) -> Option<LayerId> {
         let i = self.index_of(id)?;
         if self.layers[i].kind == LayerKind::Paper {
@@ -545,7 +514,6 @@ impl Document {
         Some(fid)
     }
 
-    /// Bake a pixel layer into the pixel layer below it (same folder). Returns the merged layer's id.
     pub fn merge_down(&mut self, id: LayerId) -> Result<LayerId, &'static str> {
         let i = self.index_of(id).ok_or("No layer.")?;
         let below = self.sibling_below(i).ok_or("Nothing below to merge into.")?;
@@ -581,9 +549,6 @@ impl Document {
         Ok(mid)
     }
 
-    /// Bake several pixel layers into one new layer that takes the place of the lowest of them (so it stays under everything that was
-    /// above the lowest one). The layers are put together the way they look now (blend modes, opacity, clipping); hidden layers and
-    /// layers that are not pixel layers are left alone. Returns the new layer's id, or why nothing was done.
     pub fn merge_layers(&mut self, ids: &[LayerId], name: &str) -> Result<LayerId, &'static str> {
         let mut idx: Vec<usize> = ids.iter().filter_map(|id| self.index_of(*id)).filter(|i| self.layers[*i].kind == LayerKind::Raster && self.layers[*i].visible && self.layers[*i].text.is_none()).collect();
         idx.sort_unstable();
@@ -591,7 +556,7 @@ impl Document {
         if idx.is_empty() {
             return Err("There are no pixel layers to put together.");
         }
-        // the layers put together in a small document of their own (top first, as here)
+
         let mut tmp = Document::new(self.w, self.h);
         tmp.layers.clear();
         let mut keys: HashSet<TileKey> = HashSet::new();
@@ -601,7 +566,7 @@ impl Document {
             keys.extend(l.tiles.keys().copied());
             tmp.layers.push(l);
         }
-        // what the lowest one was clipped to is not here
+
         if let Some(last) = tmp.layers.last_mut() {
             last.clip = false;
         }
@@ -628,9 +593,6 @@ impl Document {
         Ok(mid)
     }
 
-    // ---------- Compositing ----------
-
-    /// Composites one tile for display. Transparent areas show a checkerboard when the paper is hidden.
     pub fn composite_tile(&self, key: TileKey, out: &mut [Color32]) {
         let buf = self.flatten_tile(key);
         let (ox, oy) = (key.0 as usize * TILE, key.1 as usize * TILE);
@@ -654,22 +616,20 @@ impl Document {
         }
     }
 
-    /// The flattened picture of one tile without any checkerboard (for export and color picking).
     pub fn flatten_tile(&self, key: TileKey) -> Vec<Px> {
         let mut buf = vec![CLEAR; TILE * TILE];
         self.composite_into(None, key, &mut buf);
         buf
     }
 
-    /// Composite the layers of folder `parent` (None = top level) onto `backdrop`, bottom to top.
     fn composite_into(&self, parent: Option<LayerId>, key: TileKey, backdrop: &mut [Px]) {
         let kids: Vec<&Layer> = self.layers.iter().filter(|l| l.parent == parent).collect();
-        // `kids` is top first; walk from the bottom.
+
         let mut i = kids.len();
         while i > 0 {
             i -= 1;
             let base = kids[i];
-            // Clipped layers directly above this one (smaller indices) belong to its clip group.
+
             let mut top = i;
             while top > 0 && kids[top - 1].clip {
                 top -= 1;
@@ -682,13 +642,11 @@ impl Document {
             }
             let op = base.opacity / 100.0;
 
-            // depth layers are only drawn while you look at them
             if base.depth && self.depth_view != Some(base.id) {
                 i = next;
                 continue;
             }
 
-            // Adjustment layer: changes what is below it (layers clipped to it paint on their own)
             if base.kind == LayerKind::Adjust {
                 if let Some(a) = &base.adjust {
                     a.apply(backdrop, TILE, op);
@@ -696,7 +654,6 @@ impl Document {
                 continue;
             }
 
-            // Pass-through folder without clipped layers: contents go straight onto the backdrop.
             if base.kind == LayerKind::Group && base.blend == Blend::PassThrough && clips.is_empty() {
                 if op >= 1.0 {
                     self.composite_into(Some(base.id), key, backdrop);
@@ -714,7 +671,6 @@ impl Document {
             let mode = if base.blend == Blend::PassThrough { Blend::Normal } else { base.blend };
             let any_clip = clips.iter().any(|c| c.visible && c.opacity > 0.0);
 
-            // Fast paths (no clip group): blend straight from the stored pixels, no temporary copy.
             if !any_clip && !base.fx_active() {
                 match base.kind {
                     LayerKind::Raster | LayerKind::Vector => {
@@ -744,7 +700,7 @@ impl Document {
                 i = next;
                 continue;
             };
-            // Clipped layers paint only where the base has paint.
+
             for c in clips.iter().rev() {
                 if !c.visible || c.opacity <= 0.0 {
                     continue;
@@ -777,7 +733,6 @@ impl Document {
         }
     }
 
-    /// A pixel layer's tile, with the live stroke on top when it is being painted on.
     fn raster_tile<'a>(&'a self, l: &'a Layer, key: TileKey) -> Option<Cow<'a, Vec<Color32>>> {
         match &self.live {
             Some(live) if live.layer == l.id => live.merged(l.tiles.get(&key).map(|t| &**t), key).map(Cow::Owned),
@@ -785,7 +740,6 @@ impl Document {
         }
     }
 
-    /// Merge the live stroke into its layer. Returns the touched tiles (with the layer id).
     pub fn commit_live(&mut self) -> Option<(LayerId, Vec<TileKey>)> {
         let live = self.live.take()?;
         let i = self.index_of(live.layer)?;
@@ -795,7 +749,7 @@ impl Document {
             let mask = match &live.sel {
                 Some(sel) => match sel.tile(*key) {
                     Some(m) => Some(m),
-                    None => continue, // nothing selected in this tile
+                    None => continue,
                 },
                 None => None,
             };
@@ -814,8 +768,6 @@ impl Document {
         self.revision += 1;
     }
 
-    /// One tile of a pixel layer with its effects drawn (shadows and glows spill in from the neighbours).
-    /// None when there is no paint within reach.
     pub(crate) fn fx_pixels(&self, l: &Layer, key: TileKey) -> Option<Vec<Px>> {
         let fx_on = crate::effects::any_on(&l.fx);
         let m = if fx_on { crate::effects::reach(&l.fx) } else { 0 }.max(l.material.as_ref().map(|x| x.reach()).unwrap_or(0)).max(l.lightfx.as_ref().map(|x| x.reach()).unwrap_or(0));
@@ -835,7 +787,7 @@ impl Document {
         let (wmax, hmax) = (self.w as i32 - 1, self.h as i32 - 1);
         let mut buf = vec![CLEAR; n * n];
         for y in 0..n {
-            // outside the page the edge pixel carries on, so nothing looks cut off at the border
+
             let dy = (oy + y as i32).clamp(0, hmax);
             for x in 0..n {
                 let dx = (ox + x as i32).clamp(0, wmax);
@@ -881,8 +833,6 @@ impl Document {
         Some(tile)
     }
 
-    /// The shading of a light layer for one tile, from the depth layers below it.
-    /// None when there is no depth paint within reach.
     pub(crate) fn light_pixels(&self, l: &Layer, key: TileKey) -> Option<Vec<Px>> {
         let light = l.light.as_ref()?;
         let at = self.index_of(l.id)?;
@@ -897,7 +847,6 @@ impl Document {
         Some(tile)
     }
 
-    /// The relief of a material layer: made again only when the layer or the roundness changes.
     fn height_field(&self, l: &Layer, mat: &crate::material::Material) -> Arc<crate::material::HeightField> {
         let key = crate::material::HeightField::key_of(l.rev, mat, self.w, self.h);
         if let Ok(cache) = self.height_cache.lock() {
@@ -919,7 +868,6 @@ impl Document {
         f
     }
 
-    /// How much the layers marked "blocks light" cover each pixel of the square of `n` pixels around a tile.
     pub(crate) fn solid_alpha(&self, except: LayerId, key: TileKey, m: usize, n: usize) -> Vec<f32> {
         let mut out = vec![0f32; n * n];
         let (ox, oy) = (key.0 * TILE as i32 - m as i32, key.1 * TILE as i32 - m as i32);
@@ -949,13 +897,10 @@ impl Document {
         out
     }
 
-    /// The light of the scene: the first visible light layer, or a default from the upper left.
     pub fn scene_light(&self) -> crate::light::Light {
         self.layers.iter().find(|l| l.visible && l.kind == LayerKind::Light).and_then(|l| l.light.clone()).unwrap_or_default()
     }
 
-    /// The height (0..1, white = near) of the visible depth layers below layer index `at` (in the same
-    /// folder), for the square of `n` pixels around a tile with `m` pixels to spare. None if there is no depth paint.
     pub(crate) fn depth_height(&self, at: usize, parent: Option<LayerId>, key: TileKey, m: usize, n: usize) -> Option<Vec<f32>> {
         let depth: Vec<&Layer> = self.layers[at + 1..].iter().rev().filter(|d| d.depth && d.visible && parent.is_none_or(|p| self.is_inside(d.id, p))).collect();
         if depth.is_empty() {
@@ -988,7 +933,7 @@ impl Document {
                     if let Some(t) = &near[iy * 3 + ix] {
                         let c = t[py.rem_euclid(TILE as i32) as usize * TILE + px.rem_euclid(TILE as i32) as usize];
                         if c.a() != 0 {
-                            // brightness of the paint (premultiplied, so this already includes its alpha)
+
                             let v = (0.2126 * c.r() as f32 + 0.7152 * c.g() as f32 + 0.0722 * c.b() as f32) / 255.0;
                             let a = c.a() as f32 / 255.0 * op;
                             let h = &mut height[y * n + x];
@@ -1001,7 +946,6 @@ impl Document {
         any.then_some(height)
     }
 
-    /// A layer's own pixels for one tile (a folder: its contents flattened on their own).
     fn layer_pixels(&self, l: &Layer, key: TileKey) -> Option<Vec<Px>> {
         match l.kind {
             LayerKind::Raster | LayerKind::Vector if l.fx_active() => self.fx_pixels(l, key),
@@ -1039,8 +983,6 @@ mod tests {
         d.layers.iter().map(|l| l.name.as_str()).collect()
     }
 
-    /// Full redraw of a 3000×4000 page with every tile painted on 4 layers (one clipped, one in a folder).
-    /// `cargo test --release bench_full_redraw -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn bench_full_redraw() {
@@ -1091,7 +1033,7 @@ mod tests {
     #[test]
     fn composite_paper_and_layer() {
         let mut d = Document::new(300, 300);
-        d.layers[0].tile_mut((0, 0))[0] = Color32::from_rgba_premultiplied(0, 0, 128, 128); // half blue
+        d.layers[0].tile_mut((0, 0))[0] = Color32::from_rgba_premultiplied(0, 0, 128, 128);
         let mut out = vec![Color32::TRANSPARENT; TILE * TILE];
         d.composite_tile((0, 0), &mut out);
         let p = out[0];
@@ -1117,7 +1059,7 @@ mod tests {
     fn clipping_only_shows_on_base() {
         let mut d = Document::new(64, 64);
         let base = d.layers[0].id;
-        // Base has paint on the first 10 pixels only.
+
         fill(&mut d, base, Color32::from_rgb(255, 0, 0));
         let clip = raster(&mut d, "clip");
         let i = d.index_of(clip).unwrap();
@@ -1148,18 +1090,18 @@ mod tests {
     #[test]
     fn move_into_folder_and_out() {
         let mut d = Document::new(64, 64);
-        let a = d.layers[0].id; // "Layer 1"
+        let a = d.layers[0].id;
         let b = raster(&mut d, "B");
         let f = d.group(b, "F").unwrap();
         assert_eq!(names(&d), vec!["F", "B", "Layer 1", "Paper"]);
         assert!(d.move_layer(a, Drop::Into(f)));
         assert_eq!(names(&d), vec!["F", "Layer 1", "B", "Paper"]);
         assert!(d.is_inside(a, f));
-        // A folder can't go into itself; nothing goes below the paper.
+
         assert!(!d.move_layer(f, Drop::Into(f)));
         let paper = d.layers.last().unwrap().id;
         assert!(!d.move_layer(a, Drop::Below(paper)));
-        // Moving the folder carries its contents.
+
         assert!(d.move_layer(f, Drop::Above(paper)));
         assert_eq!(names(&d), vec!["F", "Layer 1", "B", "Paper"]);
         assert!(d.move_layer(a, Drop::Below(f)));

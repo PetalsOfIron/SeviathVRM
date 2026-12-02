@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Live symmetry: every brush dab is also drawn at its mirror images. The axes go through a
-// center you can drag anywhere and can be turned. Modes as in the first app: left/right,
-// top/bottom, both (4), radial (N slices) and kaleidoscope (radial + mirrored).
-
 use eframe::egui::{Pos2, pos2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -35,9 +31,9 @@ pub struct Symmetry {
     pub mode: SymMode,
     pub cx: f32,
     pub cy: f32,
-    /// Radial / kaleidoscope: number of slices (2..32).
+
     pub count: u32,
-    /// Turns the axes, degrees (0 = straight up).
+
     pub angle: f32,
 }
 
@@ -47,13 +43,12 @@ impl Default for Symmetry {
     }
 }
 
-/// One mirror image: a rotation or a reflection around the center.
 #[derive(Clone, Copy, Debug)]
 pub struct Mirror {
     cx: f32,
     cy: f32,
     reflect: bool,
-    /// rotation: the turn; reflection: the axis direction (radians, 0 = pointing right)
+
     a: f32,
 }
 
@@ -69,7 +64,6 @@ impl Mirror {
         }
     }
 
-    /// Where a dab's tip angle points in the copy.
     pub fn angle(&self, ang: f32) -> f32 {
         if self.reflect { 2.0 * self.a - ang } else { ang + self.a }
     }
@@ -84,7 +78,6 @@ impl Symmetry {
         self.count.clamp(2, 32)
     }
 
-    /// Every copy, without the original.
     pub fn mirrors(&self) -> Vec<Mirror> {
         use std::f32::consts::{PI, TAU};
         let (cx, cy) = (self.cx, self.cy);
@@ -110,7 +103,6 @@ impl Symmetry {
         }
     }
 
-    /// The axes to draw on the canvas (each as two end points), `reach` = canvas diagonal.
     pub fn axis_lines(&self, reach: f32) -> Vec<[Pos2; 2]> {
         use std::f32::consts::{PI, TAU};
         let c = pos2(self.cx, self.cy);

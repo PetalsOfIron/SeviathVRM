@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What the paint under one dab looks like, for the blender brushes: a low-pass copy (so a blend
-// can change the soft color and leave the fine texture alone: skin pores survive) and a copy
-// smeared along the local flow (so a comb blender pulls along the strands instead of across them).
-
 use super::raster::blur;
 use crate::blend::{self, Px};
 use crate::doc::{Layer, TILE};
@@ -12,11 +8,11 @@ pub struct Local {
     y0: i32,
     w: usize,
     h: usize,
-    /// The layer here, premultiplied.
+
     src: Vec<Px>,
     low: Option<Vec<Px>>,
     comb: Option<Vec<Px>>,
-    /// Unit direction of the strands under the brush, when there are any.
+
     pub flow: Option<(f32, f32)>,
 }
 
@@ -25,8 +21,7 @@ fn lum(p: &Px) -> f32 {
 }
 
 impl Local {
-    /// `reach`: how far from (cx, cy) a dab covers. `low`: blur radius for the low-pass copy (0 = none).
-    /// `comb`: smear length along the flow (0 = none).
+
     pub fn build(layer: &Layer, doc_w: u32, doc_h: u32, cx: f32, cy: f32, reach: f32, low: f32, comb: f32) -> Local {
         let line = comb.clamp(0.0, 16.0).ceil() as i32;
         let pad = (low * 2.2).ceil() as i32 + line + 3;
@@ -86,7 +81,6 @@ impl Local {
         out
     }
 
-    /// The direction the strands under the brush run in (structure tensor), if they run in one.
     fn flow_under(&self, cx: f32, cy: f32, reach: f32) -> Option<(f32, f32)> {
         let (mut jxx, mut jyy, mut jxy) = (0.0f32, 0.0f32, 0.0f32);
         let r = reach.max(3.0);
@@ -110,7 +104,7 @@ impl Local {
         if coherence < 0.2 {
             return None;
         }
-        // the gradient points across the strands: the strands run at a right angle to it
+
         let theta = 0.5 * (2.0 * jxy).atan2(jxx - jyy);
         Some((-theta.sin(), theta.cos()))
     }
@@ -120,12 +114,10 @@ impl Local {
         (lx >= 0 && ly >= 0 && (lx as usize) < self.w && (ly as usize) < self.h).then(|| plane[ly as usize * self.w + lx as usize])
     }
 
-    /// The layer's soft color at a pixel (fine texture removed).
     pub fn low_at(&self, x: i32, y: i32) -> Option<Px> {
         self.low.as_ref().and_then(|l| self.at(l, x, y))
     }
 
-    /// The layer here, smeared along the strands.
     pub fn comb_at(&self, x: i32, y: i32) -> Option<Px> {
         self.comb.as_ref().and_then(|l| self.at(l, x, y))
     }
@@ -167,7 +159,7 @@ mod tests {
     fn combing_keeps_the_strands_and_the_low_pass_removes_them() {
         let layer = striped(true);
         let l = Local::build(&layer, 200, 200, 100.0, 100.0, 25.0, 5.0, 6.0);
-        // along the strands the color is kept (red stays red); across them a plain blur would mix to purple
+
         let c = l.comb_at(100, 100).unwrap();
         let orig = blend::to_px(layer.tiles[&(0, 0)][100 * TILE + 100]);
         assert!((c[0] - orig[0]).abs() < 0.12 && (c[2] - orig[2]).abs() < 0.12, "combed {c:?} vs {orig:?}");

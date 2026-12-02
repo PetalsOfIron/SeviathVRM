@@ -1,23 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A VRM animation file (.vrma): the turns of humanoid bones over time, as VRMC_vrm_animation (glTF) that VRM apps and game
-// engines play on any VRM model. The 3D bone sliders turn a bone in the picture plane, which is a turn around the Z axis.
-
 use super::gltf::Builder;
 use serde_json::json;
 
-/// One bone with its turn in degrees at every frame (a turn in the picture plane, as the bone sliders make it).
 pub struct BoneTurns {
     pub bone: String,
     pub degrees: Vec<f32>,
 }
 
-/// The quaternion (x, y, z, w) of a turn around Z.
 fn turn_z(deg: f32) -> [f32; 4] {
     let h = deg.to_radians() * 0.5;
     [0.0, 0.0, h.sin(), h.cos()]
 }
 
-/// The .vrma file for `turns` at `fps` frames a second. The hips are always in it (the format needs them).
 pub fn write_vrma(fps: f32, turns: &[BoneTurns]) -> Vec<u8> {
     let mut b = Builder::new("SeviathStudio");
     let mut names: Vec<&str> = vec!["hips"];
@@ -49,14 +43,12 @@ pub fn write_vrma(fps: f32, turns: &[BoneTurns]) -> Vec<u8> {
     b.glb()
 }
 
-/// A bone that an animation turns: its name, its node in the file, and where the node is at rest (relative to its parent).
 pub struct Target {
     pub bone: &'static str,
     pub node: usize,
     pub rest: [f32; 3],
 }
 
-/// Add one animation (a motion's frames at `fps`) to a file that has the nodes of `targets`. `flip` is for VRM 0.x, which faces the other way.
 pub fn add_animation(b: &mut Builder, name: &str, fps: f32, frames: &[crate::motion::Frame], targets: &[Target], flip: bool) {
     if frames.is_empty() {
         return;
@@ -74,7 +66,7 @@ pub fn add_animation(b: &mut Builder, name: &str, fps: f32, frames: &[crate::mot
                 if flip {
                     q = [-q[0], q[1], -q[2], q[3]];
                 }
-                // the nearer of the two quaternions of the same turn, so the file does not spin the long way
+
                 if let Some(p) = prev {
                     if p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3] < 0.0 {
                         q = [-q[0], -q[1], -q[2], -q[3]];
@@ -105,10 +97,9 @@ pub fn add_animation(b: &mut Builder, name: &str, fps: f32, frames: &[crate::mot
     b.animations.push(json!({ "name": name, "samplers": samplers, "channels": channels }));
 }
 
-/// A .vrma file for one animation of the character: the skeleton in its T-pose (so a player knows the rest), and the turns of the bones.
 pub fn write_vrma_clip(model: &crate::vrm::model::Model3d, clip: &crate::motion::Clip, fps: f32) -> Vec<u8> {
     let mut b = Builder::new("SeviathStudio");
-    // the humanoid bones that this model has, with the nearest one above each as its parent
+
     let keep: Vec<usize> = (0..model.bones.len()).filter(|i| model.bones[*i].humanoid && crate::motion::BONES.contains(&model.bones[*i].name.as_str())).collect();
     let node_of = |bone: usize| keep.iter().position(|k| *k == bone);
     let parent_of = |bone: usize| -> Option<usize> {
@@ -171,7 +162,7 @@ mod tests {
         let acc = &g.json["accessors"][out];
         assert_eq!(acc["count"], 3);
         assert_eq!(acc["type"], "VEC4");
-        // the last key is 90 degrees around Z: z = w = sqrt(0.5)
+
         let view = &g.json["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
         let at = view["byteOffset"].as_u64().unwrap() as usize + 2 * 16;
         let f = |o: usize| f32::from_le_bytes(g.bin[at + o..at + o + 4].try_into().unwrap());

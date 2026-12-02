@@ -1,19 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Automatic skeleton for an uncut character: one picture of a standing figure (arms out, legs apart or together). The
-// outline is studied to find the middle line, the top of the head, the neck, the hips and the way the arms and legs
-// run (by following each limb along the inside of the outline), and a humanoid skeleton is put there. It is a good
-// first guess for the usual standing figure; the joints can be moved by hand afterwards.
-
 use image::RgbaImage;
 
 use super::{Id, Kind, Rig};
 
-/// The outline of the figure on a coarser grid.
 pub struct Mask {
     pub w: usize,
     pub h: usize,
     bits: Vec<bool>,
-    /// Page pixels per mask cell.
+
     pub scale: f32,
 }
 
@@ -25,7 +19,7 @@ impl Mask {
         let mut bits = vec![false; w * h];
         for y in 0..h {
             for x in 0..w {
-                // a cell is solid when enough of the pixels under it are
+
                 let (x0, y0) = ((x as f32 * scale) as u32, (y as f32 * scale) as u32);
                 let (x1, y1) = ((((x + 1) as f32 * scale) as u32).min(img.width()), (((y + 1) as f32 * scale) as u32).min(img.height()));
                 let (mut on, mut all) = (0u32, 0u32);
@@ -53,7 +47,6 @@ impl Mask {
         self.at(p[0].round() as i32, p[1].round() as i32)
     }
 
-    /// (left, top, right, bottom) of everything solid.
     pub fn bbox(&self) -> Option<[usize; 4]> {
         let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0usize, 0usize);
         for y in 0..self.h {
@@ -69,11 +62,9 @@ impl Mask {
         (x0 != usize::MAX).then_some([x0, y0, x1, y1])
     }
 
-    /// How far across the figure is at `p`, looking sideways to the direction `d`: (shift of the middle, width).
-    /// None when `p` is not inside.
     fn across(&self, p: [f32; 2], d: [f32; 2], limit: f32) -> Option<(f32, f32)> {
         if !self.solid(p) {
-            // look a little to the sides for the figure
+
             let n = [-d[1], d[0]];
             let found = (1..=4).find_map(|k| {
                 let o = k as f32;
@@ -96,7 +87,6 @@ impl Mask {
         Some(((a - b) / 2.0, a + b + 1.0))
     }
 
-    /// Follow a limb: from `start` along `dir`, staying in the middle of the figure while it is thinner than `thick`.
     fn trace(&self, start: [f32; 2], dir: [f32; 2], thick: f32, max_len: f32) -> Vec<[f32; 2]> {
         let mut path = vec![start];
         let (mut p, mut d) = (start, norm(dir));
@@ -129,7 +119,6 @@ fn path_len(p: &[[f32; 2]]) -> f32 {
     p.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum()
 }
 
-/// The point at a distance along a path.
 fn along(p: &[[f32; 2]], at: f32) -> [f32; 2] {
     let mut left = at.max(0.0);
     for w in p.windows(2) {
@@ -143,15 +132,14 @@ fn along(p: &[[f32; 2]], at: f32) -> [f32; 2] {
     *p.last().unwrap_or(&[0.0, 0.0])
 }
 
-/// How the arms or the legs are held, when the finder should not guess.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Hold {
-    /// Look at the outline.
+
     #[default]
     Auto,
-    /// Arms out to the sides (a T pose); legs apart.
+
     Out,
-    /// Arms hanging at the sides; legs together.
+
     Down,
 }
 
@@ -161,9 +149,6 @@ pub struct Hints {
     pub legs: Hold,
 }
 
-/// A picture with a plain background (no see-through part) gets the background cut away: the colour of the border is
-/// taken as the background and everything of that colour that touches the border becomes see-through. Pictures that
-/// already have a see-through background are returned as they are.
 pub fn cut_out_background(img: &RgbaImage) -> RgbaImage {
     let (w, h) = (img.width() as usize, img.height() as usize);
     if w < 4 || h < 4 {
@@ -173,7 +158,7 @@ pub fn cut_out_background(img: &RgbaImage) -> RgbaImage {
     if clear * 20 > w * h {
         return img.clone();
     }
-    // the most common colour around the border
+
     let mut counts: std::collections::HashMap<[u8; 3], u32> = std::collections::HashMap::new();
     let mut edge = |x: usize, y: usize| {
         let p = img.get_pixel(x as u32, y as u32).0;
@@ -236,7 +221,6 @@ pub fn cut_out_background(img: &RgbaImage) -> RgbaImage {
     out
 }
 
-/// The given layers drawn together on a see-through page.
 pub fn composite(d: &crate::doc::Document, ids: &[crate::doc::LayerId]) -> Option<RgbaImage> {
     let layers: Vec<crate::doc::Layer> = d
         .layers
@@ -255,7 +239,6 @@ pub fn composite(d: &crate::doc::Document, ids: &[crate::doc::LayerId]) -> Optio
     Some(crate::files::flatten(&tmp))
 }
 
-/// The mesh over the figure in the given layers: the outline of what is drawn (a plain background is cut away first).
 pub fn skin_mesh(d: &crate::doc::Document, ids: &[crate::doc::LayerId], detail: f32) -> Option<(Vec<[f32; 2]>, Vec<[u32; 3]>)> {
     let img = cut_out_background(&composite(d, ids)?);
     let mut scratch = crate::doc::Document::new(d.w, d.h);
@@ -264,7 +247,6 @@ pub fn skin_mesh(d: &crate::doc::Document, ids: &[crate::doc::LayerId], detail: 
     super::mesh::generate(&tmp, d.w, d.h, detail)
 }
 
-/// What rigging the whole picture needs: the skeleton found from the outline and the mesh over the figure.
 pub struct Found {
     pub figure: Figure,
     pub verts: Vec<[f32; 2]>,
@@ -278,7 +260,6 @@ pub fn find(d: &crate::doc::Document, ids: &[crate::doc::LayerId], detail: f32, 
     Ok(Found { figure, verts, tris })
 }
 
-/// Put what was found into the rig: the mesh as the uncut skin, the skeleton as bones, weights from the bones.
 pub fn apply(rig: &mut Rig, d: (u32, u32), ids: &[crate::doc::LayerId], f: &Found) {
     clear_bones(rig);
     match rig.skin.as_mut() {
@@ -292,14 +273,12 @@ pub fn apply(rig: &mut Rig, d: (u32, u32), ids: &[crate::doc::LayerId], f: &Foun
     add_skeleton(rig, &f.figure);
 }
 
-/// Rig the whole picture in one go.
 pub fn auto_rig(rig: &mut Rig, d: &crate::doc::Document, ids: &[crate::doc::LayerId], detail: f32) -> Result<Figure, String> {
     let f = find(d, ids, detail, Hints::default())?;
     apply(rig, (d.w, d.h), ids, &f);
     Ok(f.figure)
 }
 
-/// Take away the bones of the uncut skin (and the changers they were), so a new skeleton can be made.
 pub fn clear_bones(rig: &mut Rig) {
     let Some(sk) = rig.skin.as_mut() else { return };
     let gone: Vec<Id> = sk.bones.iter().map(|b| b.changer).collect();
@@ -314,27 +293,25 @@ pub fn clear_bones(rig: &mut Rig) {
     }
 }
 
-/// A limb followed along the outline: its three bones, the path of its middle and how wide it is along the way.
 #[derive(Clone, Debug)]
 pub struct Limb {
     pub bones: [&'static str; 3],
     pub path: Vec<[f32; 2]>,
-    /// Half the width of the limb at every point of the path (page pixels).
+
     pub half: Vec<f32>,
-    /// Where the second and the third bone begin, as a share of the length of the path.
+
     pub splits: [f32; 2],
-    /// The bone that carries the root of the limb (the clavicle for an arm).
+
     pub root: Option<&'static str>,
 }
 
-/// The joints found, in page pixels (VRM humanoid names).
 #[derive(Clone, Debug)]
 pub struct Figure {
     pub limbs: Vec<Limb>,
     pub joints: Vec<(&'static str, [f32; 2])>,
-    /// Where the piece after a bone ends (the tips of the hands, feet and head).
+
     pub tips: Vec<(&'static str, [f32; 2])>,
-    /// 0..1: how sure the finder is (limbs found on both sides, a neck where it should be…).
+
     pub confidence: f32,
     pub notes: Vec<String>,
 }
@@ -349,7 +326,6 @@ impl Figure {
     }
 }
 
-/// Find the skeleton of a standing figure in a picture (`img`: the whole drawing, see-through where there is nothing).
 pub fn detect(img: &RgbaImage) -> Option<Figure> {
     detect_with(img, Hints::default())
 }
@@ -365,11 +341,11 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
     let mut notes = Vec::new();
     let mut conf = 0.0f32;
     let xc = (bx0 + bx1) as f32 / 2.0;
-    // the top of the head: the first row with something on the middle line
+
     let band = (bw * 0.03).max(2.0);
     let top = (by0..=by1).find(|y| (0..=(band as i32 * 2)).any(|k| m.at((xc - band) as i32 + k, *y as i32))).unwrap_or(by0) as f32;
     let height = by1 as f32 - top + 1.0;
-    // width of the middle piece of every row, near the head
+
     let central = |y: usize| -> f32 {
         let cx = xc as i32;
         if !m.at(cx, y as i32) {
@@ -385,7 +361,7 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
         (a + b + 1) as f32
     };
     let rows = |from: f32, to: f32| ((top + from * height) as usize)..=((top + to * height) as usize).min(by1);
-    // the widest row of the head, then the first narrow row after it is the neck
+
     let (mut wmax, mut ymax) = (0.0f32, top + 0.07 * height);
     for y in rows(0.02, 0.13) {
         let w = central(y);
@@ -411,7 +387,7 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
     }
     let head_c = [xc, (top + neck_y) / 2.0 - 0.01 * height];
     let shoulder_y = neck_y + 0.03 * height;
-    // the crotch: where the middle line leaves the figure, below the middle of the body
+
     let mut crotch = None;
     for y in ((top + 0.40 * height) as usize)..=((top + 0.62 * height) as usize).min(by1) {
         let gap = (0..3).all(|k| !m.at(xc as i32, (y + k) as i32));
@@ -430,8 +406,7 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
             top + 0.49 * height
         }
     };
-    // arms: from the shoulder out, the longest thin run that leaves the body
-    // how wide the figure is at the shoulders: arms held out make it as wide as it is tall, arms at the sides do not
+
     let row_extent = |y: usize| -> (f32, f32) {
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
         for x in 0..m.w {
@@ -454,7 +429,7 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
     let mut joints: Vec<(&'static str, [f32; 2])> = Vec::new();
     let mut tips: Vec<(&'static str, [f32; 2])> = Vec::new();
     let mut limbs: Vec<Limb> = Vec::new();
-    // half the width of the figure along a path
+
     let halves = |path: &[[f32; 2]], dflt: f32, cap: f32| -> Vec<f32> {
         (0..path.len())
             .map(|i| {
@@ -476,7 +451,7 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
         for deg in [0.0f32, 12.0, 25.0, 38.0, 52.0, 66.0, 80.0].iter().copied().filter(|_| hints.arms != Hold::Down) {
             let (s, c) = deg.to_radians().sin_cos();
             let dir = [sgn * c, s];
-            // out along the ray until the figure is thin enough to be an arm
+
             let mut t = 0.0;
             let mut start = None;
             while t < 0.35 * height {
@@ -499,7 +474,7 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
         }
         if path_len(&best) < 0.12 * height {
             if arms_down {
-                // arms along the body: from the edge of the shoulders straight down, a little outward
+
                 notes.push(format!("The {pre} arm is against the body: it is put hanging at the side."));
                 let top = [xc + sgn * (shoulder_half_down), shoulder_y + 0.02 * height];
                 best = vec![top, [top[0] + sgn * 0.02 * height, top[1] + 0.20 * height], [top[0] + sgn * 0.035 * height, top[1] + 0.38 * height]];
@@ -512,7 +487,7 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
         } else {
             conf += 0.2;
         }
-        // the shoulder joint is at the root of the arm, a little inside the outline where the arm leaves the body
+
         let pivot = if best.len() >= 3 && !arms_down_fallback_used {
             let (a, b) = (best[1], best[2]);
             let d = norm([b[0] - a[0], b[1] - a[1]]);
@@ -537,13 +512,13 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
         limbs.push(Limb { bones: [name("UpperArm"), name("LowerArm"), name("Hand")], half: halves(&best, 0.04 * height, arm_thick), path: best.clone(), splits: [0.34, 0.74], root: Some(if left { "leftShoulder" } else { "rightShoulder" }) });
         joints.push((name("UpperArm"), shoulder));
         let _ = hand_len;
-        // the elbow and the wrist where a normal rig has them: the forearm is longer than the upper arm
+
         joints.push((name("LowerArm"), along(&best, l * 0.34)));
         joints.push((name("Hand"), along(&best, l * 0.74)));
         joints.push((if left { "leftShoulder" } else { "rightShoulder" }, [xc + sgn * 0.04 * height, shoulder_y - 0.005 * height]));
         tips.push((name("Hand"), *best.last().unwrap()));
     }
-    // legs: from the hip down, the longest run that is thin enough to be a leg
+
     let leg_thick = (0.2 * height).max(8.0);
     for left in [true, false] {
         let sgn = if left { 1.0 } else { -1.0 };
@@ -551,7 +526,7 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
         let mut best: Vec<[f32; 2]> = Vec::new();
         for deg in [0.0f32, 6.0, 12.0, 18.0, 24.0, 32.0, 40.0].iter().copied().filter(|_| hints.legs != Hold::Down) {
             let (s, c) = deg.to_radians().sin_cos();
-            // outward positive: the direction is mostly down
+
             let dir = [sgn * s, c];
             let mut t = 0.0;
             let mut start = None;
@@ -569,7 +544,7 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
             let Some(st) = start else { continue };
             let mut path = vec![hip, st];
             path.extend(m.trace(st, dir, leg_thick, 0.7 * height));
-            // a leg stays on its own side of the middle line
+
             let end = *path.last().unwrap();
             if sgn * (end[0] - xc) < -0.02 * height {
                 continue;
@@ -596,25 +571,24 @@ pub fn detect_with(img: &RgbaImage, hints: Hints) -> Option<Figure> {
         joints.push((toes, [end[0], (end[1]).min(by1 as f32)]));
         tips.push((toes, [end[0], end[1].min(by1 as f32)]));
     }
-    // the middle line
+
     let chest = [xc, shoulder_y + 0.30 * (hips_y - shoulder_y)];
     let spine = [xc, shoulder_y + 0.65 * (hips_y - shoulder_y)];
     joints.push(("hips", [xc, hips_y]));
     joints.push(("spine", spine));
     joints.push(("chest", chest));
-    // as in a normal rig: the head bone starts where the head meets the neck, the neck bone a little below
+
     let _ = head_c;
     joints.push(("neck", [xc, neck_y + 0.049 * height]));
     joints.push(("head", [xc, neck_y]));
     tips.push(("head", [xc, top]));
-    // back to page pixels
+
     let k = m.scale;
     let page = |p: [f32; 2]| [(p[0] + 0.5) * k, (p[1] + 0.5) * k];
     let limbs: Vec<Limb> = limbs.into_iter().map(|l| Limb { path: l.path.iter().map(|p| page(*p)).collect(), half: l.half.iter().map(|h| h * k).collect(), ..l }).collect();
     Some(Figure { limbs, joints: joints.into_iter().map(|(n, p)| (n, page(p))).collect(), tips: tips.into_iter().map(|(n, p)| (n, page(p))).collect(), confidence: conf.clamp(0.0, 1.0), notes })
 }
 
-/// The bones to make, in order: (name, parent, the bone its piece runs to).
 pub const BONES: [(&str, Option<&str>, Option<&str>); 19] = [
     ("hips", None, Some("spine")),
     ("spine", Some("hips"), Some("chest")),
@@ -637,8 +611,6 @@ pub const BONES: [(&str, Option<&str>, Option<&str>); 19] = [
     ("rightFoot", Some("rightLowerLeg"), None),
 ];
 
-/// Put the skeleton into the rig as bones (Rotation changers with names) on the uncut skin, and give the picture
-/// automatic weights. The skin must exist. Returns the bone changers in the order of `BONES`.
 pub fn add_skeleton(rig: &mut Rig, fig: &Figure) -> Vec<Id> {
     let mut ids: Vec<Id> = Vec::new();
     for (name, parent, next) in BONES {
@@ -674,15 +646,13 @@ fn smooth(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Weights from the limbs: a place on an arm follows the arm bones, a place on a leg the leg bones, and everything
-/// else follows the bones of the middle line by its height. So the chest keeps its width when an arm swings.
 pub fn paint_weights(rig: &mut Rig, fig: &Figure) {
     let names: Vec<String> = match rig.skin.as_ref() {
         Some(sk) => sk.bones.iter().map(|b| rig.changer(b.changer).map(|c| c.name.clone()).unwrap_or_default()).collect(),
         None => return,
     };
     let idx = |n: &str| names.iter().position(|x| x == n);
-    // the middle line: bone and height of each joint, from the top of the head down
+
     let chain: Vec<(usize, f32)> = ["head", "neck", "chest", "spine", "hips"].iter().filter_map(|n| Some((idx(n)?, fig.joint(n)?[1]))).collect();
     let Some(sk) = rig.skin.as_mut() else { return };
     let c = sk.cell as f32;
@@ -691,7 +661,7 @@ pub fn paint_weights(rig: &mut Rig, fig: &Figure) {
         for gx in 0..sk.gw {
             let p = [(gx as f32 + 0.5) * c, (gy as f32 + 0.5) * c];
             let mut w = vec![0.0f32; nb];
-            // arms and legs
+
             let mut total = 0.0f32;
             let mut limb_w: Vec<(usize, f32)> = Vec::new();
             for limb in &fig.limbs {
@@ -717,11 +687,11 @@ pub fn paint_weights(rig: &mut Rig, fig: &Figure) {
                 }
                 let r = best_h * 1.12 + 2.0;
                 let mut mem = if best_d <= r { 1.0 } else { (1.0 - (best_d - r) / (0.45 * r + 4.0)).max(0.0) };
-                // near the root the limb fades into the body
+
                 let raw = mem;
                 let g = smooth(best_s / (0.14 * len));
                 mem *= g;
-                // where the arm meets the body the clavicle carries it
+
                 if let (Some(rb), true) = (limb.root.and_then(&idx), raw * (1.0 - g) > 0.0) {
                     limb_w.push((rb, raw * (1.0 - g)));
                     total += raw * (1.0 - g);
@@ -746,7 +716,7 @@ pub fn paint_weights(rig: &mut Rig, fig: &Figure) {
                 w[*bi] += v / norm;
             }
             let body = (1.0 - total / norm).max(0.0);
-            // the middle line by height
+
             if body > 0.0 && !chain.is_empty() {
                 let y = p[1];
                 let mut put = |bi: usize, v: f32| w[bi] += body * v;
@@ -777,7 +747,6 @@ pub(crate) mod tests {
     use super::*;
     use image::Rgba;
 
-    /// A stick figure with thick limbs: head, neck, torso, arms out to the sides, legs apart.
     pub(crate) fn figure_image() -> RgbaImage {
         let mut img = RgbaImage::new(800, 1000);
         let mut line = |a: (f32, f32), b: (f32, f32), r: f32| {
@@ -794,12 +763,12 @@ pub(crate) mod tests {
                 }
             }
         };
-        line((400.0, 80.0), (400.0, 110.0), 55.0); // head
-        line((400.0, 150.0), (400.0, 170.0), 22.0); // neck
-        line((400.0, 190.0), (400.0, 470.0), 70.0); // torso
-        line((330.0, 215.0), (60.0, 250.0), 22.0); // right arm (the left of the picture)
+        line((400.0, 80.0), (400.0, 110.0), 55.0);
+        line((400.0, 150.0), (400.0, 170.0), 22.0);
+        line((400.0, 190.0), (400.0, 470.0), 70.0);
+        line((330.0, 215.0), (60.0, 250.0), 22.0);
         line((470.0, 215.0), (740.0, 250.0), 22.0);
-        line((370.0, 470.0), (290.0, 940.0), 38.0); // legs apart
+        line((370.0, 470.0), (290.0, 940.0), 38.0);
         line((430.0, 470.0), (510.0, 940.0), 38.0);
         img
     }
@@ -815,7 +784,7 @@ pub(crate) mod tests {
         let mut rig = (*d.rig).clone();
         let joints = crate::rig::skin::joints(&rig);
         assert!(joints.len() >= 18, "{} joints", joints.len());
-        // the elbow joins the tail of the upper arm and the head of the forearm: one handle with both
+
         let elbow = joints.iter().find(|j| j.1.iter().any(|n| n == "leftLowerArm head")).unwrap().clone();
         assert!(elbow.1.iter().any(|n| n == "leftUpperArm tail"), "{:?}", elbow.1);
         let wrist_before = joints.iter().find(|j| j.1.iter().any(|n| n == "leftHand head")).unwrap().0;
@@ -829,7 +798,7 @@ pub(crate) mod tests {
         let tail = rig.skin.as_ref().unwrap().bones.iter().find(|b| rig.changer(b.changer).unwrap().name == "leftUpperArm").unwrap().tail;
         assert_eq!(tail, to, "the upper arm ends at the new place");
         assert_eq!(pivot(&rig, "leftHand"), wrist_before, "the wrist stays where it is");
-        // nothing there: nothing moves
+
         assert!(!crate::rig::skin::move_joint(&mut rig, [-500.0, -500.0], [0.0, 0.0]));
     }
 
@@ -839,22 +808,22 @@ pub(crate) mod tests {
         let f = detect(&img).unwrap();
         assert!(f.confidence > 0.6, "{} {:?}", f.confidence, f.notes);
         let j = |n: &str| f.joint(n).unwrap_or_else(|| panic!("a {n} joint"));
-        // the middle line
+
         for n in ["hips", "spine", "chest", "neck", "head"] {
             assert!((j(n)[0] - 400.0).abs() < 12.0, "{n} on the middle line: {:?}", j(n));
         }
         assert!(j("head")[1] < j("neck")[1] && j("neck")[1] < j("chest")[1] && j("chest")[1] < j("spine")[1] && j("spine")[1] < j("hips")[1]);
         assert!((f.tip("head").unwrap()[1] - 25.0).abs() < 12.0, "the top of the head");
         assert!(j("neck")[1] > 120.0 && j("neck")[1] < 200.0, "the neck: {:?}", j("neck"));
-        // left is the right of the picture
+
         assert!(j("leftUpperArm")[0] > 400.0 && j("rightUpperArm")[0] < 400.0);
-        // the hand is out at the end of the arm
+
         assert!(j("leftHand")[0] > 600.0 && j("rightHand")[0] < 200.0, "{:?} {:?}", j("leftHand"), j("rightHand"));
         assert!(j("leftLowerArm")[0] > j("leftUpperArm")[0] && j("leftLowerArm")[0] < j("leftHand")[0]);
         assert!(j("leftShoulder")[0] > 400.0 && j("leftShoulder")[0] < j("leftUpperArm")[0], "the clavicle is between the middle and the arm");
-        // as in a normal rig the head bone starts at the neck, and the neck is below it
+
         assert!(j("head")[1] < j("neck")[1]);
-        // the feet are at the bottom, the knees half way
+
         assert!(j("leftFoot")[1] > 850.0 && j("rightFoot")[1] > 850.0, "{:?}", j("leftFoot"));
         assert!(j("leftFoot")[0] > 400.0 && j("rightFoot")[0] < 400.0, "legs on their own sides");
         let k = j("leftLowerLeg");
@@ -864,14 +833,14 @@ pub(crate) mod tests {
     #[test]
     fn the_arms_and_legs_can_be_told_how_they_are_held() {
         let img = figure_image();
-        // told the arms hang, they hang at the sides although the picture has them out
+
         let down = detect_with(&img, Hints { arms: Hold::Down, legs: Hold::Auto }).unwrap();
         let hand = down.joint("leftHand").unwrap();
         assert!(hand[1] > 400.0 && hand[0] < 680.0, "{hand:?}");
-        // told the arms are out, they are found out
+
         let out = detect_with(&img, Hints { arms: Hold::Out, legs: Hold::Auto }).unwrap();
         assert!(out.joint("leftHand").unwrap()[0] > 600.0);
-        // told the legs are together they go straight down from the hips
+
         let together = detect_with(&img, Hints { arms: Hold::Auto, legs: Hold::Down }).unwrap();
         let (hip, foot) = (together.joint("leftUpperLeg").unwrap(), together.joint("leftFoot").unwrap());
         assert!((hip[0] - foot[0]).abs() < 12.0 && foot[1] > 850.0, "{hip:?} {foot:?}");
@@ -880,7 +849,7 @@ pub(crate) mod tests {
     #[test]
     fn missing_limbs_and_empty_pictures_are_handled() {
         assert!(detect(&RgbaImage::new(100, 100)).is_none(), "nothing there");
-        // only a body and a head: no arms or legs found, the finder says so and still gives a skeleton
+
         let mut img = RgbaImage::new(400, 600);
         for y in 40..560 {
             for x in 150..250 {
@@ -902,19 +871,19 @@ pub(crate) mod tests {
         assert_eq!(ids.len(), BONES.len());
         let s = rig.skin.as_ref().unwrap();
         assert_eq!(s.bones.len(), BONES.len());
-        // the hand follows the hand bone near the end of the arm; the foot follows the foot bone
+
         let w_at = |name: &str, p: [f32; 2]| {
             let ci = rig.changers.iter().find(|c| c.name == name).unwrap().id;
             s.weight_at(s.bone_index(ci).unwrap(), p[0], p[1])
         };
         assert!(w_at("leftHand", [720.0, 245.0]) > 0.5, "{}", w_at("leftHand", [720.0, 245.0]));
         assert!(w_at("rightFoot", [300.0, 930.0]) + w_at("rightLowerLeg", [300.0, 930.0]) > 0.5);
-        // bones hang from each other like a body
+
         let parent_of = |n: &str| rig.changers.iter().find(|c| c.name == n).unwrap().parent.and_then(|p| rig.changer(p)).map(|c| c.name.clone());
         assert_eq!(parent_of("leftHand").as_deref(), Some("leftLowerArm"));
         assert_eq!(parent_of("head").as_deref(), Some("neck"));
         assert_eq!(parent_of("hips"), None);
-        // turning an arm moves the picture there and not the other side
+
         let ua = rig.changers.iter().find(|c| c.name == "leftUpperArm").unwrap().id;
         let mut pose = crate::rig::Pose::default();
         pose.rot.insert(ua, 40.0);
@@ -926,8 +895,6 @@ pub(crate) mod tests {
         assert!(w.iter().sum::<f32>() > 0.5, "the arm is claimed");
     }
 
-    /// The user's ten and fourteen uncut bases, when they are on this computer: every one gets a skeleton, drawn over the
-    /// picture into contact sheets (target/screens/uncut_*.png) to look at.
     #[test]
     fn real_uncut_figures_get_skeletons() {
         let base = std::path::PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Downloads/Bases/images/races/images");
@@ -951,7 +918,7 @@ pub(crate) mod tests {
                     Some(fg) => eprintln!("{folder}/{name}: confidence {:.2} {:?}", fg.confidence, fg.notes),
                     None => eprintln!("{folder}/{name}: no figure found"),
                 }
-                // the picture over white, with the skeleton drawn on it
+
                 let k = (tw as f32 / img.width() as f32).min(th as f32 / img.height() as f32);
                 let (sw, sh) = (((img.width() as f32 * k) as u32).max(1), ((img.height() as f32 * k) as u32).max(1));
                 let small = image::imageops::resize(&cut_out_background(&img), sw, sh, image::imageops::FilterType::Triangle);

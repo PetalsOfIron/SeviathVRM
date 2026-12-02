@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Signatures window: draw your signature on a pad (pressure and timing are kept), keep it in one of
-// four slots, put it on the picture (stamp or written live), and set the rule that signs your exports.
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Align2, Color32, Event, Pos2, RichText, Sense, Stroke, Vec2, vec2};
 
@@ -16,11 +13,11 @@ pub const PAD: Vec2 = vec2(520.0, 200.0);
 pub struct SignState {
     pub open: bool,
     slot: Slot,
-    /// What is on the pad (pad pixels, times counted from the first touch).
+
     pub pad: Signature,
     saved: [bool; 4],
     loaded: bool,
-    /// Time of the first touch of this signature.
+
     t0: Option<f64>,
     drawing: bool,
     clean: f32,
@@ -227,7 +224,6 @@ fn size_row(ui: &mut egui::Ui, rule: &mut AutoSign) {
     });
 }
 
-/// The drawing pad. Lines are kept in pad pixels.
 fn pad(ui: &mut egui::Ui, s: &mut SignState, ctx: &egui::Context, settings: &crate::settings::Settings, mouse_p: f32) {
     let (rect, resp) = ui.allocate_exact_size(PAD, Sense::click_and_drag());
     let origin = rect.min;
@@ -255,7 +251,7 @@ fn pad(ui: &mut egui::Ui, s: &mut SignState, ctx: &egui::Context, settings: &cra
                 _ => {}
             }
         }
-        // a pen sends both: keep the ones with pressure
+
         if pts.iter().any(|(_, p)| (*p - mouse_p).abs() > 1e-4) {
             let pen: Vec<_> = events.iter().filter_map(|e| if let Event::Touch { pos, force: Some(f), .. } = e { Some((*pos, settings.pressure(*f))) } else { None }).collect();
             if !pen.is_empty() {
@@ -269,7 +265,7 @@ fn pad(ui: &mut egui::Ui, s: &mut SignState, ctx: &egui::Context, settings: &cra
         }
         if resp.drag_stopped() || !ctx.input(|i| i.pointer.primary_down()) {
             s.drawing = false;
-            // a single dot is not a line
+
             if s.pad.strokes.last().is_some_and(|l| l.pts.len() < 2) {
                 s.pad.strokes.pop();
             }

@@ -1,15 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Opens a Live2D Cubism model file (.cmo3) as a SeviathStudio project: every art mesh becomes a layer with its own
-// mesh, parameters become sliders, and warp and rotation deformers become Warp and Rotation changers with their
-// keyforms. What does not fit this app's rig is listed in the report instead of being dropped silently.
-//
-// How the pieces map:
-//  - Live2D positions are in the space of the deformer they sit in: 0..1 inside a warp, pixels around the origin of a
-//    rotation, canvas pixels at the top. Here a changer works on the picture as it is at rest, so every position is
-//    first carried to that rest space (`Space`), and a warp's grid is laid out evenly over the box of its default shape.
-//  - The art of a mesh is cut out of its texture with the mesh's UV map and painted into a layer at the rest positions.
-//  - A mesh whose own shape changes with a slider (eyelids, mouth) gets a small Warp fitted to those shapes.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -18,14 +7,13 @@ use super::xml::{Dom, NodeId};
 use crate::doc::{Document, LayerKind};
 use crate::rig::{ArtMesh, Binding, Ease, Form, Id, Kind, MAX_WARP, Rig};
 
-/// What was converted and what was not.
 #[derive(Default, Debug, Clone)]
 pub struct Report {
     pub params: usize,
     pub meshes: usize,
     pub warps: usize,
     pub rotations: usize,
-    /// Meshes that change their own shape with a slider (turned into small warps).
+
     pub morphs: usize,
     pub notes: Vec<String>,
 }
@@ -39,12 +27,11 @@ pub struct Imported {
 const MAX_CANVAS: u32 = 16_000;
 const MAX_MESH_PIXELS: u64 = 64_000_000;
 
-/// Where a deformer's own coordinates live, carried to the rest picture.
 #[derive(Clone, Copy, Debug)]
 enum Space {
     Root,
     Warp { rect: [f32; 4] },
-    /// A rotation: where it is, and how its frame is turned (base angle plus the angle at the default) and sized.
+
     Rot { origin: [f32; 2], deg: f32, scale: f32 },
 }
 
@@ -66,10 +53,9 @@ struct Axis {
     keys: Vec<f32>,
 }
 
-/// The shapes of a deformer or a mesh: one per combination of key points of its sliders.
 struct Grid {
     axes: Vec<Axis>,
-    /// (key number on each axis, the form)
+
     forms: Vec<(Vec<usize>, NodeId)>,
 }
 
@@ -96,7 +82,7 @@ struct Importer<'a> {
     rig: Rig,
     params: HashMap<String, ParamInfo>,
     notes: Vec<String>,
-    /// Counts of things that did not fit, by sentence.
+
     skipped: HashMap<&'static str, usize>,
     fixed_param: Option<Id>,
     done: HashMap<String, Converted>,
@@ -109,7 +95,6 @@ fn guid_key(dom: &Dom, n: Option<NodeId>) -> String {
     n.and_then(|n| dom.key(n)).unwrap_or("").to_owned()
 }
 
-/// The element with the keyform grid and the names: one `super` down from a deformer or mesh, then another.
 fn controllable(dom: &Dom, n: NodeId) -> Option<NodeId> {
     let a = dom.child(n, "super")?;
     dom.child(a, "super")
@@ -141,7 +126,7 @@ impl<'a> Importer<'a> {
         let forms = self.forms_of(owner);
         let mut grid = Grid { axes: Vec::new(), forms: Vec::new() };
         let Some(g) = controllable(dom, owner).and_then(|c| dom.child(c, "keyformGridSource")).map(|g| dom.resolve(g)) else {
-            // no grid: the only shape there is
+
             if let Some(f) = forms.values().next() {
                 grid.forms.push((Vec::new(), *f));
             }
@@ -182,13 +167,12 @@ impl<'a> Importer<'a> {
         self.params.get(param).map(|p| p.default).unwrap_or(0.0)
     }
 
-    /// The numbers of the shape at the sliders' default values (the shapes blended linearly).
     fn blend(&self, grid: &Grid, data: &dyn Fn(NodeId) -> Vec<f32>) -> Vec<f32> {
         let n = grid.axes.len();
         if n == 0 {
             return grid.forms.first().map(|(_, f)| data(*f)).unwrap_or_default();
         }
-        // per axis: the two key numbers around the default and the share of the upper one
+
         let mut around: Vec<(usize, usize, f32)> = Vec::new();
         for ax in &grid.axes {
             let d = self.default_of(&ax.param);
@@ -247,9 +231,8 @@ impl<'a> Importer<'a> {
         out
     }
 
-    /// The sliders and shapes of a grid as bindings of one changer.
     fn bind(&mut self, changer: Id, grid: &Grid, form_of: &dyn Fn(NodeId) -> Option<Form>, what: &str) {
-        // sliders with a single key point say nothing; use the first two that do
+
         let mut used: Vec<usize> = (0..grid.axes.len()).filter(|a| grid.axes[*a].keys.len() >= 2 && self.params.contains_key(&grid.axes[*a].param)).collect();
         if used.len() > 2 {
             self.notes.push(format!("{what} follows {} sliders at once; only the first two are kept.", used.len()));
@@ -258,7 +241,7 @@ impl<'a> Importer<'a> {
         if used.is_empty() {
             return;
         }
-        // the key number to use on the axes that are not kept: the one closest to the default
+
         let fixed: Vec<usize> = grid
             .axes
             .iter()
@@ -299,7 +282,6 @@ impl<'a> Importer<'a> {
         self.rig.bindings.push(Binding { changer, params, keys, forms, ease: Ease::Linear });
     }
 
-    /// A slider that never moves, to hold the shape of a changer that has no slider.
     fn fixed_param(&mut self) -> Id {
         if let Some(p) = self.fixed_param {
             return p;
@@ -332,7 +314,7 @@ impl<'a> Importer<'a> {
         if self.done.contains_key(&guid) {
             return;
         }
-        // guard against a loop in the file
+
         self.done.insert(guid.clone(), Converted { changer: 0, space: Space::Root });
         let (parent, pspace) = self.space_of(&target);
         let grid = self.read_grid(node);
@@ -349,7 +331,7 @@ impl<'a> Importer<'a> {
             self.skip("warp deformers with a finer grid than 24 were made coarser");
         }
         let n_old = ((cols + 1) * (rows + 1)) as usize;
-        // the grid of a shape in the rest space, made coarser if needed
+
         let points_of = |f: NodeId| -> Vec<f32> {
             let Some(p) = dom.child(f, "positions") else { return Vec::new() };
             let v = dom.numbers(p);
@@ -408,7 +390,7 @@ impl<'a> Importer<'a> {
         let before = self.rig.bindings.len();
         self.bind(id, grid, &offsets_of, name);
         if self.rig.bindings.len() == before {
-            // no slider moves it: keep the shape it has if it is not an even grid
+
             let off: Vec<[f32; 2]> = default_rest.iter().zip(&rest).map(|(p, g)| [p[0] - g[0], p[1] - g[1]]).collect();
             if off.iter().any(|o| o[0].abs() > 0.5 || o[1].abs() > 0.5) {
                 self.bind_fixed(id, Form::Warp { offsets: off });
@@ -426,9 +408,9 @@ impl<'a> Importer<'a> {
             return Converted { changer: 0, space: Space::Root };
         }
         let origin = pspace.map([d[1], d[2]]);
-        // the frame of a rotation is turned by its base angle even when the slider is at its default
+
         let base = dom.child_f(node, "baseAngle").unwrap_or(0.0);
-        // inside another rotation the frame turns with it
+
         let (pdeg, pscale) = match pspace {
             Space::Rot { deg, scale, .. } => (deg, scale),
             _ => (0.0, 1.0),
@@ -438,7 +420,7 @@ impl<'a> Importer<'a> {
             eprintln!("rotation {name} origin {origin:?} base {base} default {} parent space {pspace:?}", d[0]);
         }
         self.report.rotations += 1;
-        // the pivot is one point here; a rotation whose origin or size changes with a slider is turned about the default one
+
         let mut moves = false;
         for (_, f) in &grid.forms {
             let v = nums(*f);
@@ -450,7 +432,7 @@ impl<'a> Importer<'a> {
         if moves {
             self.skip("rotations whose centre or size changes with a slider keep one centre and one size");
         }
-        // turns here are counted from the picture at the default, which already has the default angle in it
+
         let a0 = d[0];
         let form_of = |f: NodeId| -> Option<Form> { Some(Form::Rot { deg: nums(f)[0] - a0 }) };
         self.bind(id, grid, &form_of, name);
@@ -458,10 +440,9 @@ impl<'a> Importer<'a> {
     }
 }
 
-/// A texture picture and how the mesh's UV numbers map into it.
 struct Texture {
     img: Arc<image::RgbaImage>,
-    /// UV to pixel: x = a*u + b*v + c, y = d*u + e*v + f.
+
     m: [f32; 6],
 }
 
@@ -476,7 +457,7 @@ fn texture_of(dom: &Dom, mesh: NodeId, read: &dyn Fn(&str) -> Option<Vec<u8>>, c
             image::load_from_memory(&bytes).ok().map(|i| Arc::new(i.to_rgba8()))
         })
         .clone()?;
-    // the file says how the picture (0..1) sits in the logical texture (0..1) the UV numbers point into
+
     let a = dom.child(tex, "transformImageResource01toLogical01");
     let g = |k: &str, d: f32| a.and_then(|a| dom.attr_f(a, k)).unwrap_or(d);
     let (m00, m01, m02, m10, m11, m12) = (g("m00", 1.0), g("m01", 0.0), g("m02", 0.0), g("m10", 0.0), g("m11", 1.0), g("m12", 0.0));
@@ -485,7 +466,7 @@ fn texture_of(dom: &Dom, mesh: NodeId, read: &dyn Fn(&str) -> Option<Vec<u8>>, c
     let inv = if det.abs() < 1e-9 {
         [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
     } else {
-        // resource = inverse(M) * logical
+
         [m11 / det, -m01 / det, (m01 * m12 - m11 * m02) / det, -m10 / det, m00 / det, (m10 * m02 - m00 * m12) / det]
     };
     Some(Texture { img, m: [inv[0] * w, inv[1] * w, inv[2] * w, inv[3] * h, inv[4] * h, inv[5] * h] })
@@ -499,7 +480,7 @@ fn sample(t: &Texture, u: f32, v: f32) -> [f32; 4] {
     let px = |xx: i32, yy: i32| -> [f32; 4] {
         let p = t.img.get_pixel(xx.clamp(0, w - 1) as u32, yy.clamp(0, h - 1) as u32).0;
         let a = p[3] as f32;
-        // blend with the colour weighted by alpha so transparent edges do not bleed their colour
+
         [p[0] as f32 * a, p[1] as f32 * a, p[2] as f32 * a, a]
     };
     let (a, b, c, d) = (px(x0, y0), px(x0 + 1, y0), px(x0, y0 + 1), px(x0 + 1, y0 + 1));
@@ -514,7 +495,6 @@ fn sample(t: &Texture, u: f32, v: f32) -> [f32; 4] {
     }
 }
 
-/// Paint the mesh's triangles from the texture: a picture of its bounding box, and where its corner is.
 fn paint_mesh(tex: &Texture, verts: &[[f32; 2]], uvs: &[[f32; 2]], tris: &[[u32; 3]], doc_w: u32, doc_h: u32) -> Option<(image::RgbaImage, i32, i32)> {
     let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
     for v in verts {
@@ -563,8 +543,6 @@ fn paint_mesh(tex: &Texture, verts: &[[f32; 2]], uvs: &[[f32; 2]], tris: &[[u32;
     Some((img, x0, y0))
 }
 
-/// Fit a Warp (a grid of `cols` by `rows` over `rect`) to how the points of a mesh moved: control point shifts so that
-/// the picture's displacement at each point is as close as it can be.
 fn fit_warp(rest: &[[f32; 2]], moved: &[[f32; 2]], rect: [f32; 4], cols: u32, rows: u32) -> Vec<[f32; 2]> {
     let n = ((cols + 1) * (rows + 1)) as usize;
     let (w, h) = ((rect[2] - rect[0]).max(1e-3), (rect[3] - rect[1]).max(1e-3));
@@ -593,7 +571,6 @@ fn fit_warp(rest: &[[f32; 2]], moved: &[[f32; 2]], rect: [f32; 4], cols: u32, ro
     (0..n).map(|i| [sol[0][i] as f32, sol[1][i] as f32]).collect()
 }
 
-/// Gaussian elimination with pivoting for a small symmetric system.
 fn solve(mut a: Vec<f64>, mut b: Vec<f64>, n: usize) -> Vec<f64> {
     for c in 0..n {
         let piv = (c..n).max_by(|x, y| a[x * n + c].abs().total_cmp(&a[y * n + c].abs())).unwrap_or(c);
@@ -640,8 +617,6 @@ pub fn import_bytes(data: Vec<u8>) -> Result<Imported, String> {
     import_dom(dom, &|path| caff.read(path).ok())
 }
 
-/// Convert a model written as the XML tree of a `.cmo3` (the `.moc3` reader writes the same tree). `read` gives the bytes of a
-/// texture file by its path.
 pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Imported, String> {
     let root = dom.nodes.iter().position(|n| n.tag == "CModelSource").ok_or("The file has no model in it.")?;
     let name = dom.child_text(root, "name").unwrap_or("Live2D model").chars().filter(|c| !c.is_control()).take(60).collect::<String>();
@@ -651,7 +626,6 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
 
     let mut imp = Importer { dom: &dom, rig: Rig::default(), params: HashMap::new(), notes: Vec::new(), skipped: HashMap::new(), fixed_param: None, done: HashMap::new(), deformers: Vec::new(), by_guid: HashMap::new(), report: Report::default() };
 
-    // sliders
     let mut srcs = Vec::new();
     dom.find_all(root, "CParameterSource", &mut srcs);
     for p in srcs {
@@ -663,7 +637,7 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
         let def = dom.child_f(p, "defaultValue").unwrap_or(0.0);
         let label = dom.child_text(p, "name").filter(|s| !s.is_empty()).map(str::to_owned).or_else(|| dom.child(p, "id").and_then(|i| dom.attr(dom.resolve(i), "idstr")).map(str::to_owned)).unwrap_or_else(|| "Slider".into());
         let id = imp.rig.add_param(&label, lo, hi, def);
-        // the Live2D id of the slider, for the physics, expressions and motions of the model
+
         if let Some(idstr) = dom.child(p, "id").and_then(|i| dom.attr(dom.resolve(i), "idstr")) {
             if let Some(pm) = imp.rig.params.last_mut() {
                 pm.cid = idstr.to_string();
@@ -673,7 +647,6 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
         imp.report.params += 1;
     }
 
-    // deformers
     for (tag, warp) in [("CWarpDeformerSource", true), ("CRotationDeformerSource", false)] {
         let mut all = Vec::new();
         dom.find_all(0, tag, &mut all);
@@ -696,7 +669,6 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
         imp.convert_deformer(i);
     }
 
-    // the parts tree: the order things are listed in (first = in front) and which parts are hidden or only a sketch
     struct Part {
         parent: String,
         visible: bool,
@@ -722,7 +694,7 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
             },
         );
     }
-    // drawable guid: (position in the list, hidden by a part, only a sketch)
+
     let mut listed: HashMap<String, (usize, bool, bool)> = HashMap::new();
     {
         fn walk(parts: &HashMap<String, Part>, guid: &str, hidden: bool, sketch: bool, counter: &mut usize, out: &mut HashMap<String, (usize, bool, bool)>, depth: usize) {
@@ -746,7 +718,7 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
             walk(&parts, &r, false, false, &mut counter, &mut listed, 0);
         }
     }
-    // art meshes
+
     let mut meshes = Vec::new();
     dom.find_all(0, "CArtMeshSource", &mut meshes);
     meshes.retain(|n| dom.attr(*n, "xs.id").is_some() && dom.child(*n, "indices").is_some());
@@ -796,12 +768,12 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
             eprintln!("mesh {nm}: axes {} forms {} blend len {} want {} params {:?}", grid.axes.len(), grid.forms.len(), local.len(), nverts * 2, grid.axes.iter().map(|a| (a.param.clone(), imp.params.contains_key(&a.param), a.keys.len())).collect::<Vec<_>>());
         }
         if local.len() != nverts * 2 {
-            // fall back to the canvas positions the mesh was made with
+
             local = dom.child(m, "positions").map(|p| dom.numbers(p)).filter(|v| v.len() == nverts * 2).unwrap_or_default();
             if local.len() != nverts * 2 {
                 continue;
             }
-            // canvas positions: already in the rest picture
+
             space = Space::Root;
             imp.skip("meshes had no shape for their sliders and were placed where they were drawn");
         }
@@ -809,7 +781,7 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
         if verts.iter().any(|v| !v[0].is_finite() || !v[1].is_finite()) {
             continue;
         }
-        // the art
+
         let Some(tex) = texture_of(&dom, m, read, &mut cache) else {
             no_texture += 1;
             continue;
@@ -827,16 +799,16 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
             continue;
         };
         let tiles = crate::files::tiles_from_rgba(&img, ox, oy, cw, ch);
-        // draw order and opacity at the default slider values
+
         let order_opacity = imp.blend(&grid, &|f| {
             let head = dom.child(f, "super");
             vec![head.and_then(|d| dom.child_i(d, "drawOrder")).unwrap_or(500) as f32, head.and_then(|d| dom.child_f(d, "opacity")).unwrap_or(1.0)]
         });
-        // the draw order number first, and for equal ones the order of the parts list (first listed is in front)
+
         let draw_order = order_opacity.first().copied().unwrap_or(500.0).round() as i64 * 1_000_000 - list_at as i64;
         let opacity = order_opacity.get(1).copied().unwrap_or(1.0).clamp(0.0, 1.0);
         let mut mesh_parent = parent;
-        // a mesh that changes its own shape: a small warp fitted to those shapes
+
         let moves = grid.axes.iter().any(|a| a.keys.len() >= 2) && grid.forms.len() > 1;
         if moves {
             let shapes: Vec<(NodeId, Vec<[f32; 2]>)> = grid.forms.iter().filter_map(|(_, f)| Some((*f, pos_of(*f)))).filter(|(_, v)| v.len() == nverts * 2).map(|(f, v)| (f, v.chunks_exact(2).map(|p| space.map([p[0], p[1]])).collect())).collect();
@@ -864,7 +836,7 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
                 }
             }
         }
-        // opacity and draw order that change with a slider: Fade and Order changers
+
         let mut opacity = opacity;
         if grid.axes.iter().any(|a| a.keys.len() >= 2) && grid.forms.len() > 1 {
             let head = |f: NodeId| dom.child(f, "super");
@@ -877,7 +849,7 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
                 imp.bind(w, &grid, &|f| Some(Form::Vals { v: vec![head(f).and_then(|d| dom.child_f(d, "opacity")).unwrap_or(1.0).clamp(0.0, 1.0)] }), &nm);
                 if imp.rig.bindings.len() > before {
                     mesh_parent = Some(w);
-                    // the opacity now comes from the changer
+
                     opacity = 1.0;
                 } else {
                     imp.rig.changers.retain(|c| c.id != w);
@@ -898,7 +870,7 @@ pub fn import_dom(dom: Dom, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Im
         let id = imp.rig.fresh_id();
         made.push(Made { draw_order, name: nm, visible, opacity, tiles, mesh: ArtMesh { id, layer: 0, verts, tris, parent: mesh_parent } });
     }
-    // the layers, the lowest draw order at the bottom
+
     made.sort_by_key(|m| m.draw_order);
     doc.layers.clear();
     for mut m in made {

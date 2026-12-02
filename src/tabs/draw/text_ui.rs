@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Text tool: click the canvas to start a text layer, click a text to pick it up (drag to move it),
-// and shape it in the options: the words, the font, size, color, alignment, spacing, bend, turn.
-
 use crate::widgets::HelpExt;
 use std::sync::Arc;
 
@@ -15,26 +12,24 @@ use crate::theme::*;
 use crate::vector::{self, VecData};
 use crate::widgets;
 
-/// What dragging with the Text tool is doing.
 #[derive(Default)]
 pub struct TextUi {
-    /// The text being dragged and the grab point's distance from its corner.
+
     drag: Option<(usize, egui::Vec2)>,
-    /// True while the words box has the keyboard (typing is one undo step, not one per letter).
+
     pub typing: bool,
-    /// Ask the words box for the keyboard on the next frame.
+
     focus_next: bool,
     font_filter: String,
 }
 
 impl DrawState {
-    /// Index of the active layer when it is a text layer.
+
     pub(super) fn text_layer(&self) -> Option<usize> {
         let i = self.active_idx();
         self.doc.layers[i].text.is_some().then_some(i)
     }
 
-    /// Make the layer's shapes and pixels from its text again.
     pub fn rebuild_text(&mut self, i: usize) {
         let Some(t) = self.doc.layers[i].text.clone() else { return };
         let fills = text::build(&t, &self.doc.meta.fonts);
@@ -46,7 +41,6 @@ impl DrawState {
         self.doc.mark_all_dirty();
     }
 
-    /// A new text layer above the selected one, with its corner at `at`.
     pub fn add_text_layer(&mut self, at: Pos2) {
         let t = TextData { x: at.x, y: at.y, color: [self.primary.r(), self.primary.g(), self.primary.b()], size: (self.doc.h as f32 / 14.0).clamp(24.0, 160.0), ..TextData::default() };
         let mut l = self.doc.new_layer("Text", LayerKind::Vector);
@@ -58,7 +52,6 @@ impl DrawState {
         self.label_hint = Some("New text layer".into());
     }
 
-    /// The box of a text layer on the page (x0, y0, x1, y1).
     fn text_box(&self, i: usize) -> Option<(f32, f32, f32, f32)> {
         let data = self.doc.layers[i].vector.as_ref()?;
         let mut b: Option<(f32, f32, f32, f32)> = None;
@@ -79,7 +72,7 @@ impl DrawState {
         if pressed && over {
             if let Some(sp) = latest {
                 let d = view.screen_to_doc(sp);
-                // the topmost text layer under the pointer
+
                 let hit = (0..self.doc.layers.len()).find(|&i| {
                     let l = &self.doc.layers[i];
                     l.visible && !l.locked && l.text.is_some() && self.text_box(i).is_some_and(|b| d.x >= b.0 - 6.0 && d.x <= b.2 + 6.0 && d.y >= b.1 - 6.0 && d.y <= b.3 + 6.0)
@@ -119,7 +112,6 @@ impl DrawState {
         true
     }
 
-    /// The outline of the picked text on the canvas.
     pub(super) fn text_overlay(&self, p: &egui::Painter) {
         if self.tool != crate::tabs::draw::Tool::Text {
             return;
@@ -147,7 +139,7 @@ impl DrawState {
             self.text_ui.focus_next = false;
         }
         self.text_ui.typing = words.has_focus();
-        // font
+
         let mut fonts_list: Vec<String> = vec![fonts::SANS.into(), fonts::MONO.into()];
         fonts_list.extend(self.doc.meta.fonts.iter().map(|f| f.name.clone()));
         ui.horizontal(|ui| {

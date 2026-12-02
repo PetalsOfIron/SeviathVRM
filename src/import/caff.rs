@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The container of a Live2D Cubism model file (.cmo3): a small archive ("CAFF") with a list of files. The names and
-// numbers are scrambled with a key stored in the header; the model itself is main.xml, packed inside as a zip entry.
-// Files come from outside: every size and position is checked before it is used.
-
 use std::io::Read;
 
 const MAX_FILES: usize = 100_000;
-/// The biggest single file we unpack (the model XML of a big model is about 10 MB).
+
 const MAX_UNPACKED: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -15,7 +11,7 @@ pub struct Entry {
     pub start: u64,
     pub size: u64,
     pub scrambled: bool,
-    /// 16: stored as it is, 33: packed with zip.
+
     pub packing: u8,
 }
 
@@ -69,7 +65,6 @@ impl Caff {
         self.entries.iter().find(|e| e.name == name)
     }
 
-    /// The bytes of one file, unscrambled and unpacked.
     pub fn read(&self, name: &str) -> Result<Vec<u8>, String> {
         let e = self.find(name).ok_or_else(|| format!("The model has no file {name}."))?;
         let kb = self.key as u8;
@@ -82,7 +77,6 @@ impl Caff {
     }
 }
 
-/// The first file of a zip, read from its local header (the list at the end of these zips is not always there).
 fn unzip_first(z: &[u8]) -> Result<Vec<u8>, String> {
     let u16le = |p: usize| z.get(p..p + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
     let u32le = |p: usize| z.get(p..p + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64);
@@ -110,7 +104,6 @@ pub(crate) mod tests {
     use super::*;
     use std::io::Write;
 
-    /// Build a small archive the way the format is made, to test reading it.
     pub fn make(key: u32, files: &[(&str, &[u8], bool)]) -> Vec<u8> {
         let kb = key as u8;
         let mut head = vec![0u8; 0x36];
@@ -168,7 +161,7 @@ pub(crate) mod tests {
         assert_eq!(c.read("image_0.png").unwrap(), png);
         assert_eq!(c.read("main.xml").unwrap(), xml);
         assert!(c.read("nothing").is_err());
-        // not a model file, a cut file, and an entry that points outside
+
         assert!(Caff::parse(b"PK\x03\x04".repeat(40)).is_err());
         assert!(Caff::parse(data[..0x40].to_vec()).is_err());
         assert!(Caff::parse(data[..data.len() - 20].to_vec()).is_err());

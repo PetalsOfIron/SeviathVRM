@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Krita (.kra) import: ZIP with maindoc.xml (the layer tree) and one tiled, LZF-compressed
-// pixel file per paint layer. 8-bit RGBA layers are read with their folders, blend modes,
-// opacity and visibility; files in other color depths fall back to Krita's merged picture.
-
 use std::collections::HashMap;
 use std::io::Read;
 
@@ -14,7 +10,6 @@ use crate::doc::{Blend, Document, Layer, LayerId, LayerKind};
 
 const KTILE: usize = 64;
 
-/// liblzf decompression (what Krita uses for its tiles). None when the data is damaged.
 pub fn lzf_decompress(input: &[u8], out_len: usize) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(out_len);
     let mut ip = 0;
@@ -22,7 +17,7 @@ pub fn lzf_decompress(input: &[u8], out_len: usize) -> Option<Vec<u8>> {
         let ctrl = input[ip] as usize;
         ip += 1;
         if ctrl < 32 {
-            // literal run of ctrl + 1 bytes
+
             let n = ctrl + 1;
             if ip + n > input.len() || out.len() + n > out_len {
                 return None;
@@ -30,7 +25,7 @@ pub fn lzf_decompress(input: &[u8], out_len: usize) -> Option<Vec<u8>> {
             out.extend_from_slice(&input[ip..ip + n]);
             ip += n;
         } else {
-            // back reference
+
             let mut len = ctrl >> 5;
             if len == 7 {
                 len += *input.get(ip)? as usize;
@@ -74,7 +69,6 @@ fn blend_from_krita(op: &str) -> Blend {
     }
 }
 
-/// One Krita paint-layer pixel file → an unpremultiplied picture of the canvas (plus offset).
 fn read_layer_pixels(data: &[u8], ox: i32, oy: i32, w: u32, h: u32) -> Result<image::RgbaImage, String> {
     let bad = || "A Krita layer is damaged.".to_string();
     let mut pos = 0;
@@ -114,7 +108,7 @@ fn read_layer_pixels(data: &[u8], ox: i32, oy: i32, w: u32, h: u32) -> Result<im
         }
         let chunk = &data[pos..pos + size];
         pos += size;
-        // flag 1: LZF of the planar bytes (all B, then all G, R, A); flag 0: plain BGRA pixels
+
         let px: Vec<u8> = match chunk[0] {
             1 => {
                 let planar = lzf_decompress(&chunk[1..], raw_len).ok_or_else(bad)?;
@@ -194,9 +188,9 @@ pub fn read(path: &std::path::Path) -> Result<Document, String> {
     let xml = String::from_utf8(read_entry("maindoc.xml", 16 << 20)?).map_err(|_| "maindoc.xml is not text".to_string())?;
     let mut reader = quick_xml::Reader::from_str(&xml);
     let (mut w, mut h) = (0u32, 0u32);
-    let mut depth_ok = true; // false when the canvas is not 8-bit RGBA
+    let mut depth_ok = true;
     let mut layers: Vec<Layer> = Vec::new();
-    let mut open: Vec<Option<LayerId>> = Vec::new(); // <layer> elements we are inside (Some = folder)
+    let mut open: Vec<Option<LayerId>> = Vec::new();
     let mut next: LayerId = 1;
     let mut pixels: Vec<(LayerId, String, i32, i32)> = Vec::new();
     loop {
@@ -234,7 +228,7 @@ pub fn read(path: &std::path::Path) -> Result<Document, String> {
                     "grouplayer" => LayerKind::Group,
                     "paintlayer" => LayerKind::Raster,
                     _ => {
-                        // vector, file, fill and filter layers: not read (the merged picture still shows them)
+
                         if !is_empty {
                             open.push(None);
                         }
@@ -289,7 +283,7 @@ pub fn read(path: &std::path::Path) -> Result<Document, String> {
         }
     }
     if use_merged {
-        // Krita keeps a flattened copy of the picture: use it as one layer
+
         let bytes = read_entry("mergedimage.png", 1 << 30).map_err(|_| why)?;
         let img = super::decode_limited(bytes)?;
         let mut l = layer(1, None, "Krita picture".into(), LayerKind::Raster);
@@ -298,7 +292,7 @@ pub fn read(path: &std::path::Path) -> Result<Document, String> {
         next = 2;
     }
     let mut paper = layer(next, None, "Paper".into(), LayerKind::Paper);
-    paper.visible = false; // Krita has no paper: its background is a normal layer
+    paper.visible = false;
     layers.push(paper);
     let mut doc = Document::from_parts(w, h, Color32::WHITE, layers);
     super::project::ensure_usable(&mut doc);
@@ -310,7 +304,6 @@ mod tests {
     use super::*;
     use std::io::Write;
 
-    /// Literal-only LZF (valid input for the decompressor).
     fn lzf_literal(data: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         for c in data.chunks(32) {
@@ -322,10 +315,10 @@ mod tests {
 
     #[test]
     fn lzf_back_references() {
-        // "abc" then copy 6 bytes from 3 back = "abcabcabc"
+
         let stream = [2, b'a', b'b', b'c', (4 << 5) as u8, 2];
         assert_eq!(lzf_decompress(&stream, 9).unwrap(), b"abcabcabc");
-        assert!(lzf_decompress(&[0x20, 5], 4).is_none()); // reference before the start
+        assert!(lzf_decompress(&[0x20, 5], 4).is_none());
     }
 
     fn tile_file(tiles: &[(i32, i32, [u8; 4], bool)]) -> Vec<u8> {
@@ -383,7 +376,7 @@ mod tests {
         assert_eq!((d.layers[1].kind, d.layers[1].blend, d.layers[1].expanded), (LayerKind::Group, Blend::PassThrough, false));
         assert_eq!(d.layers[2].parent, Some(d.layers[1].id));
         assert!(!d.layers[2].visible && d.layers[2].locked);
-        // pixels: offset x=10 moves the first tile; the second tile is clipped by the canvas height
+
         let img = crate::files::layer_rgba(shade, 0, 0, 200, 100);
         assert_eq!(img.get_pixel(5, 5).0[3], 0);
         assert_eq!(img.get_pixel(10, 5).0, [200, 40, 30, 255]);

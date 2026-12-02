@@ -1,29 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Clothes for the generated character, from the picture: wherever the picture shows cloth over the body (the torso, the sleeves, the legs,
-# the boots) a thin shell is made over the same part of the body and skinned like it; where the figure flares out below the hips a skirt is made
-# on chains of bones that sway (spring bones). The garments wear the picture itself as their texture, with skin and hair painted over by the
-# nearest cloth colour.
 import cv2
 import numpy as np
 
 import hairgen
 import vrmkit
 
-
 def unit(v):
     n = np.linalg.norm(v, axis=-1, keepdims=True)
     return v / np.maximum(n, 1e-9)
 
-
 class Mapping:
-    """Model coordinates to places on the picture. Height is lined up by the head and the feet; width in the middle (the torso, the hips and the
-    legs) uses the same scale as the height, and the arms are stretched so the hands meet."""
 
-    XC = 0.22  # metres from the middle line: the torso zone
+    XC = 0.22
 
     def __init__(self, pic, top, span_m, eye_y=None):
         self.pic = pic
-        # lined up by the eyes and the feet when the face is known (ears and horns make the top of the figure a poor guide)
+
         self.sy = eye_y / max(pic.y1 - pic.eye_row, 1) if (eye_y and getattr(pic, "eye_row", None) is not None) else top / pic.H
         self.sx = self.sy
         self.cx = pic.cx
@@ -44,16 +36,13 @@ class Mapping:
     def to_model_y(self, py):
         return (self.pic.y1 - py) * self.sy
 
-
 def cloth_mask(pic):
     hl = pic.hair_like()
     return pic.solid & ~pic.skin & ~hl
 
-
 def plain_version(tex):
-    """The same cut as the picture of the dress, but the colour is the plain colour of the cloth with soft light and shade: for the back."""
     rgb, a = tex[:, :, :3], tex[:, :, 3]
-    # the back of a dress has no holes where the front has a neckline: close the cut (a big closing) and fill the inside
+
     a = cv2.morphologyEx(a, cv2.MORPH_CLOSE, np.ones((31, 31), np.uint8))
     ff = a.copy()
     h_, w_ = ff.shape
@@ -70,40 +59,35 @@ def plain_version(tex):
     out = np.clip(mean[None, None, :] * shade[:, :, None], 0, 255).astype(np.uint8)
     return np.dstack([out, a])
 
-
 def shell_texture(pic, valid):
-    """The picture with cloth colours everywhere and a see-through alpha where the picture shows no cloth: the shell is cut to the artwork."""
     rgb = filled_texture(pic, valid)
     m = (cv2.GaussianBlur(valid.astype(np.float32), (0, 0), 1.2) > 0.5).astype(np.uint8)
-    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))   # no specks
-    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))  # no pin holes
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
     n, lab, stats, _ = cv2.connectedComponentsWithStats(m)
     keep = np.zeros(n, bool)
     keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= max(900, int(0.0006 * m.size))
     a = keep[lab].astype(np.uint8) * 255
     out = np.dstack([rgb, a])
     big = max(out.shape[:2])
-    if big > 2048:  # keep the texture to a size that games like
+    if big > 2048:
         k = 2048.0 / big
         out = cv2.resize(out, (int(out.shape[1] * k), int(out.shape[0] * k)), interpolation=cv2.INTER_AREA)
     return out
 
-
 def filled_texture(pic, valid):
-    """The picture with everything that is not cloth (skin, hair, background) replaced by the nearest cloth colour."""
     inv = (~valid).astype(np.uint8)
-    # distance transform: labels point to the nearest zero (valid) pixel
+
     dist, labels = cv2.distanceTransformWithLabels(inv, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
     ys, xs = np.where(valid)
     if len(ys) == 0:
         return pic.bgr.copy()
     lab_to_color = np.zeros((labels.max() + 1, 3), np.uint8)
-    # the label of a valid pixel is its own label; build the table from the valid pixels
+
     lab_to_color[labels[ys, xs]] = pic.bgr[ys, xs]
     out = lab_to_color[labels]
     out[valid] = pic.bgr[valid]
     return out
-
 
 def add_clothes(base, pic, prm, opts):
     g, d = base.g, base.g.doc
@@ -113,7 +97,7 @@ def add_clothes(base, pic, prm, opts):
     span = 2 * abs(J("leftHand")[0])
     mp = Mapping(pic, top, span, float(J("leftEye")[1]))
     valid = cloth_mask(pic)
-    # the body mesh: the skin part
+
     body_mesh = d["meshes"][1]
     skin_prim = next(p for p in body_mesh["primitives"] if d["materials"][p["material"]]["name"].startswith("N00_000_00_Body"))
     acc = skin_prim["attributes"]
@@ -126,10 +110,10 @@ def add_clothes(base, pic, prm, opts):
     ix = np.clip(px.astype(int), 0, pic.bgr.shape[1] - 1)
     iy = np.clip(py.astype(int), 0, pic.bgr.shape[0] - 1)
     covered = valid[iy, ix]
-    # smooth the decision a little so single pixels do not make holes: blur the mask
+
     blur = cv2.GaussianBlur(valid.astype(np.float32), (0, 0), 3)
     covered = blur[iy, ix] > 0.55
-    # not the head, the hands and the feet (bare feet; boots are cloth and stay)
+
     hand_cut = {}
     for side in ("left", "right"):
         hand_cut[side] = (J(side + "LowerArm"), J(side + "Hand"))
@@ -140,15 +124,15 @@ def add_clothes(base, pic, prm, opts):
         t = ((P - a) @ ab) / max(ab @ ab, 1e-9)
         near = np.linalg.norm(P - (a + np.clip(t, 0, 1)[:, None] * ab), axis=1) < 0.06
         keep &= ~(near & (t > 0.85)) & ~((P[:, 0] * (1 if side == "left" else -1) < 0) & False)
-    # beyond the wrists along x: the hands
+
     keep &= np.abs(P[:, 0]) < abs(J("leftHand")[0]) - 0.03
     skirt = measure_skirt(base, pic, mp, valid, surf)
     tri_ok = keep[T].all(axis=1)
-    # the legs are not dressed (the picture projected on a thigh is stretched): only the boots at the feet, and the skirt covers the rest
+
     cy_ = P[T][:, :, 1].mean(axis=1)
     tri_ok &= ~((cy_ < J("hips")[1] - 0.02) & (cy_ > float(J("leftFoot")[1]) + 0.14))
     if False:
-        # under a skirt the legs stay bare; the boots (near the floor) are kept
+
         cy = P[T][:, :, 1].mean(axis=1)
         ankle = float(J("leftFoot")[1])
         tri_ok &= ~((cy < J("hips")[1] - 0.02) & (cy > ankle + 0.14))
@@ -167,7 +151,6 @@ def add_clothes(base, pic, prm, opts):
         weights.append(WE[used])
         tris.append(remap[Tg])
 
-    # ------------------------------------------------------------- the skirt
     chains_all = []
     nverts = sum(len(v) for v in verts)
     new_nodes = []
@@ -175,17 +158,17 @@ def add_clothes(base, pic, prm, opts):
     if skirt is not None:
         skirt_parts = build_skirt(base, mp, skirt, pic, new_nodes, nverts)
     nodes_extra = [n for n, _ in new_nodes]
-    # a skin: the body's joints and the skirt bones
+
     body_skin = d["skins"][1]
     joint_nodes = list(body_skin["joints"]) + nodes_extra
     index_of = {n: k for k, n in enumerate(joint_nodes)}
-    # the body's own joints were indexed by the body skin: the same order is kept at the start of the new list
-    prims_data = []  # (V, N, UV, J, W, T, texture image, name)
+
+    prims_data = []
     if verts:
         Vv, Nv, Uv = np.concatenate(verts).astype(np.float32), np.concatenate(normals).astype(np.float32), np.concatenate(uvs).astype(np.float32)
         Jv, Wv, Tv = np.concatenate(joints).astype(np.uint16), np.concatenate(weights).astype(np.float32), np.concatenate([t.reshape(-1, 3) for t in tris]).astype(np.uint32)
         tex_front = shell_texture(pic, valid)
-        # a triangle that looks to the back (VRM 0.x faces -z) is drawn plain, so the back of the dress is not a copy of the front
+
         tri_nz = Nv[Tv].mean(axis=1)[:, 2]
         back = tri_nz > 0.15
         prims_data.append((Vv, Nv, Uv, Jv, Wv, Tv[~back], tex_front, "ClothPicture"))
@@ -213,7 +196,7 @@ def add_clothes(base, pic, prm, opts):
         ok, buf = cv2.imencode(".png", img)
         tex = g.add_texture(buf.tobytes(), name)
         mat_i = hairgen.add_material(g, name, tex, [255, 255, 255], cull=False)
-        if img.shape[2] == 3:  # a texture without a see-through part is opaque
+        if img.shape[2] == 3:
             d["materials"][mat_i]["alphaMode"] = "OPAQUE"
             d["materials"][mat_i].pop("alphaCutoff", None)
             mpd = d["extensions"]["VRM"]["materialProperties"][mat_i]
@@ -223,7 +206,7 @@ def add_clothes(base, pic, prm, opts):
             mpd["renderQueue"] = 2000
         d["extensions"]["VRM"]["materialProperties"][mat_i]["floatProperties"]["_CullMode"] = 0
         key = (id(V),)
-        if key not in shared:  # the front and the back of the shell use the same points
+        if key not in shared:
             shared[key] = {"POSITION": g.add_accessor(V, "VEC3", 5126, 34962, bounds=True), "NORMAL": g.add_accessor(NN, "VEC3", 5126, 34962), "TEXCOORD_0": g.add_accessor(UV, "VEC2", 5126, 34962),
                            "JOINTS_0": g.add_accessor(JJ, "VEC4", 5123, 34962), "WEIGHTS_0": g.add_accessor(WW, "VEC4", 5126, 34962)}
         prims.append({"attributes": dict(shared[key]), "indices": g.add_accessor(TT.reshape(-1), "SCALAR", 5125, 34963), "material": mat_i})
@@ -237,10 +220,7 @@ def add_clothes(base, pic, prm, opts):
         add_leg_colliders(base)
     return True
 
-
 def skirt_texture(pic, valid, mp, skirt, size=(1024, 640)):
-    """The skirt wears the cloth of the picture, taken from the outer parts of every row (legs, a slit or a tail in the middle cannot get into it):
-    the colour of the cloth at that height, soft folds, a lighter band near the top and a darker hem."""
     w, h = size
     ys = np.linspace(skirt["y"][0], skirt["y"][-1], h)
     sil = pic.solid & ~pic.hair_like()
@@ -266,7 +246,7 @@ def skirt_texture(pic, valid, mp, skirt, size=(1024, 640)):
         if samples:
             allp = np.concatenate(samples).astype(np.float32)
             lum = allp.mean(axis=1)
-            bright = allp[lum >= np.percentile(lum, 55)]  # the lit cloth: the edge of a gown is in shade, and a dark skirt is not what the picture shows
+            bright = allp[lum >= np.percentile(lum, 55)]
             prev = np.median(bright, axis=0).astype(np.float32)
         colour[i] = prev if prev is not None else np.array([190, 190, 190], np.float32)
     colour = cv2.GaussianBlur(colour.reshape(h, 1, 3), (1, 0), 5).reshape(h, 3)
@@ -277,9 +257,7 @@ def skirt_texture(pic, valid, mp, skirt, size=(1024, 640)):
     img = colour[:, None, :] * (folds * band)[:, :, None]
     return np.clip(img, 0, 255).astype(np.uint8)
 
-
 def measure_skirt(base, pic, mp, valid, surf):
-    """The rings of a skirt (height and half width in metres) if cloth covers the middle line below the hips (a skirt or a gown), else None."""
     J = base.pos
     hips_y = float(J("hips")[1])
     hip_half = surf.torso_at(hips_y)[0]
@@ -296,7 +274,7 @@ def measure_skirt(base, pic, mp, valid, surf):
             while e < len(r) - 1 and r[e + 1]:
                 e += 1
         rows.append((y, (e - s + 1) * mp.sy / 2.0, cloth_mid))
-    # the unbroken run of rows from the hips down where the middle line is cloth
+
     series = []
     for y, hw, mid in rows:
         if mid:
@@ -310,8 +288,7 @@ def measure_skirt(base, pic, mp, valid, surf):
     hem = series[-1][0]
     n_rings = 7
     ring_y = np.linspace(hips_y + 0.01, hem, n_rings)
-    # the silhouette of a gown (train, slit, hands, tail) is not a clean skirt: a smooth flare from the hips to the hem instead, as wide at the hem
-    # as the lower part of the dress is (the middle of the widths of the lowest rows, within what a skirt can be)
+
     low = [hw for y, hw in series if y < hem + 0.35 * (hips_y - hem)]
     hem_w = float(np.median(low)) if low else series[-1][1]
     hem_w = float(np.clip(hem_w, hip_half * 1.1, 0.42))
@@ -319,18 +296,17 @@ def measure_skirt(base, pic, mp, valid, surf):
     ring_hw = hip_half * 1.05 + (hem_w - hip_half * 1.05) * (t ** 0.8)
     return {"y": ring_y, "hw": np.array(ring_hw), "chains": []}
 
-
 def build_skirt(base, mp, sk, pic, new_nodes, vert_offset):
     g = base.g
     J = base.pos
     centre = np.array([J("hips")[0], 0.0, J("hips")[2] + 0.0])
     ring_y, ring_hw = sk["y"], sk["hw"]
     nR, nA = len(ring_y), 28
-    M = 12  # chains of bones
+    M = 12
     hips_node = base.human["hips"]
     W = g.world_positions()
     hips_w = W[hips_node]
-    # bone chains: M chains with three bones each, hanging from the hips at the angles of the chain
+
     chain_nodes = []
     bone_levels = [1, nR // 2, nR - 1]
     for c in range(M):
@@ -356,7 +332,7 @@ def build_skirt(base, mp, sk, pic, new_nodes, vert_offset):
             normals.append(n / np.linalg.norm(n))
             px, py = mp.to_px(p[None, :])
             uvs.append([px[0] / pic.bgr.shape[1], py[0] / pic.bgr.shape[0]])
-            # weights: the two nearest chains by angle, and the bones above and below along the height
+
             pos = a / (2 * np.pi) * M
             c0 = int(np.floor(pos)) % M
             c1 = (c0 + 1) % M
@@ -366,7 +342,6 @@ def build_skirt(base, mp, sk, pic, new_nodes, vert_offset):
             def add(node, wt):
                 w[node] = w.get(node, 0.0) + wt
 
-            # level along the height: 0 at the waist ring (hips only), then the bones
             if r == 0:
                 add(hips_node, 1.0)
             else:
@@ -390,7 +365,6 @@ def build_skirt(base, mp, sk, pic, new_nodes, vert_offset):
             c, d2 = (r + 1) * nA + k, (r + 1) * nA + (k + 1) % nA
             tris += [[a, c, b], [b, c, d2]]
     return (np.array(verts), np.array(normals), np.array(uvs), np.array(joints), np.array(weights), np.array(tris))
-
 
 def add_leg_colliders(base):
     sa = base.g.doc["extensions"]["VRM"]["secondaryAnimation"]

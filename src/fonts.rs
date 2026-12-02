@@ -1,27 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Fonts for text layers: the two that come with the app, the ones installed on the computer, and the
-// font files you add to a project (they are kept inside the project, so it opens the same elsewhere).
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
-/// A font file kept inside a project.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct ProjectFont {
     pub name: String,
-    /// The .ttf or .otf file, as base64 text.
+
     pub data: String,
 }
 
 pub const SANS: &str = "Sans (comes with the app)";
 pub const MONO: &str = "Mono (comes with the app)";
 pub const DEFAULT: &str = SANS;
-/// Biggest font file we keep in a project or read from disk.
+
 pub const MAX_FONT_BYTES: usize = 12 << 20;
-/// Most fonts one project keeps.
+
 pub const MAX_PROJECT_FONTS: usize = 12;
 
 fn bundled(name: &str) -> Option<Arc<Vec<u8>>> {
@@ -41,7 +37,6 @@ fn bundled(name: &str) -> Option<Arc<Vec<u8>>> {
     b.get(name).cloned()
 }
 
-/// Folders where the computer keeps its fonts.
 fn system_dirs() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if cfg!(windows) {
@@ -84,7 +79,6 @@ fn scan(dir: &std::path::Path, depth: usize, out: &mut Vec<(String, PathBuf)>) {
     }
 }
 
-/// The fonts installed on this computer: (name, file). Looked up once.
 pub fn system_fonts() -> &'static Vec<(String, PathBuf)> {
     static S: OnceLock<Vec<(String, PathBuf)>> = OnceLock::new();
     S.get_or_init(|| {
@@ -98,8 +92,6 @@ pub fn system_fonts() -> &'static Vec<(String, PathBuf)> {
     })
 }
 
-/// A font as bytes: a project font first, then the ones that come with the app, then the installed ones.
-/// None when it can't be found or is not a usable font.
 pub fn load(name: &str, project: &[ProjectFont]) -> Option<Arc<Vec<u8>>> {
     static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<Vec<u8>>>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -125,12 +117,10 @@ pub fn load(name: &str, project: &[ProjectFont]) -> Option<Arc<Vec<u8>>> {
     found
 }
 
-/// Is this the bytes of a font we can read?
 pub fn usable(bytes: &[u8]) -> bool {
     bytes.len() <= MAX_FONT_BYTES && ttf_parser::Face::parse(bytes, 0).is_ok()
 }
 
-/// A font file picked by the user, ready to be kept in a project.
 pub fn project_font_from_file(path: &std::path::Path) -> Result<ProjectFont, String> {
     let len = std::fs::metadata(path).map_err(|e| format!("Can't open the font: {e}"))?.len() as usize;
     if len > MAX_FONT_BYTES {
@@ -172,7 +162,7 @@ mod tests {
         assert!(load("Mine", &[]).is_none(), "only inside the project that has it");
         let bad = ProjectFont { name: "Broken".into(), data: crate::brush::tipimage::base64_encode(b"not a font") };
         assert!(load("Broken", &[bad]).is_none());
-        // a picked file
+
         let dir = std::env::temp_dir().join(format!("seviath_font_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("good.ttf"), &*bytes).unwrap();

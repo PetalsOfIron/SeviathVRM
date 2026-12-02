@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// References in the Sub view (and a bigger pop-out window): add pictures, look at them in any
-// zoom/turn/mirror/gray, take colors with a click, make a palette, and lay one over the canvas.
-
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, CursorIcon, Event, FontId, Id, Mesh, MouseWheelUnit, Order, Painter, Pos2, Rect, RichText, Sense,
     Shape, Stroke, StrokeKind, Ui, Vec2, epaint::Vertex, pos2, vec2,
@@ -14,7 +11,6 @@ use crate::widgets;
 
 const PICTURES: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
 
-/// A textured quad with the given texture coordinates at its corners (TL, TR, BR, BL).
 fn quad(p: &Painter, tex: egui::TextureId, corners: [Pos2; 4], uvs: [Pos2; 4], tint: Color32) {
     let mut m = Mesh::with_texture(tex);
     for (pos, uv) in corners.iter().zip(uvs) {
@@ -42,7 +38,6 @@ impl DrawState {
         }
     }
 
-    /// Pictures dropped onto the window become references.
     pub(super) fn handle_dropped_files(&mut self, ctx: &egui::Context) {
         let (dropped, hovering) = ctx.input(|i| (i.raw.dropped_files.clone(), !i.raw.hovered_files.is_empty()));
         if hovering {
@@ -60,7 +55,7 @@ impl DrawState {
             let p = f.path().to_path_buf();
             let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
             if ["seviath", "psd", "clip", "ora", "kra"].contains(&ext.as_str()) {
-                self.open_requests.push(p); // project files open as documents
+                self.open_requests.push(p);
                 continue;
             }
             let ok = p.extension().map(|e| PICTURES.contains(&e.to_string_lossy().to_lowercase().as_str())).unwrap_or(false);
@@ -73,9 +68,8 @@ impl DrawState {
         self.add_reference_paths(&paths);
     }
 
-    /// The References tab: tools, the picture, and the thumbnails of all references.
     pub(super) fn references_panel(&mut self, ui: &mut Ui, w: f32, h: f32, big: bool) {
-        // ---- tools
+
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
             if widgets::chip(ui, "+ Add", false).help("Add pictures (or drop them onto the window)").clicked() {
@@ -153,7 +147,6 @@ impl DrawState {
         }
         ui.add_space(3.0);
 
-        // ---- the picture
         let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click_and_drag());
         if !big {
             self.ref_view_rect = Some(rect);
@@ -166,7 +159,7 @@ impl DrawState {
         if let Some(r) = self.refs.current_mut() {
             let shown = r.shown_size();
             let fit = ((rect.width() - 8.0) / shown.x).min((rect.height() - 8.0) / shown.y);
-            // wheel zooms at the pointer (and doesn't scroll the panel)
+
             if let Some(hp) = resp.hover_pos() {
                 let mut f = 1.0f32;
                 ctx.input(|i| {
@@ -214,7 +207,7 @@ impl DrawState {
                 }
             }
             if let Some(hp) = resp.hover_pos() {
-                // a loupe ring showing the color under the pointer
+
                 if let Some(c) = r.color_at((hp.x - shown_rect.left()) / shown_rect.width(), (hp.y - shown_rect.top()) / shown_rect.height()) {
                     p.circle_filled(hp + vec2(16.0, -16.0), 9.0, c);
                     p.circle_stroke(hp + vec2(16.0, -16.0), 9.0, Stroke::new(1.5, Color32::WHITE));
@@ -235,7 +228,6 @@ impl DrawState {
             self.hex = hex_of(c);
         }
 
-        // ---- thumbnails of all references
         if !self.refs.refs.is_empty() {
             ui.add_space(3.0);
             let mut select = None;
@@ -280,13 +272,12 @@ impl DrawState {
         }
     }
 
-    /// The bigger reference window ("Pop out").
     pub(super) fn reference_window(&mut self, ctx: &egui::Context) {
         if !self.ref_popout {
             return;
         }
         let mut open = true;
-        // fat grab zones on every side and corner, so resizing is easy to find and hit
+
         let saved = ctx.global_style().interaction.clone();
         ctx.global_style_mut(|st| {
             st.interaction.resize_grab_radius_side = 10.0;
@@ -307,7 +298,7 @@ impl DrawState {
             });
         ctx.global_style_mut(|st| st.interaction = saved);
         if let Some(r) = shown {
-            // a visible grip in every corner, and the edges light up when the pointer is near
+
             let rect = r.response.rect;
             self.ref_rect = rect;
             let p = ctx.layer_painter(egui::LayerId::new(Order::Foreground, Id::new("ref_grips")));
@@ -331,7 +322,6 @@ impl DrawState {
         self.ref_rect
     }
 
-    /// The current reference laid see-through over the page (fit inside it, turning with the view).
     pub(super) fn reference_overlay(&mut self, p: &Painter) {
         if !self.refs.overlay {
             return;

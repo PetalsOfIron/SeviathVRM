@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Color randomizer (plan §W1): believable colors, not rainbow noise. Palettes come from how real
-// things distribute value and chroma (skin gets warm shadows, foliage yellow-green lights, metals
-// stay low in chroma…), in OKLCh so mixes stay clean, and respect harmony rules. The same seed
-// always gives the same palette. Applying: flat, gradient, speckle, or recolor the flats of a
-// drawing while keeping the lineart and the shading.
-
 use eframe::egui::Color32;
 use rayon::prelude::*;
 
@@ -30,13 +24,13 @@ pub enum Intent {
 }
 
 struct Profile {
-    /// hue range in OKLCh degrees
+
     hue: (f32, f32),
-    /// how many degrees the hue turns in the darkest swatches (shadows get warmer, cooler…)
+
     dark_shift: f32,
-    /// lightness range
+
     l: (f32, f32),
-    /// the most chroma (reached in the middle values)
+
     chroma: f32,
 }
 
@@ -91,7 +85,6 @@ impl Harmony {
         (Harmony::Split, "Split", "One hue and the two beside its opposite."),
     ];
 
-    /// Degrees away from the base hue for swatch `i` of `n`.
     fn offset(self, i: usize, n: usize) -> f32 {
         match self {
             Harmony::Free => 0.0,
@@ -108,7 +101,6 @@ impl Harmony {
     }
 }
 
-/// A small seeded random number generator (xorshift).
 pub struct Rng(u64);
 
 impl Rng {
@@ -131,7 +123,7 @@ impl Rng {
 }
 
 fn lerp_hue(range: (f32, f32), t: f32) -> f32 {
-    // a range may wrap around 0 (330 to 70)
+
     let (a, mut b) = range;
     if b < a {
         b += 360.0;
@@ -139,7 +131,6 @@ fn lerp_hue(range: (f32, f32), t: f32) -> f32 {
     (a + (b - a) * t).rem_euclid(360.0)
 }
 
-/// `count` swatches (2..=8). A `Some` in `locked` stays exactly as it is.
 pub fn generate(intent: Intent, harmony: Harmony, seed: u32, count: usize, locked: &[Option<[u8; 3]>]) -> Vec<[u8; 3]> {
     let count = count.clamp(2, 8);
     let p = intent.profile();
@@ -147,15 +138,15 @@ pub fn generate(intent: Intent, harmony: Harmony, seed: u32, count: usize, locke
     let base = lerp_hue(p.hue, rng.next());
     (0..count)
         .map(|i| {
-            // draw the random numbers for every slot, so a locked swatch doesn't change the others
+
             let (j_l, j_h, j_c) = (rng.range(-0.03, 0.03), rng.range(-6.0, 6.0), rng.range(0.78, 1.0));
             if let Some(Some(c)) = locked.get(i) {
                 return *c;
             }
-            // values run dark to light along the palette
+
             let t = i as f32 / (count - 1) as f32;
             let l = (p.l.0 + (p.l.1 - p.l.0) * t + j_l).clamp(0.05, 0.97);
-            // chroma peaks in the middle values and fades toward black and white
+
             let bell = 1.0 - (2.0 * t - 1.0).powi(2) * 0.55;
             let c = p.chroma * bell * j_c;
             let h = (base + harmony.offset(i, count) + p.dark_shift * (1.0 - t) + j_h).rem_euclid(360.0);
@@ -164,14 +155,11 @@ pub fn generate(intent: Intent, harmony: Harmony, seed: u32, count: usize, locke
         .collect()
 }
 
-/// The palette as an evenly spaced gradient, turned by `angle` degrees (0 = top to bottom).
 pub fn palette_gradient(colors: &[[u8; 3]]) -> Gradient {
     let n = colors.len().max(2);
     let stops = colors.iter().enumerate().map(|(i, c)| Stop { pos: i as f32 / (n - 1) as f32, color: *c, alpha: 1.0 }).collect();
     Gradient { stops, shape: Shape::Linear, repeat: Repeat::None, smooth: true, dither: true, opacity: 1.0, blend: crate::doc::Blend::Normal }
 }
-
-// ---------- Applying ----------
 
 fn smooth(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
@@ -187,7 +175,6 @@ fn hash(x: i32, y: i32, seed: u32) -> f32 {
     (h & 0xFFFF) as f32 / 65535.0
 }
 
-/// Smooth value noise in 0..1 with features about `cell` pixels wide.
 fn noise(x: f32, y: f32, cell: f32, seed: u32) -> f32 {
     let (fx, fy) = (x / cell, y / cell);
     let (ix, iy) = (fx.floor(), fy.floor());
@@ -223,8 +210,6 @@ fn tile_keys(bounds: (i32, i32, i32, i32)) -> Vec<TileKey> {
     (y0.div_euclid(t)..=(y1 - 1).div_euclid(t)).flat_map(|ty| (x0.div_euclid(t)..=(x1 - 1).div_euclid(t)).map(move |tx| (tx, ty))).collect()
 }
 
-/// Speckle: the palette scattered as soft patches with a fine grain, like real pigment.
-/// `cell` is the size of the patches in pixels. Paints over the selection (or `bounds`).
 pub fn speckle(layer: &mut Layer, colors: &[[u8; 3]], sel: Option<&Selection>, bounds: (i32, i32, i32, i32), cell: f32, seed: u32) -> Vec<TileKey> {
     let lut = palette_gradient(colors).lut();
     let t = TILE as i32;
@@ -257,7 +242,7 @@ pub fn speckle(layer: &mut Layer, colors: &[[u8; 3]], sel: Option<&Selection>, b
                     if cov <= 0.0 {
                         continue;
                     }
-                    // big soft patches, a middle size and a fine grain
+
                     let n = noise(x as f32, y as f32, cell.max(2.0), seed) * 0.62
                         + noise(x as f32, y as f32, (cell * 0.35).max(1.5), seed ^ 0x55) * 0.26
                         + hash(x, y, seed ^ 0xAA) * 0.12;
@@ -276,7 +261,6 @@ pub fn speckle(layer: &mut Layer, colors: &[[u8; 3]], sel: Option<&Selection>, b
     commit(layer, results)
 }
 
-/// Biggest area (pixels) `recolor_flats` works on at once.
 pub const RECOLOR_MAX_PIXELS: usize = 40_000_000;
 
 fn find(parent: &mut [u32], mut x: u32) -> u32 {
@@ -287,9 +271,6 @@ fn find(parent: &mut [u32], mut x: u32) -> u32 {
     x
 }
 
-/// Recolor the flat areas of a drawing: lineart (dark pixels) is left alone; each connected area
-/// of similar colors takes one palette color, and keeps its shading (lighter and darker parts stay
-/// lighter and darker). Returns the changed tiles, or an error for areas that are too big.
 pub fn recolor_flats(layer: &mut Layer, colors: &[[u8; 3]], sel: Option<&Selection>, bounds: (i32, i32, i32, i32), seed: u32) -> Result<Vec<TileKey>, String> {
     let (x0, y0, x1, y1) = bounds;
     let (w, h) = ((x1 - x0).max(0) as usize, (y1 - y0).max(0) as usize);
@@ -302,7 +283,7 @@ pub fn recolor_flats(layer: &mut Layer, colors: &[[u8; 3]], sel: Option<&Selecti
     let img = crate::files::layer_rgba(layer, x0, y0, w as u32, h as u32);
     let raw = img.as_raw();
     let lab_of = |i: usize| rgb8_to_oklab([raw[i * 4], raw[i * 4 + 1], raw[i * 4 + 2]]);
-    // flat candidates: visible and not lineart
+
     let cand: Vec<bool> = (0..w * h).into_par_iter().map(|i| raw[i * 4 + 3] >= 24 && lab_of(i)[0] > 0.3).collect();
     let mut parent: Vec<u32> = (0..(w * h) as u32).collect();
     let near = |a: usize, b: usize| (0..3).all(|k| (raw[a * 4 + k] as i32 - raw[b * 4 + k] as i32).abs() <= 26);
@@ -322,7 +303,7 @@ pub fn recolor_flats(layer: &mut Layer, colors: &[[u8; 3]], sel: Option<&Selecti
             }
         }
     }
-    // area and average lightness of every region
+
     let mut area = vec![0u32; w * h];
     let mut sum_l = vec![0f32; w * h];
     let mut root_of = vec![u32::MAX; w * h];
@@ -335,7 +316,7 @@ pub fn recolor_flats(layer: &mut Layer, colors: &[[u8; 3]], sel: Option<&Selecti
         }
     }
     let swatches: Vec<[f32; 3]> = colors.iter().map(|c| lab_to_lch(rgb8_to_oklab(*c))).collect();
-    // biggest regions first, handing out the swatches in a shuffled order so neighbors differ
+
     let mut roots: Vec<u32> = (0..(w * h) as u32).filter(|&i| cand[i as usize] && root_of[i as usize] == i && area[i as usize] >= 40).collect();
     roots.sort_by_key(|&r| (std::cmp::Reverse(area[r as usize]), r));
     let mut order: Vec<usize> = (0..swatches.len()).collect();
@@ -385,7 +366,7 @@ pub fn recolor_flats(layer: &mut Layer, colors: &[[u8; 3]], sel: Option<&Selecti
                     let sw = swatches[*choice.get(&r).unwrap_or(&0)];
                     let lab = lab_of(idx);
                     let mean_l = sum_l[r as usize] / area[r as usize] as f32;
-                    // shading stays: this pixel's lightness relative to its region carries over
+
                     let l = (lab[0] + (sw[0] - mean_l)).clamp(0.04, 0.98);
                     let rgb = lch_to_rgb_fit([l, sw[1], sw[2]]);
                     let new = [rgb[0] * dst[3], rgb[1] * dst[3], rgb[2] * dst[3], dst[3]];
@@ -474,7 +455,7 @@ mod tests {
     #[test]
     fn recolor_keeps_lineart_and_shading() {
         let mut d = Document::new(200, 100);
-        // two flats separated by a black line, left one with a lighter right half (shading)
+
         let img = image::RgbaImage::from_fn(200, 100, |x, _| {
             if (96..104).contains(&x) {
                 image::Rgba([10, 10, 10, 255])
@@ -495,7 +476,7 @@ mod tests {
         let (a, b) = (out.get_pixel(10, 50).0, out.get_pixel(150, 50).0);
         assert_ne!(a, [220, 150, 130, 255]);
         assert_ne!(b, [120, 160, 220, 255]);
-        // one region = one color (the near-identical halves joined)
+
         let (a2, a3) = (out.get_pixel(10, 50).0, out.get_pixel(70, 50).0);
         assert!((a2[0] as i32 - a3[0] as i32).abs() < 12 && (a2[1] as i32 - a3[1] as i32).abs() < 12, "{a2:?} {a3:?}");
         assert_ne!((a[0], a[1], a[2]), (b[0], b[1], b[2]), "two neighbouring flats get different swatches");

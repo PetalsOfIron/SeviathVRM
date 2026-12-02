@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// "Hold to straighten" (port of the first app's shapes.ts): draw a shape by hand, keep the pen
-// still at the end, and it becomes a clean line, circle, ellipse, triangle, rectangle or polygon.
-
 use crate::vector::VPt;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -46,7 +43,6 @@ fn rdp(pts: &[VPt], eps: f32) -> Vec<VPt> {
     pts.iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| *p).collect()
 }
 
-/// Points every few pixels along straight edges; corners are doubled so curves through them stay sharp.
 fn edges(corners: &[P2], p: f32, closed: bool) -> Vec<VPt> {
     let mut list: Vec<P2> = corners.to_vec();
     if closed {
@@ -85,7 +81,6 @@ fn seg_dist(q: VPt, a: P2, b: P2) -> f32 {
     (q[0] - (a.0 + dx * t)).hypot(q[1] - (a.1 + dy * t))
 }
 
-/// What the drawn points look like. The clean shape, or None when it doesn't look like any shape.
 pub fn recognize(raw: &[VPt]) -> Option<(ShapeKind, Vec<VPt>)> {
     let mut pts: Vec<VPt> = Vec::with_capacity(raw.len());
     for (i, q) in raw.iter().enumerate() {
@@ -100,7 +95,7 @@ pub fn recognize(raw: &[VPt]) -> Option<(ShapeKind, Vec<VPt>)> {
     if len < 12.0 {
         return None;
     }
-    let p = pts.iter().map(|q| q[2]).sum::<f32>() / pts.len() as f32; // even pressure for clean shapes
+    let p = pts.iter().map(|q| q[2]).sum::<f32>() / pts.len() as f32;
     let (mut min_x, mut max_x, mut min_y, mut max_y) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
     for q in &pts {
         min_x = min_x.min(q[0]);
@@ -112,7 +107,6 @@ pub fn recognize(raw: &[VPt]) -> Option<(ShapeKind, Vec<VPt>)> {
     let (first, last) = (pts[0], *pts.last().unwrap());
     let gap = (last[0] - first[0]).hypot(last[1] - first[1]);
 
-    // open: a straight line?
     if gap > (size * 0.25).max(len * 0.12) {
         let (dx, dy) = (last[0] - first[0], last[1] - first[1]);
         let chord = dx.hypot(dy);
@@ -120,12 +114,11 @@ pub fn recognize(raw: &[VPt]) -> Option<(ShapeKind, Vec<VPt>)> {
         return (worst <= chord * 0.06 + 2.0).then(|| (ShapeKind::Line, edges(&[(first[0], first[1]), (last[0], last[1])], p, false)));
     }
 
-    // closed shapes
     let mut closed = pts.clone();
     closed.push(first);
     let perim: f32 = closed.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
     let mut corners = rdp(&closed, perim * 0.045);
-    // the start point is usually not a real corner: drop it if it lies on a straight edge
+
     if corners.len() > 3 {
         let (a, b, c) = (corners[corners.len() - 2], corners[0], corners[1]);
         let ab = (b[0] - a[0]).hypot(b[1] - a[1]);
@@ -137,7 +130,7 @@ pub fn recognize(raw: &[VPt]) -> Option<(ShapeKind, Vec<VPt>)> {
             corners.push(second);
         }
     }
-    let n = corners.len() - 1; // the last one repeats the first
+    let n = corners.len() - 1;
     let c2: Vec<P2> = corners.iter().map(|c| (c[0], c[1])).collect();
 
     let poly_err = |cs: &[P2]| {
@@ -166,7 +159,7 @@ pub fn recognize(raw: &[VPt]) -> Option<(ShapeKind, Vec<VPt>)> {
         return Some((ShapeKind::Triangle, edges(&c2[..3], p, true)));
     }
     if n == 4 {
-        // nearly right angles: a true rectangle, kept at the angle it was drawn
+
         let c4 = &c2[..4];
         let (mx, my) = (c4.iter().map(|c| c.0).sum::<f32>() / 4.0, c4.iter().map(|c| c.1).sum::<f32>() / 4.0);
         let ang = (c4[1].1 - c4[0].1).atan2(c4[1].0 - c4[0].0);

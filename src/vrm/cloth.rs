@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Cloth that sways: a skirt or a long coat is the part of the body that hangs away from the legs. A ring of chains of bones hangs from the
-// hips (spring bones, so a game or a tracking app swings them), the points of the body that are away from the legs follow those chains, and
-// the points next to the legs keep following the legs. Balls on the legs keep the cloth from going through them.
-
 use super::model::{Bone, Collider, Model3d, Spring};
 
 const CHAINS: usize = 12;
@@ -21,7 +17,6 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Add the swinging cloth. False when the character has no cloth hanging away from its legs (trousers, bare legs).
 pub fn add_cloth(model: &mut Model3d) -> bool {
     let (Some(hips), Some(lul), Some(rul), Some(lll), Some(rll), Some(lf), Some(rf)) = (
         model.bone("hips"),
@@ -41,19 +36,19 @@ pub fn add_cloth(model: &mut Model3d) -> bool {
     let legs: [[[f32; 3]; 3]; 2] = [[pos(lul), pos(lll), pos(lf)], [pos(rul), pos(rll), pos(rf)]];
     let leg_dist = |p: [f32; 3]| legs.iter().map(|l| dist_to_segment(p, l[0], l[1]).min(dist_to_segment(p, l[1], l[2]))).fold(f32::MAX, f32::min);
     let verts = model.parts[body].verts.clone();
-    // how thick a leg is here: the middle distance of the points of the lower leg (below the knee)
+
     let knee_y = (pos(lll)[1] + pos(rll)[1]) * 0.5;
     let mut lower: Vec<f32> = verts.iter().filter(|v| v[1] < knee_y && v[1] > ankle_y + 0.04).map(|v| leg_dist(*v)).collect();
     lower.sort_by(|a, b| a.total_cmp(b));
     let leg_r = if lower.len() > 50 { lower[lower.len() / 2] * 1.4 + 0.01 } else { 0.07 };
-    // the cloth: below the hips, and away from the legs
+
     let fall = |v: &[f32; 3]| ((hp[1] - v[1]) / 0.08).clamp(0.0, 1.0);
     let cloth_w: Vec<f32> = verts.iter().map(|v| if v[1] > hp[1] - 0.01 || v[1] < ankle_y + 0.03 { 0.0 } else { smooth(leg_r * 1.1, leg_r * 2.2, leg_dist(*v)) * fall(v) }).collect();
     let count = cloth_w.iter().filter(|w| **w > 0.5).count();
     if count < 120 {
         return false;
     }
-    // the size of the skirt: how far its points reach from the middle (the hips), and how low it hangs
+
     let mut reach: Vec<f32> = Vec::new();
     let mut low = hp[1];
     for (v, w) in verts.iter().zip(&cloth_w) {
@@ -66,7 +61,7 @@ pub fn add_cloth(model: &mut Model3d) -> bool {
     let hem_r = reach[reach.len() * 9 / 10].max(0.12);
     let top_r = (hem_r * 0.45).max(0.08);
     let drop = (hp[1] - low).max(0.12);
-    // the chains: a ring around the hips, every chain hangs down and flares out
+
     let mut joints3: Vec<Vec<[f32; 3]>> = Vec::new();
     for c in 0..CHAINS {
         let a = c as f32 / CHAINS as f32 * std::f32::consts::TAU;
@@ -80,7 +75,7 @@ pub fn add_cloth(model: &mut Model3d) -> bool {
             .collect();
         joints3.push(js);
     }
-    // the bones: the first joint of a chain is the top (on the hips), the others are bones that swing
+
     let mut bone_of: Vec<Vec<usize>> = Vec::new();
     for (ci, js) in joints3.iter().enumerate() {
         let mut parent = hips;
@@ -94,13 +89,13 @@ pub fn add_cloth(model: &mut Model3d) -> bool {
         model.springs.push(Spring { name: format!("cloth{ci}"), joints: idx.clone(), hit_radius: 0.02, stiffness: 0.45, gravity: 0.12, drag: 0.4 });
         bone_of.push(idx);
     }
-    // balls on the legs so the cloth does not go through them
+
     for (u, l) in [(lul, lll), (rul, rll)] {
         let (a, b) = (pos(u), pos(l));
         model.colliders.push(Collider { bone: u, offset: [0.0, 0.0, 0.0], radius: leg_r * 0.9 });
         model.colliders.push(Collider { bone: u, offset: [(b[0] - a[0]) * 0.5, (b[1] - a[1]) * 0.5, (b[2] - a[2]) * 0.5], radius: leg_r * 0.8 });
     }
-    // the weights: the cloth share of a point goes to the two nearest chains (and the two bones along them), the rest stays as it was
+
     let part = &mut model.parts[body];
     for i in 0..part.verts.len() {
         let w = cloth_w[i];

@@ -1,18 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Cuts an anime character out of its background with the anime segmentation model (skytnt/anime-seg, isnetis.onnx, Apache 2.0).
-#   python cutout.py --image in.png --out out.png
-# Prints one line of JSON: {"out": "<path>"} or {"error": "..."}.
 import argparse
 import glob
 import json
 import os
 import sys
 
-
 def fail(message):
     print(json.dumps({"error": message}))
     sys.exit(1)
-
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--image", required=True)

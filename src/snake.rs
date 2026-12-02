@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Snake artwork drawn with the painter, so it stays sharp at every UI scale:
-// the coiled-S logo, the snake divider under the top bar and the scale pattern behind the canvas.
-
 use std::f32::consts::{PI, TAU};
 
 use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2, pos2, vec2};
@@ -11,13 +8,11 @@ use crate::theme::{EMERALD, EMERALD_DEEP, GOLD, VENOM};
 const TONGUE: Color32 = Color32::from_rgb(222, 64, 86);
 const OUTLINE: Color32 = Color32::from_rgb(6, 12, 9);
 
-/// One shape of the logo (so the same drawing works on screen and in the app icon).
 pub enum Mark {
     Circle(Pos2, f32, Color32),
     Line(Pos2, Pos2, f32, Color32),
 }
 
-/// The SeviathStudio mark: a snake coiled into an "S", head on top with a forked tongue.
 pub fn logo_marks(center: Pos2, size: f32) -> Vec<Mark> {
     let mut m = Vec::new();
     let w = size * 0.40;
@@ -26,7 +21,7 @@ pub fn logo_marks(center: Pos2, size: f32) -> Vec<Mark> {
     let radius = |s: f32| size * (0.035 + 0.06 * (1.0 - s));
 
     let n = 56;
-    // Outline first, then the body from tail to head so the head ends on top.
+
     for i in (0..=n).rev() {
         let s = i as f32 / n as f32;
         m.push(Mark::Circle(spine(s), radius(s) + size * 0.018, OUTLINE));
@@ -36,12 +31,11 @@ pub fn logo_marks(center: Pos2, size: f32) -> Vec<Mark> {
         let band = (i / 5) % 2 == 0;
         m.push(Mark::Circle(spine(s), radius(s), if band { EMERALD } else { EMERALD_DEEP }));
         if i % 5 == 2 {
-            // Gold scale glint along the back.
+
             m.push(Mark::Circle(spine(s) + vec2(-radius(s) * 0.35, -radius(s) * 0.35), radius(s) * 0.28, GOLD));
         }
     }
 
-    // Head.
     let head = spine(0.0);
     let dir = (spine(0.0) - spine(0.03)).normalized();
     let side = vec2(-dir.y, dir.x);
@@ -51,12 +45,10 @@ pub fn logo_marks(center: Pos2, size: f32) -> Vec<Mark> {
     m.push(Mark::Circle(hc, hr, EMERALD));
     m.push(Mark::Circle(hc + dir * hr * 0.2 - side * hr * 0.15, hr * 0.55, VENOM.gamma_multiply(0.55)));
 
-    // Eye with a slit pupil.
     let eye = hc + dir * hr * 0.25 + side * hr * 0.45;
     m.push(Mark::Circle(eye, hr * 0.28, GOLD));
     m.push(Mark::Line(eye - dir * hr * 0.2, eye + dir * hr * 0.2, (hr * 0.1).max(1.0), OUTLINE));
 
-    // Forked tongue.
     let tw = (size * 0.025).max(1.0);
     let base = hc + dir * hr;
     let mid = base + dir * size * 0.10;
@@ -81,10 +73,9 @@ pub fn logo(p: &Painter, center: Pos2, size: f32) {
     }
 }
 
-/// The app icon as straight RGBA, `n`×`n`: the logo on a dark rounded tile with an emerald rim.
 pub fn icon_rgba(n: usize) -> Vec<u8> {
     let nf = n as f32;
-    let mut px = vec![[0.0f32; 4]; n * n]; // premultiplied
+    let mut px = vec![[0.0f32; 4]; n * n];
     let over = |px: &mut [f32; 4], c: Color32, cov: f32| {
         if cov <= 0.0 {
             return;
@@ -92,10 +83,10 @@ pub fn icon_rgba(n: usize) -> Vec<u8> {
         let a = c.a() as f32 / 255.0 * cov.min(1.0);
         let k = 1.0 - a;
         let ch = |v: u8| v as f32 / 255.0;
-        // Color32 colors are premultiplied; scale them by coverage
+
         *px = [ch(c.r()) * cov + px[0] * k, ch(c.g()) * cov + px[1] * k, ch(c.b()) * cov + px[2] * k, a + px[3] * k];
     };
-    // rounded tile
+
     let (rad, inset) = (nf * 0.22, nf * 0.04);
     let tile = Rect::from_min_max(pos2(inset, inset), pos2(nf - inset, nf - inset));
     for y in 0..n {
@@ -138,7 +129,6 @@ pub fn icon_rgba(n: usize) -> Vec<u8> {
     out
 }
 
-/// A thin snake slithering along the bottom edge of a bar, head at the right.
 pub fn divider(p: &Painter, rect: Rect) {
     let y = rect.bottom() - 2.5;
     let amp = 1.6;
@@ -153,7 +143,6 @@ pub fn divider(p: &Painter, rect: Rect) {
     }
     p.add(Shape::line(pts, Stroke::new(1.4, EMERALD.gamma_multiply(0.55))));
 
-    // Gold scales on every crest.
     let mut k = (x0 / period).ceil();
     while k * period < x1 {
         let cx = k * period + period * 0.25;
@@ -167,7 +156,6 @@ pub fn divider(p: &Painter, rect: Rect) {
     p.line_segment([head + vec2(3.0, 0.0), head + vec2(7.0, 0.0)], Stroke::new(0.9, TONGUE));
 }
 
-/// Overlapping scales, very faint, used behind the canvas.
 pub fn scales(p: &Painter, rect: Rect, color: Color32) {
     let p = p.with_clip_rect(rect);
     let sx = 28.0;
@@ -188,7 +176,6 @@ pub fn scales(p: &Painter, rect: Rect, color: Color32) {
     }
 }
 
-/// Points along a circle arc (angles in radians, screen y down).
 pub fn arc(c: Pos2, r: f32, a0: f32, a1: f32, n: usize) -> Vec<Pos2> {
     (0..=n)
         .map(|i| {
@@ -207,8 +194,6 @@ fn rotate(v: Vec2, a: f32) -> Vec2 {
 mod tests {
     use super::*;
 
-    /// Writes assets/seviath.ico (16–256 px) and assets/icon.png from the logo.
-    /// Run after changing the logo: `cargo test --release write_app_icon`
     #[test]
     fn write_app_icon() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
@@ -221,7 +206,7 @@ mod tests {
             .collect();
         let f = std::fs::File::create(dir.join("seviath.ico")).unwrap();
         image::codecs::ico::IcoEncoder::new(f).encode_images(&frames).unwrap();
-        // the tile is opaque in the middle, transparent in the corners
+
         let px = icon_rgba(64);
         assert_eq!(px[(32 * 64 + 32) * 4 + 3], 255);
         assert_eq!(px[3], 0);

@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The timeline of the Draw tab: frame by frame animation with every layer as a frame, laid out as a strip of frames with their pictures and how long each one is
-// held. It works on the first cel track (a folder of drawings and the frames they are shown at); "Frames from the layers" makes one from the layers you have.
-
 use eframe::egui::{self, Color32, Margin, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 
 use super::SeviathApp;
@@ -13,7 +10,7 @@ const CELL_W: f32 = 92.0;
 const THUMB_H: f32 = 62.0;
 
 impl SeviathApp {
-    /// The timeline at the bottom of the Draw tab: a thin strip with a button when it is closed, the frames and their buttons when it is open.
+
     pub(super) fn draw_timeline(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         if !self.rigs.anim.timeline {
@@ -27,7 +24,6 @@ impl SeviathApp {
         self.anim_flush(&ctx);
     }
 
-    /// Playing: the frame moves on and the layers of that frame are shown.
     fn timeline_playback(&mut self, ctx: &egui::Context) {
         if self.rigs.anim.playing {
             let dt = ctx.input(|i| i.unstable_dt).clamp(0.0, 0.1);
@@ -43,7 +39,6 @@ impl SeviathApp {
         }
     }
 
-    /// Go to a frame: its drawing is shown and picked to draw on.
     fn timeline_go(&mut self, f: u32) {
         let last = self.draw.doc.rig.anim.length.saturating_sub(1);
         let f = f.min(last);
@@ -180,7 +175,6 @@ impl SeviathApp {
         }
     }
 
-    /// One frame for every layer: the bottom one first. Folders, the paper and the layers a rig draws are left out.
     pub(super) fn timeline_from_layers(&mut self) {
         let rigged: std::collections::HashSet<u64> = self.draw.doc.rig.meshes.iter().map(|m| m.layer).collect();
         let ids: Vec<u64> = self.draw.doc.layers.iter().rev().filter(|l| matches!(l.kind, LayerKind::Raster | LayerKind::Vector) && l.parent.is_none() && !rigged.contains(&l.id)).map(|l| l.id).collect();
@@ -203,7 +197,6 @@ impl SeviathApp {
         self.timeline_go(0);
     }
 
-    /// A new drawing (empty, or a copy of the one that shows here) after the last frame of the first track; made if there is no track yet.
     pub(super) fn timeline_new_frame(&mut self, copy: bool) {
         let cur = self.rigs.anim.frame.round().max(0.0) as u32;
         let shown = self.draw.doc.rig.anim.cel_tracks.first().and_then(|t| t.shown_at(cur));
@@ -218,7 +211,7 @@ impl SeviathApp {
             layer.rev += 1;
         }
         layer.visible = false;
-        // above the drawing it follows, or on top of everything for the first one
+
         let above = doc.rig.anim.cel_tracks.first().and_then(|t| t.cels.last().copied()).or(doc.layers.first().map(|l| l.id)).unwrap_or(0);
         let id = doc.insert_layer(layer, above);
         doc.mark_all_dirty();
@@ -240,7 +233,6 @@ impl SeviathApp {
         self.timeline_go(start);
     }
 
-    /// The frame under the playhead is held `by` steps longer (or shorter): the frames after it move.
     fn timeline_hold(&mut self, by: i32) {
         let cur = self.rigs.anim.frame.round().max(0.0) as u32;
         let Some(ei) = self.draw.doc.rig.anim.cel_tracks.first().and_then(|t| t.exposure_at(cur)) else { return };
@@ -260,7 +252,6 @@ impl SeviathApp {
         self.rigs.anim.applied = None;
     }
 
-    /// The frame under the playhead is taken out and the ones after it move up; its layer stays.
     fn timeline_remove_frame(&mut self) {
         let cur = self.rigs.anim.frame.round().max(0.0) as u32;
         let Some(ei) = self.draw.doc.rig.anim.cel_tracks.first().and_then(|t| t.exposure_at(cur)) else { return };

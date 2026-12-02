@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Gradients (port of the first app's gradient.ts): color stops with opacity, five shapes
-// (linear, radial, angle, diamond, mirrored), repeat modes, blending in OKLab so the middle stays
-// clean, a little dither against banding, applying to a layer with any blend mode, the gradient
-// map (lightness → gradient colors) and colors along a brush stroke.
-
 use eframe::egui::{Color32, ColorImage, Pos2};
 use rayon::prelude::*;
 
@@ -14,10 +9,10 @@ use crate::select::Selection;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Stop {
-    /// 0..1 along the gradient
+
     pub pos: f32,
     pub color: [u8; 3],
-    /// 0..1
+
     pub alpha: f32,
 }
 
@@ -56,11 +51,11 @@ pub struct Gradient {
     pub stops: Vec<Stop>,
     pub shape: Shape,
     pub repeat: Repeat,
-    /// Blend the colors in OKLab (clean middle) instead of plain RGB.
+
     pub smooth: bool,
-    /// A tiny noise so smooth gradients show no bands.
+
     pub dither: bool,
-    /// 0..1
+
     pub opacity: f32,
     pub blend: Blend,
 }
@@ -83,7 +78,6 @@ fn stop(pos: f32, hex: u32, alpha: f32) -> Stop {
     Stop { pos, color: [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8], alpha }
 }
 
-/// Ready-made stop sets. The first two come from your two colors.
 pub fn presets(primary: [u8; 3], secondary: [u8; 3]) -> Vec<(&'static str, Vec<Stop>)> {
     vec![
         ("Main to clear", vec![Stop { pos: 0.0, color: primary, alpha: 1.0 }, Stop { pos: 1.0, color: primary, alpha: 0.0 }]),
@@ -104,7 +98,6 @@ pub fn presets(primary: [u8; 3], secondary: [u8; 3]) -> Vec<(&'static str, Vec<S
 
 const LUT_SIZE: usize = 1024;
 
-/// The gradient sampled 1024 times: fast enough to color every pixel of a big canvas.
 pub struct Lut {
     v: Vec<[f32; 4]>,
     repeat: Repeat,
@@ -122,7 +115,7 @@ fn wrap(t: f32, repeat: Repeat) -> f32 {
 }
 
 impl Lut {
-    /// Color (not premultiplied, 0..1) and alpha at `t`; `t` is wrapped by the repeat mode.
+
     #[inline]
     pub fn at(&self, t: f32) -> [f32; 4] {
         let i = (wrap(t, self.repeat) * (LUT_SIZE - 1) as f32).round() as usize;
@@ -137,7 +130,6 @@ impl Gradient {
         s
     }
 
-    /// Color at `t` (0..1): [r, g, b, alpha], not premultiplied.
     pub fn color_at(&self, t: f32) -> [f32; 4] {
         let s = self.sorted();
         if s.is_empty() {
@@ -161,7 +153,7 @@ impl Gradient {
         let (a, b) = (s[i], s[i + 1]);
         let u = if b.pos > a.pos { (t - a.pos) / (b.pos - a.pos) } else { 0.0 };
         let alpha = a.alpha + (b.alpha - a.alpha) * u;
-        // a fully clear stop takes the other stop's color, so fading out never turns gray
+
         let (ca, cb) = (rgb(if a.alpha <= 0.0 { b.color } else { a.color }), rgb(if b.alpha <= 0.0 { a.color } else { b.color }));
         if !self.smooth {
             return [ca[0] + (cb[0] - ca[0]) * u, ca[1] + (cb[1] - ca[1]) * u, ca[2] + (cb[2] - ca[2]) * u, alpha];
@@ -176,7 +168,6 @@ impl Gradient {
         Lut { v, repeat: self.repeat }
     }
 
-    /// Position along the gradient (not yet wrapped) of the canvas point `(x, y)`.
     pub fn t_at(&self, p0: Pos2, p1: Pos2, x: f32, y: f32) -> f32 {
         let (dx, dy) = (p1.x - p0.x, p1.y - p0.y);
         let len2 = (dx * dx + dy * dy).max(1e-6);
@@ -199,7 +190,6 @@ impl Gradient {
         }
     }
 
-    /// The gradient at a pixel: [r, g, b, alpha], not premultiplied, with the dither noise.
     #[inline]
     fn pixel(&self, lut: &Lut, p0: Pos2, p1: Pos2, x: i32, y: i32) -> [f32; 4] {
         let mut c = lut.at(self.t_at(p0, p1, x as f32 + 0.5, y as f32 + 0.5));
@@ -212,7 +202,6 @@ impl Gradient {
         c
     }
 
-    /// A small picture of the gradient over `bounds` (x0, y0, x1, y1), for the live preview.
     pub fn preview(&self, p0: Pos2, p1: Pos2, bounds: (i32, i32, i32, i32), sel: Option<&Selection>, max_side: usize) -> ColorImage {
         let (x0, y0, x1, y1) = bounds;
         let (bw, bh) = ((x1 - x0).max(1) as f32, (y1 - y0).max(1) as f32);
@@ -233,8 +222,6 @@ impl Gradient {
         ColorImage::new([w, h], px)
     }
 
-    /// Put the gradient onto a layer inside `bounds` (clipped to the canvas), limited by the
-    /// selection, using the gradient's opacity and blend mode. Returns the tiles that changed.
     pub fn apply(&self, layer: &mut Layer, p0: Pos2, p1: Pos2, sel: Option<&Selection>, bounds: (i32, i32, i32, i32)) -> Vec<TileKey> {
         let (x0, y0, x1, y1) = bounds;
         if x1 <= x0 || y1 <= y0 {
@@ -292,8 +279,6 @@ impl Gradient {
         commit(layer, results)
     }
 
-    /// Gradient map: every existing pixel takes the gradient color for its lightness (dark = the
-    /// start of the gradient, light = the end). Alpha is kept.
     pub fn map_lightness(&self, layer: &mut Layer, sel: Option<&Selection>, bounds: (i32, i32, i32, i32)) -> Vec<TileKey> {
         let (x0, y0, x1, y1) = bounds;
         let t = TILE as i32;
@@ -343,7 +328,6 @@ impl Gradient {
         commit(layer, results)
     }
 
-    /// Colors along a brush stroke, `length` canvas pixels for one pass of the gradient.
     pub fn along_stroke(&self, length: f32) -> StrokeGradient {
         let stops: Vec<f32> = self.sorted().iter().map(|s| s.pos).collect();
         StrokeGradient { lut: self.lut(), stops, length: length.max(1.0), repeat: self.repeat }
@@ -358,11 +342,10 @@ pub struct StrokeGradient {
 }
 
 impl StrokeGradient {
-    /// The color (0..1) and opacity (0..1) after `d` pixels of stroke.
+
     pub fn at(&self, d: f32) -> ([f32; 3], f32) {
         let mut t = wrap(d / self.length, self.repeat);
-        // along a stroke each color holds for a while before it blends into the next, so every
-        // color gets a fair share of the line (two colors are about half and half)
+
         for w in self.stops.windows(2) {
             let (a, b) = (w[0], w[1]);
             if t >= a && t <= b && b > a {
@@ -394,7 +377,6 @@ fn commit(layer: &mut Layer, results: Vec<(TileKey, Vec<Color32>)>) -> Vec<TileK
     out
 }
 
-/// A cheap repeatable noise in 0..1 for dithering.
 #[inline]
 fn hash2(x: i32, y: i32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77);
@@ -476,7 +458,7 @@ mod tests {
         let p = img.get_pixel(50, 50).0;
         assert!(p[0] >= 250 && p[3] == 128, "{p:?}");
         assert_eq!(img.get_pixel(200, 50).0[3], 0, "outside the selection");
-        // Multiply over existing paint darkens it
+
         let mut base = Document::new(64, 64);
         let red = image::RgbaImage::from_pixel(64, 64, image::Rgba([200, 100, 50, 255]));
         base.layers[0].tiles = crate::files::tiles_from_rgba(&red, 0, 0, 64, 64);

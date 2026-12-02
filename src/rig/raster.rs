@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A software renderer for rig previews: draws each layer through its (moved) triangle mesh, looking the pixels up at the
-// rest position. Normal blending only. Rows are split between the CPU's threads.
-
 use eframe::egui::Color32;
 use rayon::prelude::*;
 
 use crate::doc::{Layer, TILE};
 use crate::files::layer_bounds;
 
-/// Where it is inside the black outline of a part (the line layers of the part, filled from outside): 1 inside and not on the line.
 struct Inside {
     x0: i32,
     y0: i32,
@@ -27,7 +23,6 @@ impl Inside {
     }
 }
 
-/// The inside of the outline drawn by the layers of the part whose name says "line". None when there is no closed outline.
 fn inside_of_outline(doc: &crate::doc::Document, part: crate::parts::Part) -> Option<Inside> {
     let lines: Vec<&Layer> = doc.layers.iter().filter(|x| x.part == Some(part) && !x.clip && x.visible && x.name.to_lowercase().contains("line")).collect();
     let mut bounds: Option<(i32, i32, i32, i32)> = None;
@@ -56,7 +51,7 @@ fn inside_of_outline(doc: &crate::doc::Document, part: crate::parts::Part) -> Op
             }
         }
     }
-    // fill from the border over everything that is not the line
+
     let mut outside = vec![false; w * h];
     let mut stack: Vec<usize> = Vec::new();
     for x in 0..w {
@@ -87,7 +82,7 @@ fn inside_of_outline(doc: &crate::doc::Document, part: crate::parts::Part) -> Op
         }
     }
     let cells: Vec<bool> = (0..w * h).map(|i| !outside[i] && !line[i]).collect();
-    // an outline with a gap lets the fill in: then there is nothing to go by
+
     let inner = cells.iter().filter(|c| **c).count();
     if std::env::var("TAGS").is_ok() {
         eprintln!("   outline of {:?}: {} layers, inside {} of {} cells", part, lines.len(), inner, w * h);
@@ -98,7 +93,6 @@ fn inside_of_outline(doc: &crate::doc::Document, part: crate::parts::Part) -> Op
     Some(Inside { x0, y0, w, h, cells })
 }
 
-/// A layer's pixels in one piece (premultiplied, 0..1), over its bounding box.
 pub struct LayerTex {
     pub x0: i32,
     pub y0: i32,
@@ -134,12 +128,9 @@ impl LayerTex {
         Some(LayerTex { x0, y0, w, h, px })
     }
 
-    /// The texture of a layer of the document as it looks: a layer that is clipped to the layer below it (a shade on a base) shows only
-    /// where that layer has pixels. The layer in the file keeps its clipping; only this picture is cut.
     pub fn of_in(doc: &crate::doc::Document, l: &Layer) -> Option<LayerTex> {
         let mut t = LayerTex::of(l, doc.w, doc.h)?;
-        // a layer that is cut to parts (the skin patch that hides the inside of the mouth: cut to the face and to the inside of the mouth),
-        // so it never lies outside them
+
         for to in doc.rig.clip_to.iter().filter(|(id, _)| *id == l.id).map(|c| c.1) {
             let faces: Vec<&Layer> = doc.layers.iter().filter(|x| x.id != l.id && x.part == Some(to) && !x.clip && x.visible && !x.name.to_lowercase().contains("line")).collect();
             if faces.is_empty() {
@@ -158,8 +149,7 @@ impl LayerTex {
                     mask[y * t.w + x] = faces.iter().map(|f| f.tiles.get(&(px.div_euclid(tt), py.div_euclid(tt))).map(|b| b[(py.rem_euclid(tt) * tt + px.rem_euclid(tt)) as usize].a() as f32 / 255.0).unwrap_or(0.0)).fold(0.0, f32::max);
                 }
             }
-            // the face: a little inside it, so the patch never hangs out when the head turns; the mouth: a little wider than the inside, so the
-            // soft edge of the patch is kept
+
             let grow = to != crate::parts::Part::Face;
             let r = ((t.w.max(t.h) as f32 * if grow { 0.05 } else { 0.035 }) as usize).max(2);
             let pass = |src: &[f32], horizontal: bool| -> Vec<f32> {
@@ -206,7 +196,6 @@ impl LayerTex {
         Some(t)
     }
 
-    /// A texture from a picture that covers the page (not premultiplied).
     pub fn from_rgba(img: &image::RgbaImage) -> LayerTex {
         let (w, h) = (img.width() as usize, img.height() as usize);
         let px = img
@@ -219,7 +208,6 @@ impl LayerTex {
         LayerTex { x0: 0, y0: 0, w, h, px }
     }
 
-    /// The picture as ordinary (not premultiplied) pixels.
     pub fn to_rgba(&self) -> image::RgbaImage {
         let mut img = image::RgbaImage::new(self.w.max(1) as u32, self.h.max(1) as u32);
         for (i, p) in self.px.iter().enumerate() {
@@ -233,12 +221,10 @@ impl LayerTex {
         img
     }
 
-    /// How solid a texel is (0..1).
     pub fn alpha_at(&self, x: usize, y: usize) -> f32 {
         self.px.get(y * self.w + x).map(|p| p[3]).unwrap_or(0.0)
     }
 
-    /// Bilinear lookup at a page position; see-through outside.
     fn sample(&self, x: f32, y: f32) -> [f32; 4] {
         let (fx, fy) = (x - self.x0 as f32 - 0.5, y - self.y0 as f32 - 0.5);
         let (ix, iy) = (fx.floor(), fy.floor());
@@ -260,25 +246,21 @@ impl LayerTex {
     }
 }
 
-/// One layer to draw: its pixels, its mesh at rest and where the mesh is now.
 pub struct Item<'a> {
     pub tex: &'a LayerTex,
     pub rest: &'a [[f32; 2]],
     pub now: Vec<[f32; 2]>,
     pub tris: &'a [[u32; 3]],
-    /// 0..1
+
     pub opacity: f32,
-    /// How it is put on what is under it (Multiply for a shadow, Screen for a glow...).
+
     pub blend: crate::doc::Blend,
 }
 
-/// Draw the items (bottom first) into a `w` x `h` picture, `scale` pixels per page pixel.
-/// `backdrop` is what shows through (None = see-through).
 pub fn render(items: &[Item], w: usize, h: usize, scale: f32, backdrop: Option<Color32>) -> Vec<Color32> {
     render_with(items, &[], &[], w, h, scale, backdrop)
 }
 
-/// The pixels of one triangle of an item inside the band of rows `by0..by0 + nrows`: `f(row in band, x, picture value)` for each.
 fn raster_tri(it: &Item, t: [u32; 3], y0: f32, y1: f32, scale: f32, w: usize, by0: usize, nrows: usize, f: &mut dyn FnMut(usize, usize, [f32; 4])) {
     let s = |i: u32| {
         let v = it.now[i as usize];
@@ -300,7 +282,7 @@ fn raster_tri(it: &Item, t: [u32; 3], y0: f32, y1: f32, scale: f32, w: usize, by
     let x_hi = (maxx.ceil() as i32).min(w as i32 - 1);
     let y_lo = (y0.floor() as i32).max(by0 as i32);
     let y_hi = (y1.ceil() as i32).min((by0 + nrows) as i32 - 1);
-    // a pixel on a shared edge belongs to one triangle only (the top-left rule)
+
     let owns = |wv: f32, dx: f32, dy: f32| wv > 0.0 || (wv == 0.0 && (dy > 0.0 || (dy == 0.0 && dx < 0.0)));
     for y in y_lo..=y_hi {
         for x in x_lo..=x_hi {
@@ -322,12 +304,9 @@ fn raster_tri(it: &Item, t: [u32; 3], y0: f32, y1: f32, scale: f32, w: usize, by
     }
 }
 
-/// Like `render`, and some items are cut live to the shape of a mask: `clips` pairs an item with a mask (an index into `masks`, items
-/// that are not drawn themselves, only their see-through shape counts). The mask moves with the rig, so what is cut to it never lies
-/// outside it, however the head turns.
 #[allow(clippy::too_many_arguments)]
 pub fn render_with(items: &[Item], masks: &[Item], clips: &[(usize, usize)], w: usize, h: usize, scale: f32, backdrop: Option<Color32>) -> Vec<Color32> {
-    // the screen rows of every triangle, once
+
     struct Prep {
         item: usize,
         tri: usize,
@@ -351,7 +330,7 @@ pub fn render_with(items: &[Item], masks: &[Item], clips: &[(usize, usize)], w: 
     out.par_chunks_mut(w * band).enumerate().for_each(|(bi, rows)| {
         let (by0, nrows) = (bi * band, rows.len() / w);
         let mut acc: Vec<[f32; 4]> = vec![[0.0; 4]; w * nrows];
-        // how much of this band every mask covers, made when an item needs it
+
         let mut cover: Vec<Option<Vec<f32>>> = vec![None; masks.len()];
         for p in &preps {
             if p.y1 < by0 as f32 - 1.0 || p.y0 > (by0 + nrows) as f32 + 1.0 {
@@ -405,8 +384,6 @@ pub fn render_with(items: &[Item], masks: &[Item], clips: &[(usize, usize)], w: 
     out
 }
 
-/// The picture of the inside of the outline of a part (the lines of the part, filled from outside): white where it is inside and not on the
-/// line, over the box of the outline. The mask for the live cut of what must stay inside a face.
 pub fn outline_mask(doc: &crate::doc::Document, part: crate::parts::Part) -> Option<LayerTex> {
     let g = inside_of_outline(doc, part)?;
     let mut px = vec![[0.0f32; 4]; g.w * g.h];
@@ -424,7 +401,6 @@ mod tests {
     use crate::doc::{Document, LayerKind};
     use crate::rig::{Kind, Rig, Values};
 
-    /// A layer with a solid rectangle (x0..x1, y0..y1) in the given color.
     fn rect_layer(d: &mut Document, x0: i32, y0: i32, x1: i32, y1: i32, c: Color32) -> Layer {
         let mut l = d.new_layer("R", LayerKind::Raster);
         let t = TILE as i32;
@@ -466,7 +442,7 @@ mod tests {
     fn a_rotation_moves_the_picture() {
         let mut d = Document::new(200, 200);
         let blue = Color32::from_rgb(20, 60, 220);
-        // a bar to the right of the pivot (100,100): after a 90 degree turn it is below the pivot
+
         let l = rect_layer(&mut d, 120, 96, 180, 104, blue);
         let tex = LayerTex::of(&l, 200, 200).unwrap();
         let (v, t) = quad(120.0, 96.0, 180.0, 104.0);
@@ -523,14 +499,14 @@ mod tests {
         let white = rect_layer(&mut d, 0, 0, 100, 100, Color32::WHITE);
         let (tp, tm) = (LayerTex::of(&patch, 100, 100).unwrap(), LayerTex::of(&white, 100, 100).unwrap());
         let (v, t) = quad(0.0, 0.0, 100.0, 100.0);
-        // the mask has moved to the right by 50: the patch shows only on the right half
+
         let moved: Vec<[f32; 2]> = v.iter().map(|p| [p[0] + 50.0, p[1]]).collect();
         let items = [Item { tex: &tp, rest: &v, now: v.clone(), tris: &t, opacity: 1.0, blend: crate::doc::Blend::Normal }];
         let masks = [Item { tex: &tm, rest: &v, now: moved, tris: &t, opacity: 1.0, blend: crate::doc::Blend::Normal }];
         let out = render_with(&items, &masks, &[(0, 0)], 100, 100, 1.0, None);
         assert_eq!(out[50 * 100 + 25].a(), 0, "left half: outside the mask");
         assert_eq!(out[50 * 100 + 75].a(), 255, "right half: inside the mask");
-        // with no cut it is everywhere
+
         let free = render_with(&items, &masks, &[], 100, 100, 1.0, None);
         assert_eq!(free[50 * 100 + 25].a(), 255);
     }

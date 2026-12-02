@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Effects part of the layer panel (shadow, glow, outline, overlays on a pixel layer) and the
-// settings of an adjustment layer. Everything here is non-destructive: see effects.rs.
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Color32, RichText, Ui};
 
@@ -42,7 +39,6 @@ fn color(ui: &mut Ui, label: &str, c: &mut [u8; 3]) {
     });
 }
 
-/// The controls of one effect.
 fn effect_controls(ui: &mut Ui, e: &mut FxKind) {
     match e {
         FxKind::Shadow { color: c, opacity, dx, dy, blur, spread } => {
@@ -85,7 +81,7 @@ fn effect_controls(ui: &mut Ui, e: &mut FxKind) {
 }
 
 impl DrawState {
-    /// New adjustment layer above the selected layer.
+
     pub fn add_adjustment(&mut self, id: &str) {
         let Some(a) = Adjust::new(id) else { return };
         let mut l = self.doc.new_layer(a.label(), LayerKind::Adjust);
@@ -94,7 +90,6 @@ impl DrawState {
         self.doc.mark_all_dirty();
     }
 
-    /// New depth layer above the selected layer: paint white for near, black for far.
     pub fn add_depth_layer(&mut self) {
         let mut l = self.doc.new_layer("Depth", LayerKind::Raster);
         l.depth = true;
@@ -102,7 +97,6 @@ impl DrawState {
         self.doc.mark_all_dirty();
     }
 
-    /// New material layer above the selected layer.
     pub fn add_material_layer(&mut self) {
         let mut l = self.doc.new_layer("Material", LayerKind::Raster);
         l.material = Some(crate::material::presets().remove(1));
@@ -110,7 +104,6 @@ impl DrawState {
         self.doc.mark_all_dirty();
     }
 
-    /// New shadow, glow or rays layer above the selected layer.
     pub fn add_light_effect(&mut self, kind: crate::lightfx::LightKind) {
         let mut l = self.doc.new_layer(kind.name(), LayerKind::Raster);
         l.lightfx = Some(crate::lightfx::LightFx::new(kind));
@@ -118,7 +111,6 @@ impl DrawState {
         self.doc.mark_all_dirty();
     }
 
-    /// New light layer above the selected layer.
     pub fn add_light_layer(&mut self) {
         let mut l = self.doc.new_layer("Light", LayerKind::Light);
         l.light = Some(Light::default());
@@ -126,7 +118,6 @@ impl DrawState {
         self.doc.mark_all_dirty();
     }
 
-    /// The light's position: drag the dot inside the disc (middle = straight above, edge = low).
     fn light_pad(ui: &mut Ui, dir: &mut [f32; 2]) {
         let size = 120.0;
         let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click_and_drag());
@@ -149,7 +140,6 @@ impl DrawState {
         resp.help("Drag the sun. The middle is straight above the drawing, the edge is low and from the side.");
     }
 
-    /// Effects of the selected pixel layer, or the settings of the selected adjustment layer.
     pub(super) fn effects_section(&mut self, ui: &mut Ui) {
         let Some(i) = self.doc.index_of(self.active) else { return };
         if matches!(self.doc.layers[i].kind, LayerKind::Raster | LayerKind::Vector) && self.doc.layers[i].lightfx.is_none() {
@@ -182,7 +172,7 @@ impl DrawState {
                 }
                 ui.label(RichText::new("Changes everything below it in the same folder. Hide or delete it to go back.").size(11.0).color(TEXT_DIM));
                 if now != adj {
-                    // the layer's name follows the adjustment while it still has the default name
+
                     if layer.name == adj.label() {
                         layer.name = now.label().to_owned();
                     }

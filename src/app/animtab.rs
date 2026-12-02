@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Animate tab: a timeline under the picture of the character. Tracks move the sliders of the rig (and how see-through or shown a
-// layer is) over time with keys; the playhead plays them at a frame rate (physics swings with it), a slider moved while Auto key is on
-// makes a key, and the animation can be saved as a PNG sequence, a GIF or an MP4.
-
 use crate::widgets::HelpExt;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -39,7 +35,7 @@ struct ExportJob {
     mp4: Option<crate::recorder::Writer>,
     base_values: crate::rig::Values,
     error: Option<String>,
-    /// The pictures of a sprite sheet, collected until the last frame.
+
     sheet: Vec<image::RgbaImage>,
 }
 
@@ -50,9 +46,9 @@ pub struct AnimUi {
     pub(super) applied: Option<f32>,
     pub sel: Option<(usize, usize)>,
     pub sel_track: Option<usize>,
-    /// The rows that are ticked (Shift or Ctrl and a click on a row): the ids of their tracks. The row buttons work on these.
+
     pub rows: Vec<u32>,
-    /// Keys that were copied: for every track its target, its name and its keys counted from the start of the part that plays.
+
     pub clip: Vec<(Target, String, Vec<crate::anim::Key>)>,
     pub zoom: f32,
     pub scroll: f32,
@@ -66,26 +62,26 @@ pub struct AnimUi {
     pub export_transparent: bool,
     pub export_cols: u32,
     job: Option<ExportJob>,
-    /// What the layers looked like before the animation moved them, to put back when it stops.
+
     pub(super) base: Option<HashMap<u64, (f32, bool)>>,
-    /// A change being made (a key dragged, a number dragged): the document before it, kept as one undo step when the mouse is let go.
+
     pending: Option<(String, DocState)>,
     pub view_zoom: f32,
-    /// The sound of the animation as it was read (its path and the numbers), what went wrong reading a path, and whether it plays now.
+
     pub audio: Option<(String, crate::audio::Audio)>,
     audio_failed: Option<String>,
     audio_playing: bool,
     audio_last: f32,
     player: Option<crate::audio::Player>,
-    /// The slider the lip sync is made for.
+
     pub lip_param: Option<Id>,
-    /// Frame by frame: the pictures of frames that were put together, and the picked exposure (track, number in it).
+
     pub(super) cel_cache: HashMap<u64, egui::TextureHandle>,
     pub sel_cel: Option<(usize, usize)>,
-    /// The X-sheet (a table of frames and drawings) instead of the tracks, and the picked cell (cel track, frame).
+
     pub xsheet: bool,
     pub sel_x: Option<(usize, u32)>,
-    /// The timeline at the bottom of the Draw tab is open.
+
     pub timeline: bool,
 }
 
@@ -130,8 +126,6 @@ impl Default for AnimUi {
     }
 }
 
-/// Put the pictures of an animation side by side in one picture (rows of `cols` columns; 0 for a square-ish sheet) and write the
-/// numbers a game needs next to it as `<name>.json`: the size of a frame, the columns, the frame rate and the marked parts.
 pub(crate) fn write_sprite_sheet(frames: &[image::RgbaImage], cols: u32, path: &std::path::Path, anim: &crate::anim::Animation, first_frame: u32) -> Result<(), String> {
     let Some(f0) = frames.first() else { return Err("There are no frames to put on a sheet.".into()) };
     let (fw, fh) = f0.dimensions();
@@ -149,7 +143,7 @@ pub(crate) fn write_sprite_sheet(frames: &[image::RgbaImage], cols: u32, path: &
     let parts: Vec<serde_json::Value> = (0..anim.markers.len())
         .filter_map(|i| {
             let [a, b] = anim.marker_range(i)?;
-            // only the parts inside what was saved, counted from the first saved frame
+
             let (a, b) = (a.max(first_frame), b.min(first_frame + n - 1));
             (a <= b).then(|| serde_json::json!({"name": anim.markers[i].name, "start": a - first_frame, "end": b - first_frame}))
         })
@@ -171,7 +165,7 @@ fn target_color(t: &Target) -> Color32 {
 }
 
 impl SeviathApp {
-    /// Change the animation; the change is kept as one undo step when the mouse is let go.
+
     pub(super) fn anim_mut(&mut self, label: &str) -> &mut Animation {
         if self.rigs.anim.pending.is_none() {
             self.rigs.anim.pending = Some((label.to_string(), self.draw.doc.snapshot()));
@@ -192,7 +186,6 @@ impl SeviathApp {
         }
     }
 
-    /// Put what the tracks say at `frame` on the rig and the layers.
     pub(super) fn apply_anim(&mut self, frame: f32) {
         let samples = self.draw.doc.rig.anim.sample(frame);
         if samples.iter().any(|(t, _)| !matches!(t, Target::Param(_))) && self.rigs.anim.base.is_none() {
@@ -216,7 +209,7 @@ impl SeviathApp {
                         layer.visible = v >= 0.5;
                     }
                 }
-                // the camera is read when the picture is drawn
+
                 Target::CameraX | Target::CameraY | Target::CameraZoom | Target::CameraRotate => {}
             }
         }
@@ -224,7 +217,6 @@ impl SeviathApp {
         self.rigs.anim.applied = Some(frame);
     }
 
-    /// Put the layers back as they were before the animation moved them.
     fn anim_restore_layers(&mut self) {
         if let Some(base) = self.rigs.anim.base.take() {
             for l in self.draw.doc.layers.iter_mut() {
@@ -296,7 +288,6 @@ impl SeviathApp {
         self.anim_flush(&ctx);
     }
 
-    /// Space plays, the arrows step, K puts a key, Delete takes it away.
     fn anim_keys(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() {
             return;
@@ -328,7 +319,6 @@ impl SeviathApp {
         }
     }
 
-    /// Read the sound the animation names when it is not read yet.
     fn anim_load_audio(&mut self) {
         let want = self.draw.doc.rig.anim.audio.as_ref().map(|a| a.path.clone());
         match want {
@@ -355,8 +345,6 @@ impl SeviathApp {
         }
     }
 
-    /// The sound plays when the timeline plays, from where the playhead is; it is cut when the timeline stops, goes back (the back
-    /// part of back and forth) or jumps back (a loop).
     fn anim_sync_audio(&mut self) {
         self.anim_load_audio();
         let ui = &mut self.rigs.anim;
@@ -399,7 +387,6 @@ impl SeviathApp {
         self.rigs.anim.applied = None;
     }
 
-    /// The tracks the row buttons work on: the ticked rows, else the picked row, else every row.
     pub(super) fn anim_rows(&self) -> Vec<usize> {
         let a = &self.draw.doc.rig.anim;
         let ticked: Vec<usize> = (0..a.tracks.len()).filter(|i| self.rigs.anim.rows.contains(&a.tracks[*i].id)).collect();
@@ -412,7 +399,6 @@ impl SeviathApp {
         }
     }
 
-    /// The keys of the rows that play backward, within the part that plays.
     pub(super) fn anim_reverse(&mut self) {
         let rows = self.anim_rows();
         let (a, b) = self.draw.doc.rig.anim.play_range();
@@ -440,7 +426,6 @@ impl SeviathApp {
         self.rigs.anim.clip = clip;
     }
 
-    /// The copied keys go in at the playhead: on their own tracks, or on the ticked rows.
     pub(super) fn anim_paste(&mut self, to_rows: bool) {
         let clip = self.rigs.anim.clip.clone();
         if clip.is_empty() {
@@ -468,7 +453,6 @@ impl SeviathApp {
         }
     }
 
-    /// A key on the picked track at the playhead, with the value the slider has now.
     fn anim_key_selected(&mut self) {
         let Some(ti) = self.rigs.anim.sel_track else { return };
         let frame = self.rigs.anim.frame.round();
@@ -546,15 +530,13 @@ impl SeviathApp {
         }
     }
 
-    // ---- the timeline ----
-
     pub(super) fn anim_x(&self, key_left: f32, frame: f32) -> f32 {
         key_left + (frame - self.rigs.anim.scroll) * self.rigs.anim.zoom
     }
 
     fn anim_timeline_ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        // the transport
+
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
             let playing = self.rigs.anim.playing;
@@ -648,7 +630,6 @@ impl SeviathApp {
             return;
         }
 
-        // the tracks and their keys
         let avail = ui.available_rect_before_wrap();
         let tracks_n = self.draw.doc.rig.anim.tracks.len();
         let area = Rect::from_min_size(avail.min, vec2(avail.width(), avail.height().max(80.0)));
@@ -662,7 +643,7 @@ impl SeviathApp {
         let scroll_now = self.rigs.anim.scroll;
         let xof = move |f: f32| key_left + (f - scroll_now) * zoom;
         let a = self.draw.doc.rig.anim.clone();
-        // the ruler: a tick for frames, seconds by the label
+
         let step = {
             let mut s = 1u32;
             for c in [1u32, 2, 5, 10, 12, 24, 48, 120, 240, 600, 1200] {
@@ -687,7 +668,7 @@ impl SeviathApp {
             painter.line_segment([pos2(x, ruler_b - 8.0), pos2(x, ruler_b)], Stroke::new(1.0, TEXT_DIM));
             painter.text(pos2(x + 3.0, area.top() + 4.0), egui::Align2::LEFT_TOP, format!("{f}"), egui::FontId::proportional(10.5), TEXT_DIM);
         }
-        // the work area and the end
+
         let (r0, r1) = a.play_range();
         let (rx0, rx1) = (self.anim_x(key_left, r0 as f32).max(key_left), self.anim_x(key_left, r1 as f32 + 1.0).min(area.right()));
         if rx1 > rx0 {
@@ -697,7 +678,7 @@ impl SeviathApp {
         if endx >= key_left && endx <= area.right() {
             painter.line_segment([pos2(endx, rows_top), pos2(endx, area.bottom())], Stroke::new(1.0, Color32::from_rgb(120, 60, 60)));
         }
-        // the waveform of the sound
+
         if let (Some(r), Some((_, au))) = (&a.audio, &self.rigs.anim.audio) {
             let w = (area.right() - key_left).max(2.0);
             let n = (w / 2.0) as usize;
@@ -711,7 +692,7 @@ impl SeviathApp {
             }
             painter.text(pos2(area.left() + 8.0, mid), egui::Align2::LEFT_CENTER, "Sound", egui::FontId::proportional(11.5), TEXT_DIM);
         }
-        // the markers
+
         for m in &a.markers {
             let x = self.anim_x(key_left, m.frame as f32);
             if x < key_left || x > area.right() {
@@ -721,7 +702,7 @@ impl SeviathApp {
             painter.add(egui::Shape::convex_polygon(vec![pos2(x, ruler_b - 14.0), pos2(x + 6.0, ruler_b - 10.0), pos2(x, ruler_b - 6.0)], Color32::from_rgb(120, 170, 255), Stroke::NONE));
             painter.text(pos2(x + 8.0, ruler_b - 15.0), egui::Align2::LEFT_TOP, &m.name, egui::FontId::proportional(10.5), Color32::from_rgb(150, 190, 255));
         }
-        // the rows
+
         let selected_track = self.rigs.anim.sel_track;
         for (ti, t) in a.tracks.iter().enumerate() {
             let y = rows_top + ti as f32 * ROW;
@@ -739,7 +720,7 @@ impl SeviathApp {
             let col = target_color(&t.target);
             painter.circle_filled(pos2(area.left() + 10.0, y + ROW / 2.0), 4.0, if t.muted { Color32::from_gray(80) } else { col });
             painter.text(pos2(area.left() + 20.0, y + ROW / 2.0), egui::Align2::LEFT_CENTER, &t.name, egui::FontId::proportional(12.0), if t.muted { TEXT_DIM } else { TEXT });
-            // a line between the keys, to see how long a value holds
+
             for w in t.keys.windows(2) {
                 let (x0, x1) = (self.anim_x(key_left, w[0].frame).max(key_left), self.anim_x(key_left, w[1].frame).min(area.right()));
                 if x1 > x0 {
@@ -761,7 +742,7 @@ impl SeviathApp {
         if tracks_n == 0 && !self.cel_mode() {
             painter.text(pos2(key_left + 16.0, rows_top + 14.0), egui::Align2::LEFT_CENTER, "No tracks yet. Add one on the right: a slider, or a layer.", egui::FontId::proportional(12.5), TEXT_DIM);
         }
-        // the markers and the playhead
+
         let px = self.anim_x(key_left, self.rigs.anim.frame);
         if px >= key_left && px <= area.right() {
             painter.line_segment([pos2(px, area.top()), pos2(px, area.bottom())], Stroke::new(1.5, Color32::from_rgb(255, 90, 90)));
@@ -769,7 +750,6 @@ impl SeviathApp {
         }
         painter.line_segment([pos2(key_left, area.top()), pos2(key_left, area.bottom())], Stroke::new(1.0, Color32::from_gray(50)));
 
-        // the mouse
         let at = |pos: Pos2| -> Option<(usize, Option<usize>)> {
             if pos.y < rows_top || pos.x < area.left() {
                 return None;
@@ -835,7 +815,7 @@ impl SeviathApp {
         if resp.drag_stopped() {
             self.rigs.anim.drag = None;
         }
-        // a click: on the ruler the playhead goes there, on a key it is picked, on a row the track is picked
+
         if resp.clicked_by(egui::PointerButton::Primary) {
             if let Some(pos) = resp.interact_pointer_pos() {
                 if pos.y < rows_top && pos.x >= key_left {
@@ -844,7 +824,7 @@ impl SeviathApp {
                 } else if let Some(ci) = self.cel_row_at(pos, rows_top).filter(|_| pos.x >= key_left) {
                     self.cel_row_click(ci, frame_at(pos.x));
                 } else if let (true, Some((ti, _))) = (ui.input(|i| i.modifiers.shift || i.modifiers.command), at(pos)) {
-                    // Shift or Ctrl: the row is ticked or unticked
+
                     let id = a.tracks[ti].id;
                     if let Some(i) = self.rigs.anim.rows.iter().position(|r| *r == id) {
                         self.rigs.anim.rows.remove(i);
@@ -863,7 +843,7 @@ impl SeviathApp {
                 }
             }
         }
-        // a double click on a row puts a key there
+
         if resp.double_clicked() {
             if let Some(pos) = resp.interact_pointer_pos() {
                 if let Some((ti, None)) = at(pos) {
@@ -914,9 +894,6 @@ impl SeviathApp {
         let _ = ctx;
     }
 
-    // ---- the right side ----
-
-    /// Form animation: the shape of a changer is set by hand at a frame, without making a slider for it.
     fn form_animation_ui(&mut self, ui: &mut Ui, now: f64) {
         use crate::rig::{Form, Kind};
         let rig = self.draw.doc.rig.clone();
@@ -1046,7 +1023,7 @@ impl SeviathApp {
             self.rigs.anim.sel_track = Some(t);
             self.rigs.anim.applied = Some(self.rigs.anim.frame);
         }
-        // the key that is picked
+
         if let Some((ti, ki)) = self.rigs.anim.sel {
             let key = self.draw.doc.rig.anim.tracks.get(ti).and_then(|t| t.keys.get(ki).map(|k| (t.name.clone(), *k)));
             if let Some((name, mut k)) = key {
@@ -1103,7 +1080,7 @@ impl SeviathApp {
                 }
             }
         }
-        // tracks
+
         section_title(ui, "Tracks");
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -1162,7 +1139,7 @@ impl SeviathApp {
             self.rigs.anim.sel = None;
             self.rigs.anim.sel_track = None;
         }
-        // clips: recorded poses and the motions of a Live2D model
+
         let clips: Vec<(usize, String, f32)> = self.draw.doc.rig.clips.iter().enumerate().map(|(i, c)| (i, c.name.clone(), c.seconds())).collect();
         if !clips.is_empty() {
             section_title(ui, "Clips");
@@ -1192,9 +1169,6 @@ impl SeviathApp {
         }
     }
 
-    // ---- saving the animation ----
-
-    /// Where the picture is on the screen when the camera looks at it: the four corners of the picture for the page rectangle.
     pub(super) fn camera_corners(&self, page: Rect) -> [Pos2; 4] {
         let (w, h) = (self.draw.doc.w as f32, self.draw.doc.h as f32);
         let cam = self.draw.doc.rig.anim.camera_at(self.rigs.anim.frame);
@@ -1204,7 +1178,6 @@ impl SeviathApp {
         })
     }
 
-    /// The camera and its shake.
     fn anim_camera_ui(&mut self, ui: &mut Ui) {
         section_title(ui, "Camera");
         let mut s = self.draw.doc.rig.anim.shake;
@@ -1224,7 +1197,6 @@ impl SeviathApp {
         }
     }
 
-    /// The picture of a frame for saving: the rig or the drawings, seen by the camera, with `paper` behind it (None: see-through).
     pub(super) fn anim_picture(&mut self, size: (u32, u32), paper: Option<Color32>, frame: f32) -> Option<image::RgbaImage> {
         let cam = self.draw.doc.rig.anim.camera_at(frame);
         let cel = self.cel_mode();
@@ -1236,7 +1208,7 @@ impl SeviathApp {
             if !rigged {
                 return Some(s.cel_picture(size, p));
             }
-            // a rigged character with drawings: the drawings are over the posed character
+
             let mut base = s.rig_still(size, p)?;
             let drawings = s.cel_picture(size, None);
             super::celtab::composite_over(&mut base, &drawings);
@@ -1245,7 +1217,7 @@ impl SeviathApp {
         if cam.is_default() {
             return draw(self, paper);
         }
-        // the camera works on the picture without paper; the paper goes behind what it sees
+
         let base = draw(self, None)?;
         let k = size.0 as f32 / self.draw.doc.w.max(1) as f32;
         let mut img = crate::camera::warp(&base, &crate::camera::Camera { x: cam.x * k, y: cam.y * k, ..cam });
@@ -1298,7 +1270,7 @@ impl SeviathApp {
                 ui.label(RichText::new("No sound card was found, so the sound stays silent.").size(11.5).color(GOLD));
             }
         }
-        // the mouth from the sound
+
         let params: Vec<(Id, String, f32, f32)> = self.draw.doc.rig.params.iter().map(|p| (p.id, p.name.clone(), p.min, p.max)).collect();
         if !params.is_empty() && secs.is_some() {
             let guess = params.iter().find(|p| p.1.to_lowercase().replace([' ', '_'], "").contains("mouthopen")).map(|p| p.0);
@@ -1418,7 +1390,6 @@ impl SeviathApp {
         }
     }
 
-    /// The keys of the 3D bone sliders as a .vrma file.
     fn save_vrma(&mut self) {
         let rig = &self.draw.doc.rig;
         let a = &rig.anim;
@@ -1510,7 +1481,6 @@ impl SeviathApp {
         }
     }
 
-    /// Do a few frames of the saving each time the picture is shown, so the program stays alive.
     fn anim_export_step(&mut self, ctx: &egui::Context) {
         let Some(mut job) = self.rigs.anim.job.take() else { return };
         let t0 = std::time::Instant::now();
@@ -1522,7 +1492,7 @@ impl SeviathApp {
                 break;
             };
             self.apply_anim(f as f32);
-            // the physics goes on frame by frame
+
             let mut left = 1.0 / fps;
             while left > 1e-6 {
                 let dt = left.min(1.0 / 60.0);
@@ -1614,12 +1584,11 @@ impl SeviathApp {
         self.rigs.anim.clip.len()
     }
 
-    #[cfg(test)]
+    #[cfg(test)]
     pub fn test_anim(&mut self) -> &mut AnimUi {
         &mut self.rigs.anim
     }
 
-    /// Save to a folder without the dialog: used by the tests.
     #[cfg(test)]
     pub fn test_anim_export_png(&mut self, dir: PathBuf, side: u32) {
         let a = self.draw.doc.rig.anim.clone();
@@ -1630,7 +1599,6 @@ impl SeviathApp {
         self.rigs.anim.job = Some(job);
     }
 
-    /// Save a GIF (kind 1) or an MP4 (kind 2) to a path without the dialog: used by the tests.
     #[cfg(test)]
     pub fn test_anim_export_file(&mut self, kind: u8, path: PathBuf, side: u32) {
         let a = self.draw.doc.rig.anim.clone();
@@ -1679,7 +1647,7 @@ mod tests {
         a.set_marker(0, "Idle");
         a.set_marker(3, "Walk");
         let path = dir.join("hero.png");
-        // 5 frames: a 3 by 2 sheet
+
         write_sprite_sheet(&frames, 0, &path, &a, 0).unwrap();
         let img = image::open(&path).unwrap().to_rgba8();
         assert_eq!(img.dimensions(), (12, 6));
@@ -1692,7 +1660,7 @@ mod tests {
         assert_eq!(j["image"], "hero.png");
         assert_eq!((j["parts"][0]["name"].as_str(), j["parts"][0]["start"].as_u64(), j["parts"][0]["end"].as_u64()), (Some("Idle"), Some(0), Some(2)));
         assert_eq!((j["parts"][1]["name"].as_str(), j["parts"][1]["start"].as_u64(), j["parts"][1]["end"].as_u64()), (Some("Walk"), Some(3), Some(4)), "cut at the last saved frame");
-        // a set number of columns, and a sheet that is too big is refused
+
         write_sprite_sheet(&frames, 5, &path, &a, 0).unwrap();
         assert_eq!(image::open(&path).unwrap().to_rgba8().dimensions(), (20, 3));
         let big = vec![image::RgbaImage::new(9000, 10); 2];

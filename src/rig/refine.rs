@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Keeping the picture sharp when a mesh bends. Two things lose quality: a warp that bends in straight-edged cells (a
-// visible kink at every grid line), and a mesh with big triangles, whose inside is only moved in straight lines between
-// its corners. A smooth warp is a curve through the control points. Refining adds triangles exactly where the
-// bending is too much for the triangles that are there.
-
 use std::collections::HashMap;
 
 use super::{ArtMesh, Id, Kind, Pose, Rig};
 
-/// Catmull-Rom between p1 and p2 (p0 and p3 are the points around).
 fn cr(p0: [f32; 2], p1: [f32; 2], p2: [f32; 2], p3: [f32; 2], t: f32) -> [f32; 2] {
     let (t2, t3) = (t * t, t * t * t);
     let mut o = [0.0; 2];
@@ -22,13 +16,10 @@ fn lerp2(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }
 
-/// How far a point at grid position (`u` across, `v` down, in cells) is shifted by a warp, as a smooth curve through
-/// the control point shifts. At a control point it is exactly that point's shift; outside the grid the curve goes on
-/// in a straight line, so a plain slant stays a plain slant.
 pub fn smooth_shift(off: &[[f32; 2]], cols: u32, rows: u32, u: f32, v: f32) -> [f32; 2] {
     let (cols, rows) = (cols as i32, rows as i32);
     let node = |c: i32, r: i32| off[(r * (cols + 1) + c) as usize];
-    // a point of the row `r` (0..=rows) at the column position u, along x
+
     let row_at = |r: i32, i: i32, fu: f32| -> [f32; 2] {
         let at = |c: i32| -> [f32; 2] {
             if c < 0 {
@@ -60,8 +51,6 @@ pub fn smooth_shift(off: &[[f32; 2]], cols: u32, rows: u32, u: f32, v: f32) -> [
     cr(row(j - 1), row(j), row(j + 1), row(j + 2), fv)
 }
 
-/// Drag the picture itself: the control points near `at` follow `delta`, the nearer the more (a soft grab, so the
-/// bend stays smooth). `off` are the control point shifts being edited.
 pub fn pull_warp(rect: [f32; 4], cols: u32, rows: u32, off: &mut [[f32; 2]], at: [f32; 2], delta: [f32; 2]) {
     let rest = Rig::warp_rest(rect, cols, rows);
     let reach = ((rect[2] - rect[0]) / cols as f32).max((rect[3] - rect[1]) / rows as f32).max(1.0) * 1.3;
@@ -73,8 +62,6 @@ pub fn pull_warp(rect: [f32; 4], cols: u32, rows: u32, off: &mut [[f32; 2]], at:
     }
 }
 
-/// The expansion brush: the points under a circle of radius `r` at `at` go away from its middle (`grow`) or toward it, the nearer the middle the more, like a
-/// fisheye bulge or a pinch. `strength` (0 to 1) is how far the nearest point goes in one step, as a share of the radius.
 pub fn radial_brush(rest: &[[f32; 2]], off: &mut [[f32; 2]], at: [f32; 2], r: f32, strength: f32, grow: bool) {
     let step = r * 0.05 * strength.clamp(0.0, 1.0) * if grow { 1.0 } else { -1.0 };
     for (o, b) in off.iter_mut().zip(rest) {
@@ -85,12 +72,12 @@ pub fn radial_brush(rest: &[[f32; 2]], off: &mut [[f32; 2]], at: [f32; 2], r: f3
         }
         let t = 1.0 - (d / r) * (d / r);
         let w = t * t * step;
-        // a point right at the middle has no way to go
+
         if d > 1e-3 {
             o[0] += x / d * w;
             o[1] += y / d * w;
         }
-        // a pinch does not carry a point past the middle
+
         if !grow && d < w.abs() {
             o[0] -= x;
             o[1] -= y;
@@ -98,14 +85,13 @@ pub fn radial_brush(rest: &[[f32; 2]], off: &mut [[f32; 2]], at: [f32; 2], r: f3
     }
 }
 
-/// Cut the triangles at the new points on their edges (`cut`: edge to the new point), so neighbours stay joined.
 pub fn split_tris(tris: &[[u32; 3]], cut: &HashMap<(u32, u32), u32>) -> Vec<[u32; 3]> {
         let mut out: Vec<[u32; 3]> = Vec::with_capacity(tris.len() * 2);
         for t in tris {
             let m = |a: u32, b: u32| cut.get(&(a.min(b), a.max(b))).copied();
             let mids = [m(t[0], t[1]), m(t[1], t[2]), m(t[2], t[0])];
             let count = mids.iter().flatten().count();
-            // turn the triangle so the pattern is the standard one
+
             let rot = match count {
                 1 => mids.iter().position(|x| x.is_some()).unwrap(),
                 2 => mids.iter().position(|x| x.is_none()).map(|u| (u + 1) % 3).unwrap(),
@@ -138,12 +124,10 @@ pub fn split_tris(tris: &[[u32; 3]], cut: &HashMap<(u32, u32), u32>) -> Vec<[u32
     out
 }
 
-/// More triangles everywhere: every edge longer than `max_edge` is cut in two, again and again.
 pub fn subdivide(verts: &[[f32; 2]], tris: &[[u32; 3]], max_edge: f32, max_verts: usize) -> (Vec<[f32; 2]>, Vec<[u32; 3]>) {
     subdivide_by(verts, tris, &|_| max_edge, max_verts)
 }
 
-/// The same, but the longest edge allowed depends on where the edge is (its middle): finer where it matters, such as a face.
 pub fn subdivide_by(verts: &[[f32; 2]], tris: &[[u32; 3]], max_edge: &dyn Fn([f32; 2]) -> f32, max_verts: usize) -> (Vec<[f32; 2]>, Vec<[u32; 3]>) {
     let (mut v, mut t) = (verts.to_vec(), tris.to_vec());
     for _ in 0..10 {
@@ -175,8 +159,6 @@ pub fn subdivide_by(verts: &[[f32; 2]], tris: &[[u32; 3]], max_edge: &dyn Fn([f3
     (v, t)
 }
 
-/// The same for points in 3D: an edge is cut in two when its length across the picture (x and y) is more than `max_edge` at its
-/// middle; the new point is half way between the two ends in all three directions.
 pub fn subdivide_xyz(verts: &[[f32; 3]], tris: &[[u32; 3]], max_edge: &dyn Fn([f32; 2]) -> f32, max_verts: usize) -> (Vec<[f32; 3]>, Vec<[u32; 3]>) {
     let (mut v, mut t) = (verts.to_vec(), tris.to_vec());
     for _ in 0..10 {
@@ -214,7 +196,6 @@ pub struct Refined {
     pub tris: Vec<[u32; 3]>,
 }
 
-/// Does anything that moves this mesh bend it (a warp, a line or a soft push)? A turn keeps straight lines straight.
 pub fn bends(rig: &Rig, mesh: &ArtMesh) -> bool {
     let mut cur = mesh.parent;
     let mut depth = 0;
@@ -235,9 +216,6 @@ pub fn bends(rig: &Rig, mesh: &ArtMesh) -> bool {
 const MAX_PASSES: usize = 6;
 const MAX_VERTS: usize = 150_000;
 
-/// The mesh with extra triangles where it bends: an edge is cut in two when the true position of its middle is more
-/// than `tol` page pixels away from the middle of its moved ends, and is still longer than `min_edge`.
-/// `now0` are the moved corners as they are (seams pulled together); new points are moved exactly.
 pub fn refine(rig: &Rig, mesh: &ArtMesh, now0: &[[f32; 2]], pose: &Pose, tol: f32, min_edge: f32) -> Refined {
     let mut rest = mesh.verts.clone();
     let mut now = now0.to_vec();
@@ -276,7 +254,7 @@ pub fn refine(rig: &Rig, mesh: &ArtMesh, now0: &[[f32; 2]], pose: &Pose, tol: f3
         if cut.is_empty() {
             break;
         }
-        // the new points, in the order of their numbers
+
         let mut news: Vec<((u32, u32), u32)> = cut.iter().map(|(k, v)| (*k, *v)).collect();
         news.sort_by_key(|n| n.1);
         for (key, _) in &news {
@@ -295,7 +273,6 @@ mod tests {
     use super::*;
     use crate::rig::{Form, Kind as K, Values};
 
-    /// Two big triangles over 0..200, moved by a 4x4 warp that is pushed hard in the middle.
     fn bent() -> (Rig, ArtMesh, Pose) {
         let mut r = Rig::default();
         let w = r.add_changer("Bend", K::Warp { rect: [0.0, 0.0, 200.0, 200.0], cols: 4, rows: 4 }, None);
@@ -314,7 +291,6 @@ mod tests {
         (r, m, pose)
     }
 
-    /// The worst distance between the picture of the mesh and the true bend, over a grid of points.
     fn worst(rig: &Rig, mesh: &ArtMesh, rf: &Refined, pose: &Pose) -> f32 {
         let mut worst = 0.0f32;
         for yi in 0..=40 {
@@ -361,9 +337,9 @@ mod tests {
         let after = worst(&r, &m, &rf, &pose);
         assert!(after < 3.5, "refined: {after}");
         assert!(rf.tris.len() > 20 && rf.tris.len() < 20_000, "{} triangles", rf.tris.len());
-        // the cut keeps the whole picture covered, once: no holes and no overlaps
+
         assert!((area(&rf.rest, &rf.tris) - 40_000.0).abs() < 1.0, "{}", area(&rf.rest, &rf.tris));
-        // a smooth warp has no kinks, so the same mesh follows it almost exactly
+
         let mut sm = r.clone();
         sm.smooth.push(m.parent.unwrap());
         let (now_s, pose_s) = (sm.deformed(&m, &pose), sm.pose(&{
@@ -373,7 +349,7 @@ mod tests {
         }));
         let rs = refine(&sm, &m, &now_s, &pose_s, 0.4, 4.0);
         assert!(worst(&sm, &m, &rs, &pose_s) < 1.5, "smooth refined: {}", worst(&sm, &m, &rs, &pose_s));
-        // a stricter tolerance stays close too, with more triangles
+
         let fine = refine(&r, &m, &now, &pose, 0.1, 2.0);
         assert!(worst(&r, &m, &fine, &pose) < 3.5);
         assert!(fine.tris.len() >= rf.tris.len());
@@ -399,7 +375,7 @@ mod tests {
         assert!((area(&v, &t) - 20_000.0).abs() < 1.0, "the same area, covered once: {}", area(&v, &t));
         let longest = t.iter().flat_map(|t| (0..3).map(move |k| (t[k], t[(k + 1) % 3]))).map(|(a, b)| (v[a as usize][0] - v[b as usize][0]).hypot(v[a as usize][1] - v[b as usize][1])).fold(0.0f32, f32::max);
         assert!(longest <= 30.0 * 1.001 + 1.0, "{longest}");
-        // a limit on the number of points is kept
+
         let (v2, _) = subdivide(&verts, &tris, 1.0, 500);
         assert!(v2.len() <= 500 + 4);
     }
@@ -419,7 +395,7 @@ mod tests {
         assert!(!bends(&r, &m));
         let rf = refine(&r, &m, &now, &pose, 0.1, 1.0);
         assert_eq!((rf.rest.len(), rf.tris.len()), (3, 1));
-        // at rest, even a warped mesh has nothing to refine
+
         let (r2, m2, _) = bent();
         let rest_pose = r2.pose(&Values::default());
         let now2 = r2.deformed(&m2, &rest_pose);
@@ -429,14 +405,14 @@ mod tests {
 
     #[test]
     fn a_smooth_warp_goes_through_its_points_and_has_no_kinks() {
-        // one point pushed up in a 4x4 grid
+
         let mut off = vec![[0.0, 0.0]; 25];
         off[12] = [0.0, 60.0];
         for (i, o) in off.iter().enumerate() {
             let (c, r) = ((i % 5) as f32, (i / 5) as f32);
             assert_eq!(smooth_shift(&off, 4, 4, c, r), *o, "node {i}");
         }
-        // along the middle row: the slope is the same on both sides of the node (no kink); in straight cells it is not
+
         let h = 0.01;
         let y = |u: f32| smooth_shift(&off, 4, 4, u, 2.0)[1];
         let (left, right) = ((y(2.0) - y(2.0 - h)) / h, (y(2.0 + h) - y(2.0)) / h);
@@ -448,7 +424,7 @@ mod tests {
         };
         let (l2, r2) = ((lin(2.0) - lin(2.0 - h)) / h, (lin(2.0 + h) - lin(2.0)) / h);
         assert!((l2 - r2).abs() > 30.0, "straight cells kink: {l2} vs {r2}");
-        // a plain slant stays a plain slant, also at the edge of the grid
+
         let slant: Vec<[f32; 2]> = (0..25).map(|i| [(i % 5) as f32 * 10.0, 0.0]).collect();
         for u in [0.0, 0.3, 1.7, 3.9, 4.0] {
             assert!((smooth_shift(&slant, 4, 4, u, 1.3)[0] - u * 10.0).abs() < 1e-3, "u {u}");
@@ -466,7 +442,7 @@ mod tests {
         r.smooth.push(w);
         let curved = r.deform_point(&r.pose(&v), Some(w), [75.0, 100.0]);
         assert!((straight[1] - curved[1]).abs() > 0.5, "{straight:?} {curved:?}");
-        // at a control point both agree
+
         let node = r.deform_point(&r.pose(&v), Some(w), [100.0, 100.0]);
         assert!((node[1] - 170.0).abs() < 0.01);
         let back: Rig = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
@@ -487,7 +463,7 @@ mod tests {
         let mut pinch = vec![[0.0, 0.0]; 3];
         radial_brush(&rest, &mut pinch, [100.0, 100.0], 100.0, 1.0, false);
         assert!(pinch[1][0] < -0.5, "{:?}", pinch[1]);
-        // a pinch never carries a point past the middle, however long the brush is held
+
         let mut held = vec![[0.0, 0.0]; 3];
         for _ in 0..500 {
             radial_brush(&rest, &mut held, [100.0, 100.0], 100.0, 1.0, false);

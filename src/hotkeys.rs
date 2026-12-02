@@ -1,24 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Hotkeys for the Stream tab: a key of the keyboard (it works while another program, a game, has the focus, on Windows), a note of a
-// MIDI keyboard or pad, or a button of a game pad turns an expression on or off. The inputs are read here and turned into plain events
-// ("this was pressed", "this was let go"); the bindings say what each one does.
-
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-/// Something a person can press.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Input {
-    /// A key of the keyboard (the Windows key number) with the modifier keys that must be down.
+
     Key { vk: u32, ctrl: bool, shift: bool, alt: bool },
-    /// A MIDI note on a channel (1 to 16).
+
     Midi { channel: u8, note: u8 },
-    /// A button of a game pad, by its name ("South", "LeftTrigger"...).
+
     Pad { button: String },
-    /// Something another program asked for through Seviath Link (a Stream Deck button, a game event).
+
     Link { name: String },
 }
 
@@ -41,24 +36,23 @@ impl Input {
     }
 }
 
-/// What a press does.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Action {
-    /// The expression goes on, or off when it was on.
+
     Toggle(String),
-    /// The expression goes on and every other one off.
+
     Show(String),
-    /// The expression is on while the key is held.
+
     Hold(String),
-    /// Every expression off.
+
     Clear,
-    /// OBS Studio goes to this scene.
+
     ObsScene(String),
-    /// OBS starts or stops streaming.
+
     ObsStream,
-    /// OBS starts or stops recording.
+
     ObsRecord,
-    /// OBS's virtual camera goes on or off.
+
     ObsVirtualCam,
 }
 
@@ -133,19 +127,16 @@ pub fn key_name(vk: u32) -> String {
     }
 }
 
-/// A MIDI control change (a knob or a slider of a controller) as a named number from 0 to 1.
 pub fn parse_midi_cc(msg: &[u8]) -> Option<(String, f32)> {
     let (status, number, value) = (*msg.first()?, *msg.get(1)?, *msg.get(2)?);
     (status & 0xF0 == 0xB0).then(|| (format!("MIDI knob {number} ch{}", (status & 0x0F) + 1), value as f32 / 127.0))
 }
 
-/// The movement of a game pad stick or trigger, with the small drift of a stick at rest taken away (and the rest stretched to fill 1).
 pub fn pad_axis(value: f32) -> f32 {
     const DEAD: f32 = 0.12;
     if value.abs() < DEAD { 0.0 } else { value.signum() * ((value.abs() - DEAD) / (1.0 - DEAD)).min(1.0) }
 }
 
-/// A MIDI message as an event: a note on with a force, or a note off.
 pub fn parse_midi(msg: &[u8]) -> Option<InputEvent> {
     let (status, note, vel) = (*msg.first()?, *msg.get(1)?, msg.get(2).copied().unwrap_or(0));
     let channel = (status & 0x0F) + 1;
@@ -156,7 +147,6 @@ pub fn parse_midi(msg: &[u8]) -> Option<InputEvent> {
     }
 }
 
-/// What the bindings make of events: the action and whether it was a press (true) or a release (false).
 pub fn dispatch(bindings: &[Binding], events: &[InputEvent]) -> Vec<(Action, bool)> {
     let mut out = Vec::new();
     for e in events {
@@ -176,7 +166,7 @@ fn key_down(vk: u32) -> bool {
     unsafe extern "system" {
         fn GetAsyncKeyState(v: i32) -> i16;
     }
-    // SAFETY: a plain call into Windows with a number; it reads the state of one key.
+
     unsafe { (GetAsyncKeyState(vk as i32) as u16) & 0x8000 != 0 }
 }
 
@@ -189,25 +179,23 @@ fn modifiers() -> (bool, bool, bool) {
     (key_down(0x11), key_down(0x10), key_down(0x12))
 }
 
-/// Where the inputs come from: the keyboard (looked at on every call of `poll`), a MIDI port and the game pads (each read in its own
-/// thread).
 pub struct Hub {
     queue: Arc<Mutex<Vec<InputEvent>>>,
     midi: Option<midir::MidiInputConnection<()>>,
     pub midi_name: Option<String>,
     pub midi_ports: Vec<String>,
     pub pad_names: Arc<Mutex<Vec<String>>>,
-    /// The sticks, triggers and knobs: name and where they are now (sticks from -1 to 1, triggers and knobs from 0 to 1).
+
     pub axes: Arc<Mutex<std::collections::BTreeMap<String, f32>>>,
     stop: Arc<AtomicBool>,
     held_keys: HashSet<usize>,
     pressed_scan: HashSet<u32>,
-    /// Waiting for the next press to be taken as an input (to bind it).
+
     pub learn: bool,
     pub learned: Option<Input>,
-    /// The web address other programs call (Seviath Link), while it is on.
+
     pub link: Option<crate::link::LinkServer>,
-    /// Look at the keyboard (off in tests, where a key held by the person at the computer would get in).
+
     pub keyboard: bool,
 }
 
@@ -233,7 +221,7 @@ impl Hub {
                                 }
                                 continue;
                             }
-                            // the analog triggers also report how far they are pressed
+
                             gilrs::EventType::ButtonChanged(b, v, _) if format!("{b:?}").contains("Trigger") => {
                                 if let Ok(mut m) = ax.lock() {
                                     m.insert(format!("Pad {b:?}"), v.clamp(0.0, 1.0));
@@ -299,7 +287,6 @@ impl Hub {
         Ok(())
     }
 
-    /// Switch Seviath Link on at a port (on this computer only) or off.
     pub fn set_link(&mut self, port: Option<u16>) -> Result<(), String> {
         self.link = None;
         if let Some(p) = port {
@@ -315,26 +302,22 @@ impl Hub {
         self.midi_name = None;
     }
 
-    /// Set a stick or knob as if a device moved it.
     pub fn set_axis(&self, name: &str, value: f32) {
         if let Ok(mut m) = self.axes.lock() {
             m.insert(name.to_string(), value);
         }
     }
 
-    /// The sticks, triggers and knobs that have moved so far, with where they are.
     pub fn axis_values(&self) -> Vec<(String, f32)> {
         self.axes.lock().map(|m| m.iter().map(|(k, v)| (k.clone(), *v)).collect()).unwrap_or_default()
     }
 
-    /// Put an event in as if it came from a device.
     pub fn push(&self, e: InputEvent) {
         if let Ok(mut q) = self.queue.lock() {
             q.push(e);
         }
     }
 
-    /// Look at the keyboard: the keys of the bindings, or every key while waiting to learn one. Presses and releases go to the queue.
     fn scan_keyboard(&mut self, bindings: &[Binding]) {
         let (ctrl, shift, alt) = modifiers();
         for (i, b) in bindings.iter().enumerate() {
@@ -367,7 +350,6 @@ impl Hub {
         }
     }
 
-    /// Everything that was pressed or let go since the last call. While learning, the first press is kept as `learned` instead.
     pub fn poll(&mut self, bindings: &[Binding]) -> Vec<InputEvent> {
         if self.keyboard {
             self.scan_keyboard(bindings);
@@ -380,7 +362,7 @@ impl Hub {
             }
             events.clear();
         } else if self.learned.is_some() && !self.learn {
-            // a learned input waits to be taken
+
         }
         events
     }
@@ -426,7 +408,7 @@ mod tests {
         assert_eq!(parse_midi_cc(&[0xB1, 7, 127]), Some(("MIDI knob 7 ch2".to_string(), 1.0)));
         assert_eq!(parse_midi_cc(&[0xB0, 1, 0]).unwrap().1, 0.0);
         assert_eq!(parse_midi_cc(&[0x90, 60, 100]), None, "a note is not a knob");
-        // a stick at rest does not drift, and the rest of its way is stretched to 1
+
         assert_eq!(pad_axis(0.05), 0.0);
         assert_eq!(pad_axis(-0.1), 0.0);
         assert!((pad_axis(1.0) - 1.0).abs() < 1e-6 && (pad_axis(-1.0) + 1.0).abs() < 1e-6);
@@ -441,15 +423,15 @@ mod tests {
             Binding { input: Input::Midi { channel: 1, note: 60 }, action: Action::Clear },
         ];
         let ev = |input: Input, pressed| InputEvent { input, pressed };
-        // a toggle acts on the press only
+
         assert_eq!(dispatch(&bindings, &[ev(key(0x31), true), ev(key(0x31), false)]), [(Action::Toggle("Happy".into()), true)]);
-        // a hold acts on both
+
         let pad = Input::Pad { button: "South".into() };
         assert_eq!(dispatch(&bindings, &[ev(pad.clone(), true), ev(pad, false)]), [(Action::Hold("Blush".into()), true), (Action::Hold("Blush".into()), false)]);
-        // what is not bound does nothing
+
         assert!(dispatch(&bindings, &[ev(key(0x32), true), ev(Input::Midi { channel: 2, note: 60 }, true)]).is_empty());
         assert_eq!(dispatch(&bindings, &[ev(Input::Midi { channel: 1, note: 60 }, true)]), [(Action::Clear, true)]);
-        // two bindings on one input both act
+
         let two = vec![bindings[0].clone(), Binding { input: key(0x31), action: Action::Show("Sad".into()) }];
         assert_eq!(dispatch(&two, &[ev(key(0x31), true)]).len(), 2);
     }
@@ -462,7 +444,7 @@ mod tests {
         hub.push(e.clone());
         assert_eq!(hub.poll(&[]), [e.clone()]);
         assert!(hub.poll(&[]).is_empty(), "taken once");
-        // learning keeps the first press and hands nothing else on
+
         hub.learn = true;
         hub.push(InputEvent { input: Input::Midi { channel: 1, note: 70 }, pressed: false });
         hub.push(e.clone());
@@ -470,7 +452,7 @@ mod tests {
         assert!(hub.poll(&[]).is_empty());
         assert_eq!(hub.learned, Some(e.input));
         assert!(!hub.learn);
-        // a MIDI device that is not there is refused with a sentence
+
         assert!(hub.connect_midi("No such device").is_err());
     }
 }

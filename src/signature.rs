@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Signatures: your own hand-drawn mark, kept as lines with pressure and timing (not as a picture),
-// in four slots (full, short, initials, collab mark). A signature can be stamped as a vector layer,
-// painted on again with your own timing, or added to every export in a corner of your choice.
-
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -65,18 +61,17 @@ impl Corner {
     }
 }
 
-/// The per-project rule for signing exports.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AutoSign {
     pub on: bool,
     pub slot: Slot,
     pub corner: Corner,
-    /// Width of the signature as a share of the picture width, percent.
+
     pub size: f32,
-    /// 0..100
+
     pub opacity: f32,
-    /// Distance from the edges as a share of the picture width, percent.
+
     pub margin: f32,
 }
 
@@ -96,7 +91,6 @@ impl AutoSign {
     }
 }
 
-/// One line of a signature: x, y, pressure 0..1, seconds since the signature began.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct SigStroke {
     pub pts: Vec<[f32; 4]>,
@@ -115,7 +109,6 @@ impl Default for Signature {
     }
 }
 
-/// Longest pause kept between two lines when a signature is replayed.
 const MAX_GAP: f32 = 0.35;
 
 impl Signature {
@@ -123,7 +116,6 @@ impl Signature {
         self.strokes.iter().all(|s| s.pts.len() < 2)
     }
 
-    /// Box around the lines (with the line width): (x0, y0, x1, y1).
     pub fn bounds(&self) -> Option<(f32, f32, f32, f32)> {
         let mut b: Option<(f32, f32, f32, f32)> = None;
         for p in self.strokes.iter().flat_map(|s| &s.pts) {
@@ -140,12 +132,10 @@ impl Signature {
         self.bounds().map(|b| ((b.2 - b.0).max(1.0), (b.3 - b.1).max(1.0))).unwrap_or((1.0, 1.0))
     }
 
-    /// How long it takes to write, seconds.
     pub fn duration(&self) -> f32 {
         self.strokes.iter().flat_map(|s| s.pts.last()).map(|p| p[3]).fold(0.0, f32::max)
     }
 
-    /// Move the box's top-left corner to (0, 0), start the clock at 0 and shorten long pauses.
     pub fn normalized(mut self) -> Self {
         self.strokes.retain(|s| s.pts.len() >= 2);
         if let Some(b) = self.bounds() {
@@ -171,7 +161,6 @@ impl Signature {
         self
     }
 
-    /// Project and user files come from outside: keep numbers sane and sizes bounded.
     pub fn sanitized(mut self) -> Self {
         self.strokes.truncate(300);
         for s in &mut self.strokes {
@@ -191,7 +180,6 @@ impl Signature {
         self
     }
 
-    /// Smooth out the wobble and even out the weight, but keep the shape (amount 0..1).
     pub fn cleaned(&self, amount: f32) -> Signature {
         let a = amount.clamp(0.0, 1.0);
         let passes = (a * 6.0).round() as usize;
@@ -218,8 +206,6 @@ impl Signature {
         out.normalized()
     }
 
-    /// The lines as vector strokes, with the top-left corner at `(x, y)` and everything scaled by `k`.
-    /// `until`: only what was written in the first `until` seconds (None = all of it).
     pub fn vec_strokes(&self, x: f32, y: f32, k: f32, until: Option<f32>) -> Vec<VecStroke> {
         let mut out = Vec::new();
         let mut style = self.style;
@@ -233,12 +219,11 @@ impl Signature {
         out
     }
 
-    /// Where it goes on a picture and how much it is scaled: (x, y, scale).
     pub fn place(&self, doc_w: u32, doc_h: u32, rule: &AutoSign) -> (f32, f32, f32) {
         let (w, h) = self.size();
         let (dw, dh) = (doc_w as f32, doc_h as f32);
         let mut k = dw * rule.size / 100.0 / w;
-        // a tall mark must not cover the picture
+
         k = k.min(dh * 0.4 / h);
         let (sw, sh) = (w * k, h * k);
         let m = dw * rule.margin / 100.0;
@@ -253,7 +238,6 @@ impl Signature {
         (x.max(0.0), y.max(0.0), k)
     }
 
-    /// A new top layer holding the signature, placed by `rule` (a vector layer, so it can still be moved and scaled).
     pub fn add_layer(&self, doc: &mut Document, rule: &AutoSign, name: &str) {
         let (x, y, k) = self.place(doc.w, doc.h, rule);
         let mut l = doc.new_layer(name, LayerKind::Vector);
@@ -265,8 +249,6 @@ impl Signature {
         doc.mark_all_dirty();
     }
 }
-
-// ---------- kept on this computer, one file per slot ----------
 
 pub fn dir() -> PathBuf {
     if cfg!(test) {
@@ -310,7 +292,7 @@ mod tests {
         let b = s.bounds().unwrap();
         assert!(b.0.abs() < 0.01 && b.1.abs() < 0.01, "{b:?}");
         assert!(s.strokes[0].pts[0][3].abs() < 1e-4);
-        // the 5 second pause is now short
+
         assert!(s.strokes[1].pts[0][3] - s.strokes[0].pts.last().unwrap()[3] <= MAX_GAP + 1e-3);
         assert!(s.duration() < 3.0);
     }

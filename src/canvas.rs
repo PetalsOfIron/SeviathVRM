@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Canvas display: composites dirty tiles, keeps one GPU texture per tile, draws them through the
-// view transform (so zoom/rotate/mirror are free), and keeps a small thumbnail for the navigator.
-
 use std::collections::HashMap;
 
 use rayon::prelude::*;
@@ -19,14 +16,14 @@ const LAYER_THUMB: usize = 64;
 
 pub struct CanvasRenderer {
     textures: HashMap<TileKey, TextureHandle>,
-    composite: HashMap<TileKey, Vec<Color32>>, // CPU copy, used for the thumbnail and color picking
+    composite: HashMap<TileKey, Vec<Color32>>,
     thumb: Option<TextureHandle>,
     thumb_revision: u64,
     thumb_time: f64,
-    layer_thumbs: HashMap<LayerId, (u64, f64, TextureHandle)>, // (layer rev, time, texture)
-    smooth: bool,       // smooth (linear) pixels when zoomed in, instead of crisp ones
-    look: Display,      // how the drawing is shown (profile, print proof, black and white, color blindness…)
-    pub nav_fps: f32,   // navigator thumbnail refreshes per second while drawing
+    layer_thumbs: HashMap<LayerId, (u64, f64, TextureHandle)>,
+    smooth: bool,
+    look: Display,
+    pub nav_fps: f32,
 }
 
 impl Default for CanvasRenderer {
@@ -50,13 +47,13 @@ fn tex_options(smooth: bool) -> TextureOptions {
         magnification: if smooth { egui::TextureFilter::Linear } else { egui::TextureFilter::Nearest },
         minification: egui::TextureFilter::Linear,
         wrap_mode: egui::TextureWrapMode::ClampToEdge,
-        mipmap_mode: Some(egui::TextureFilter::Linear), // smooth when zoomed out
+        mipmap_mode: Some(egui::TextureFilter::Linear),
     }
 }
 
 impl CanvasRenderer {
-    /// Drop everything (new document / different size).
-    #[allow(dead_code)] // used by the New project dialog (file step)
+
+    #[allow(dead_code)]
     pub fn reset(&mut self) {
         self.textures.clear();
         self.composite.clear();
@@ -65,7 +62,6 @@ impl CanvasRenderer {
         self.layer_thumbs.clear();
     }
 
-    /// Smooth or crisp pixels when zoomed in. Returns true when everything must be redrawn.
     pub fn set_smooth(&mut self, smooth: bool) -> bool {
         if self.smooth == smooth {
             return false;
@@ -75,7 +71,6 @@ impl CanvasRenderer {
         true
     }
 
-    /// Show the drawing through a check view. Returns true when everything must be redrawn.
     pub fn set_look(&mut self, l: &Look) -> bool {
         if &self.look.look == l {
             return false;
@@ -85,9 +80,8 @@ impl CanvasRenderer {
         true
     }
 
-    /// Re-composite dirty tiles and upload them.
     pub fn sync(&mut self, ctx: &egui::Context, doc: &mut Document) {
-        // Composite all dirty tiles in parallel, then upload.
+
         let dirty = doc.take_dirty();
         let doc_ref: &Document = doc;
         let done: Vec<(TileKey, Vec<Color32>)> = dirty
@@ -111,11 +105,10 @@ impl CanvasRenderer {
             self.composite.insert(key, buf);
         }
 
-        // Navigator thumbnail: at most ~6 times a second while drawing.
         let now = ctx.input(|i| i.time);
         let gap = 1.0 / self.nav_fps.max(1.0) as f64;
         if doc.revision != self.thumb_revision && now - self.thumb_time <= gap && self.thumb.is_some() {
-            ctx.request_repaint_after_secs(gap as f32 + 0.01); // come back for the last change
+            ctx.request_repaint_after_secs(gap as f32 + 0.01);
         }
         if doc.revision != self.thumb_revision && (now - self.thumb_time > gap || self.thumb.is_none()) {
             self.thumb_revision = doc.revision;
@@ -146,7 +139,6 @@ impl CanvasRenderer {
         ColorImage::new([tw, th], px)
     }
 
-    /// Displayed (composited) color at a document pixel.
     pub fn pixel(&self, x: usize, y: usize) -> Option<Color32> {
         let key = ((x / TILE) as i32, (y / TILE) as i32);
         self.composite.get(&key).map(|t| t[(y % TILE) * TILE + x % TILE])
@@ -156,7 +148,6 @@ impl CanvasRenderer {
         self.thumb.as_ref()
     }
 
-    /// Small picture of one layer's own pixels for the layer panel, refreshed at most 4× a second.
     pub fn layer_thumb(&mut self, ctx: &egui::Context, layer: &Layer, doc_w: u32, doc_h: u32) -> Option<egui::TextureId> {
         if !matches!(layer.kind, LayerKind::Raster | LayerKind::Vector) {
             return None;
@@ -200,7 +191,6 @@ impl CanvasRenderer {
         self.layer_thumbs.get(&layer.id).map(|e| e.2.id())
     }
 
-    /// Draw every tile that's on screen.
     pub fn paint(&self, p: &Painter, view: &View, doc: &Document) {
         let clip = p.clip_rect();
         let t = TILE as f32;
@@ -230,7 +220,6 @@ impl CanvasRenderer {
     }
 }
 
-/// Document corners on screen (for the shadow and border around the page).
 pub fn page_quad(view: &View, doc: &Document) -> Vec<Pos2> {
     let (w, h) = (doc.w as f32, doc.h as f32);
     [pos2(0.0, 0.0), pos2(w, 0.0), pos2(w, h), pos2(0.0, h)].iter().map(|c| view.doc_to_screen(*c)).collect()

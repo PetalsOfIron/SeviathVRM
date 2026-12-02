@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The mixing chart: the classic painter's test sheet, made for you. Every two colors of your
-// swatches, mixed as real paint (above the diagonal) next to what plain RGB averaging gives
-// (below it), so you see every combination before you commit to it.
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Sense, Stroke, StrokeKind, vec2};
 
@@ -14,7 +10,7 @@ use crate::widgets::{self, section_title};
 #[derive(Default)]
 pub struct MixChart {
     pub open: bool,
-    /// The pair whose ratio strip is shown.
+
     pair: Option<(usize, usize)>,
 }
 
@@ -29,7 +25,6 @@ fn from01(c: [f32; 3]) -> Color32 {
     Color32::from_rgb(q(c[0]), q(c[1]), q(c[2]))
 }
 
-/// What plain RGB averaging gives, for comparison.
 fn rgb_mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let (a, b) = (c01(a), c01(b));
     from01([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t])
@@ -40,7 +35,7 @@ fn paint_mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 impl DrawState {
-    /// The colors the chart uses: the current color first, then the swatches.
+
     fn chart_colors(&self) -> Vec<Color32> {
         let mut v = vec![self.primary];
         for c in self.swatches.iter().rev() {
@@ -51,7 +46,6 @@ impl DrawState {
         v
     }
 
-    /// The chart as a picture: paint mixes above the diagonal, plain RGB below it.
     pub fn mix_chart_image(colors: &[Color32], cell: u32) -> image::RgbaImage {
         let n = colors.len() as u32;
         image::RgbaImage::from_fn(n * cell, n * cell, |x, y| {
@@ -120,7 +114,7 @@ impl DrawState {
                         self.mixchart.pair = Some((i.min(j), i.max(j)));
                     }
                 }
-                // the ratios of one pair
+
                 ui.add_space(6.0);
                 let (a, b) = self.mixchart.pair.filter(|(a, b)| *a < n && *b < n && a != b).unwrap_or((0, 1));
                 section_title(ui, "One pair, step by step");

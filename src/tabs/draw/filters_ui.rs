@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Draw tab: the Filter window (blurs, stylize, color, line art, color adjustments) with a live
-// preview on a small copy, and the check-view button (black & white, inverted, color blindness).
-
 use crate::widgets::HelpExt;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -23,7 +20,6 @@ enum View {
     Original,
 }
 
-/// How far around the drawing the filter may read and write, for filters that spread paint.
 const MARGIN: i32 = 200;
 
 pub struct FilterUi {
@@ -33,7 +29,7 @@ pub struct FilterUi {
     params: Params,
     layer: LayerId,
     layer_name: String,
-    /// The part of the layer being filtered (unmultiplied pixels) and where it sits on the canvas.
+
     src: Option<Arc<image::RgbaImage>>,
     origin: (i32, i32),
     small: Option<(Arc<image::RgbaImage>, f32)>,
@@ -46,7 +42,7 @@ pub struct FilterUi {
     redraw: bool,
     applying: Option<Receiver<image::RgbaImage>>,
     pub check_open: bool,
-    /// Share of the drawing's colors that can't be printed (after "Count").
+
     pub share: Option<f32>,
 }
 
@@ -86,7 +82,7 @@ fn spawn(src: Arc<image::RgbaImage>, id: &'static str, params: Params, scale: f3
 }
 
 impl DrawState {
-    /// Open the Filter window for the active pixel layer, with `id` selected.
+
     pub fn open_filter(&mut self, id: &str) {
         let Some(def) = filters::find(id) else { return };
         let li = self.active_idx();
@@ -232,7 +228,6 @@ impl DrawState {
             return;
         }
 
-        // settings changed: filter the small copy again a moment later
         let key = (f.def.id, f.params.clone());
         if f.last.as_ref() != Some(&key) {
             f.last = Some(key);
@@ -319,7 +314,6 @@ impl DrawState {
         self.label_hint = Some(format!("{label} · {name}"));
     }
 
-    /// The eye button in the view bar: black & white, inverted and color-blindness views.
     pub(super) fn check_button(&mut self, ui: &mut Ui) {
         let on = self.check != CheckView::Normal || self.proof != Proof::Off || self.doc.meta.rgb_profile != "srgb";
         let tip = format!("Check view: {}", CheckView::ALL.iter().find(|c| c.0 == self.check).map(|c| c.1).unwrap_or(""));
@@ -380,7 +374,6 @@ impl DrawState {
     }
 }
 
-/// The settings of one filter: sliders, choices, colors and the curve.
 pub(super) fn params_editor(ui: &mut Ui, def: &'static FilterDef, params: &mut Params) {
     for pd in def.params {
         match &pd.kind {
@@ -434,7 +427,6 @@ pub(super) fn params_editor(ui: &mut Ui, def: &'static FilterDef, params: &mut P
     }
 }
 
-/// A tone curve you can bend: click to add a point, drag to move, right-click to remove.
 fn curve_editor(ui: &mut Ui, pts: &mut Vec<[f32; 2]>) {
     let side = ui.available_width().min(240.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click_and_drag());
@@ -461,7 +453,7 @@ fn curve_editor(ui: &mut Ui, pts: &mut Vec<[f32; 2]>) {
         }
         if let (true, Some(i)) = (resp.dragged(), drag) {
             let mut q = from_screen(pp);
-            // keep the order: a point stays between its neighbours (the two ends only move up and down)
+
             if i == 0 {
                 q[0] = 0.0;
             } else if i == pts.len() - 1 {
@@ -509,7 +501,7 @@ impl DrawState {
     }
 
     pub fn test_apply_filter(&mut self) {
-        // the same as pressing the Apply button
+
         if let Some(src) = self.filter.src.clone() {
             self.filter.applying = Some(spawn(src, self.filter.def.id, self.filter.params.clone(), 1.0));
         }

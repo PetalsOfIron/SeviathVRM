@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Generate tab, without the screen: what is asked for (an illustration style that is picked from a list, and words for the
-// character, its outfit and its body), how that becomes the text the picture AI is given, and the knobs of the AI (how many
-// pictures, how closely it follows the words, how much detail, the size, the seed). The pose is always the same standard rig pose
-// (arms a little away from the body, legs apart, seen from the front) so the 3D character moves in a game.
-
-/// One illustration style: what the button says, the words it adds, and what it keeps out of the picture.
 #[derive(Clone, Copy, Debug)]
 pub struct Style {
     pub label: &'static str,
@@ -17,7 +11,6 @@ const fn st(label: &'static str, hint: &'static str, words: &'static str, avoid:
     Style { label, hint, words, avoid }
 }
 
-/// The illustration styles.
 pub const STYLES: &[Style] = &[
     st("Anime, clean", "Clean lines and flat cel shading", "anime style, clean lineart, cel shading, flat colors, vibrant", "photo, realistic, 3d render"),
     st("Anime, soft painted", "Anime with soft painted shading", "anime style, soft painted shading, detailed illustration, delicate colors", "photo, realistic, 3d render"),
@@ -34,33 +27,30 @@ pub const STYLES: &[Style] = &[
     st("Low poly", "Simple flat shapes, like an early 3D game", "low poly game character, flat shading, simple shapes", "photo, realistic"),
 ];
 
-/// The sizes of the pictures: name, width and height.
 pub const SIZES: &[(&str, u32, u32)] = &[("Tall", 768, 1344), ("Portrait", 832, 1216), ("Square", 1024, 1024)];
 
-/// The pose of every character: the best one for a skeleton, whatever the style.
 pub const POSE_WORDS: &str = "standing in an A-pose, arms slightly away from the body, legs slightly apart, seen from the front, symmetrical, centered, the whole body from head to feet visible with the shoes and a margin around, sharp detailed eyes, plain white background, no shadow on the ground, no text";
 
-/// Everything that describes the picture that is asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
-    /// The place in `STYLES`.
+
     pub style: usize,
-    /// Who it is, in words (a girl with long pink hair and green eyes).
+
     pub who: String,
-    /// What it wears, in words.
+
     pub outfit: String,
-    /// The body, in words (slim, tall, strong, short legs).
+
     pub body: String,
-    /// Anything else (a red scarf, a calm look).
+
     pub more: String,
-    /// What must not be there.
+
     pub avoid: String,
     pub size: usize,
     pub count: usize,
     pub steps: u32,
-    /// How closely the picture follows the words (higher is stricter, lower is freer).
+
     pub guidance: f32,
-    /// None picks a new one each time.
+
     pub seed: Option<u32>,
 }
 
@@ -80,12 +70,10 @@ impl Look {
         &STYLES[self.style.min(STYLES.len() - 1)]
     }
 
-    /// Is there anything written to make a picture from.
     pub fn has_words(&self) -> bool {
         [&self.who, &self.outfit, &self.body, &self.more].iter().any(|s| !s.trim().is_empty())
     }
 
-    /// The text for the picture AI and the text for what must not be in it.
     pub fn prompt(&self) -> (String, String) {
         let st = self.style();
         let mut p: Vec<String> = vec!["full body character design".into(), st.words.into()];
@@ -114,7 +102,6 @@ impl Look {
     }
 }
 
-/// What kind of game asset it is: the name on the button, the words for the picture, and the usual size (metres, the height).
 #[derive(Clone, Copy, Debug)]
 pub struct AssetKind {
     pub label: &'static str,
@@ -144,7 +131,6 @@ pub const ASSET_KINDS: &[AssetKind] = &[
     ak("Creature", "a small creature standing", 0.8),
 ];
 
-/// The looks of a game asset.
 pub const ASSET_STYLES: &[Style] = &[
     st("Hand painted", "Painted textures with soft shapes, like many fantasy games", "hand-painted stylized game asset, concept art illustration, painterly texture with visible brush strokes, simplified shapes, slightly exaggerated proportions, vibrant colors", "photo, photograph, photorealistic, realistic, 3d render, noisy"),
     st("Low poly", "Few flat faces and clean colors", "low poly game asset, illustration, flat shading, simple faceted shapes, clean flat colors", "photo, photograph, photorealistic, realistic, noisy, detailed texture"),
@@ -156,31 +142,30 @@ pub const ASSET_STYLES: &[Style] = &[
     st("Pixel / voxel", "Chunky block look", "voxel style game asset, chunky blocks", "photo, smooth"),
 ];
 
-/// A game asset that is asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AssetLook {
     pub kind: usize,
     pub style: usize,
-    /// What it is, in words (a rusty iron lantern with a glass).
+
     pub what: String,
-    /// Colours, materials, details.
+
     pub details: String,
     pub avoid: String,
     pub count: usize,
     pub steps: u32,
     pub guidance: f32,
     pub seed: Option<u32>,
-    /// How tall it is in the game, in metres (the picked kind sets a first value).
+
     pub height_m: f32,
-    /// What the game can afford.
+
     pub triangles: u32,
-    /// The size of the texture picture.
+
     pub texture: u32,
-    /// How fine the shape is made (192, 256 or 320).
+
     pub detail: u32,
-    /// The model is held at the middle of its bottom (a prop on the floor) instead of its middle.
+
     pub pivot_bottom: bool,
-    /// A normal map is baked from the fine shape, so the shape that the reduction of the triangles takes away is still seen in the light.
+
     pub normal_map: bool,
 }
 
@@ -203,14 +188,11 @@ impl AssetLook {
         !self.what.trim().is_empty() || !self.details.trim().is_empty()
     }
 
-    /// Pick a kind and take its usual size.
     pub fn set_kind(&mut self, i: usize) {
         self.kind = i.min(ASSET_KINDS.len() - 1);
         self.height_m = ASSET_KINDS[self.kind].height_m;
     }
 
-    /// The text for the picture AI and the text for what must not be in it. One object, seen a little from above and from the side so
-    /// the 3D step sees its shape, alone on white.
     pub fn prompt(&self) -> (String, String) {
         let (k, st) = (self.kind(), self.style());
         let mut p: Vec<String> = vec![k.words.into(), st.words.into()];

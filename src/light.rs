@@ -1,12 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Light and depth. A depth layer is a picture you paint once with a brush: white = near, black =
-// far (nose close, eye sockets deep). A light layer reads the depth layers below it and draws the
-// shading live: surfaces that face the light get a highlight, surfaces that face away get a shadow.
-// Move the light (or change the depth) and the shading follows; no repainting. The shading is a
-// layer of its own, so it can be hidden, faded or given a blend mode like any other.
-//
-// This is form shading from the depth (like a bump map). It doesn't cast shadows onto other layers.
-
 use serde::{Deserialize, Serialize};
 
 use crate::blend::{CLEAR, Px};
@@ -15,16 +7,15 @@ use crate::filters::gauss_channel;
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Light {
-    /// Where the light is, as a point in a disc seen from above: the middle is straight above the
-    /// drawing, the edge is low and sideways. x to the right, y downward (screen directions).
+
     pub dir: [f32; 2],
-    /// 0..1
+
     pub strength: f32,
-    /// How tall full white is, in pixels (bigger = steeper surfaces = stronger shading).
+
     pub depth: f32,
-    /// Smooths the depth before shading, in pixels, so brush strokes don't show.
+
     pub soften: f32,
-    /// How quickly the shading reaches full strength.
+
     pub contrast: f32,
     pub shadow: [u8; 3],
     pub highlight: [u8; 3],
@@ -51,30 +42,25 @@ impl Light {
         self
     }
 
-    /// Keep the light inside the disc (just short of the rim, so it always has some height).
     pub fn clamp_dir(d: [f32; 2]) -> [f32; 2] {
         let len = d[0].hypot(d[1]);
         if len > 0.97 { [d[0] / len * 0.97, d[1] / len * 0.97] } else { d }
     }
 
-    /// Unit vector from a surface toward the light.
     pub fn vector(&self) -> [f32; 3] {
         let d = Light::clamp_dir(self.dir);
         [d[0], d[1], (1.0 - d[0] * d[0] - d[1] * d[1]).max(0.0).sqrt()]
     }
 
-    /// Pixels the shading needs around a tile (for the smoothing).
     pub fn reach(&self) -> usize {
         (self.soften * 1.5).ceil() as usize + 3
     }
 }
 
-/// The shading for an `n`×`n` square of depth (0..1, white = near, 0 outside any depth paint).
-/// Returns premultiplied pixels the same size; flat areas stay clear.
 pub fn shade(l: &Light, height: &[f32], n: usize) -> Vec<Px> {
     let h = if l.soften > 0.3 { gauss_channel(height, n, n, l.soften / 2.0) } else { height.to_vec() };
     let lv = l.vector();
-    let flat = lv[2]; // what a surface facing straight up receives
+    let flat = lv[2];
     let (sc, hc) = (color(l.shadow), color(l.highlight));
     let mut out = vec![CLEAR; n * n];
     for y in 1..n - 1 {
@@ -83,11 +69,11 @@ pub fn shade(l: &Light, height: &[f32], n: usize) -> Vec<Px> {
             if gx == 0.0 && gy == 0.0 {
                 continue;
             }
-            // the surface normal, tilted by the slope
+
             let inv = 1.0 / (gx * gx + gy * gy + 1.0).sqrt();
             let ndl = (-gx * lv[0] - gy * lv[1] + lv[2]) * inv;
             let d = ndl - flat;
-            // a surface tilted a little already changes the light a lot: scale the difference up
+
             let t = (d.abs() * l.contrast * 4.0).min(1.0) * l.strength;
             if t <= 0.0 {
                 continue;
@@ -109,7 +95,6 @@ mod tests {
 
     const N: usize = 81;
 
-    /// A round bump (a dome) in the middle.
     fn dome() -> Vec<f32> {
         (0..N * N)
             .map(|i| {
@@ -125,7 +110,7 @@ mod tests {
         let l = Light { dir: [-0.6, 0.0], soften: 0.0, ..Light::default() };
         let out = shade(&l, &dome(), N);
         let (left, right) = (out[40 * N + 18], out[40 * N + 62]);
-        // the light is on the left: the left side is lit (warm), the right side is in shade (cool)
+
         assert!(left[3] > 0.3 && left[0] > left[2], "left side: {left:?}");
         assert!(right[3] > 0.3 && right[2] > right[0], "right side: {right:?}");
         assert!(out[40 * N + 40][3] < 0.1, "the top of the dome faces up: no shading");
@@ -149,7 +134,7 @@ mod tests {
         assert!(a(&Light { strength: 0.3, ..base.clone() }) < a(&base));
         assert_eq!(a(&Light { strength: 0.0, ..base.clone() }), 0.0);
         assert!(a(&Light { depth: 5.0, contrast: 1.0, ..base.clone() }) < a(&Light { depth: 40.0, contrast: 1.0, ..base.clone() }));
-        // softening spreads the shading beyond the edge of the dome
+
         let sharp = shade(&base, &dome(), N);
         let soft = shade(&Light { soften: 8.0, ..base }, &dome(), N);
         let outside = 40 * N + 6;
@@ -167,12 +152,9 @@ mod tests {
         assert_eq!(serde_json::from_str::<Light>("{}").unwrap(), Light::default(), "missing fields get defaults");
     }
 
-    // ---------- in a whole document ----------
-
     use crate::doc::{Document, LayerKind, TILE};
     use eframe::egui::Color32;
 
-    /// A page with a dome of depth across the tile border at x = 256, and a light layer above it.
     fn lit_doc(dir: [f32; 2]) -> Document {
         let mut d = Document::new(600, 300);
         let paper = d.layers.iter().position(|l| l.kind == LayerKind::Paper).unwrap();
@@ -209,7 +191,7 @@ mod tests {
         let (left, right) = (px(&d, 175, 150), px(&d, 335, 150));
         assert!(left[3] > 0.3 && left[0] > left[2], "lit side: {left:?}");
         assert!(right[3] > 0.3 && right[2] > right[0], "shaded side: {right:?}");
-        // the border between two tiles (x = 255 | 256) has no seam: both sides are shaded alike
+
         let (a, b, c) = (px(&d, 255, 90), px(&d, 256, 90), px(&d, 254, 90));
         assert!(a[3] > 0.05 && (a[3] - b[3]).abs() < (c[3] - a[3]).abs() * 2.0 + 0.01, "no seam at the tile border: {c:?} {a:?} {b:?}");
         assert_eq!(px(&d, 20, 20), CLEAR, "far from any depth: nothing");

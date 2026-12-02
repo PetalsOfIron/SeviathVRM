@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A 3D character made from the drawing and its rig, for games: every part becomes a rounded "card" with depth, a humanoid
-// skeleton is placed from the Parts tags, every vertex gets skin weights, and the face sliders of the rig become
-// expression shapes (blink, mouth vowels, smile, look direction…). Coordinates are metres, Y up, the character faces +Z
-// and its left side is +X (as glTF and VRM 1.0 want); the VRM 0.x writer turns it round.
-
 use std::collections::HashMap;
 
 use image::RgbaImage;
@@ -13,36 +8,35 @@ use crate::parts::Part;
 use crate::rig::raster::LayerTex;
 use crate::rig::{Rig, Values};
 
-/// How the 3D character is made.
 #[derive(Clone, Debug)]
 pub struct Options {
     pub name: String,
     pub author: String,
-    /// Height of the character in metres.
+
     pub height_m: f32,
-    /// How round the parts are, 0 = flat cards, 1 = the default roundness, up to 2.
+
     pub puff: f32,
-    /// Distance in metres between neighbouring layers in the stack (so the front part is in front).
+
     pub layer_gap: f32,
-    /// Largest side of a texture in pixels (bigger pictures are made smaller).
+
     pub max_texture: u32,
-    /// Make finger bones (a thumb and four fingers of three bones on each hand).
+
     pub fingers: bool,
-    /// Make the face move: expressions (blink, smile, brows, where the eyes look) and a mouth that opens for the vowels.
+
     pub face: bool,
-    /// Face shapes taken from a real model (see `template.rs`); the built-in shapes fill in what it does not give.
+
     pub template: Option<std::sync::Arc<super::template::Template>>,
-    /// A shape an AI made of the drawing: the character is built on it instead of on a card (see `shape.rs`).
+
     pub shape: Option<std::sync::Arc<super::shape::Shape>>,
-    /// Make the hair a part of its own on bones with spring bones (for a character built on an AI shape).
+
     pub hair: bool,
-    /// Build the character on the AI shape with a plain, neutral texture instead of the drawing, to be painted by hand.
+
     pub mesh_only: bool,
-    /// Skin weights an AI worked out for the points of the AI shape (see `aiskin.rs`); used instead of the weights painted on the drawing.
+
     pub ai_skin: Option<std::sync::Arc<super::aiskin::AiSkin>>,
-    /// Turn the arms out to the sides (a T-pose, which VRM wants); off for a game file, which keeps the pose the shape was made in.
+
     pub t_pose: bool,
-    /// The pictures of the other sides that CharacterGen drew: the back of the character is made from its picture of the back, not from the front turned round.
+
     pub views: Option<std::sync::Arc<super::shape::CharViews>>,
 }
 
@@ -52,7 +46,6 @@ impl Default for Options {
     }
 }
 
-/// A shape that moves the vertices of one part (an expression).
 pub struct Morph {
     pub name: String,
     pub deltas: Vec<[f32; 3]>,
@@ -72,28 +65,26 @@ pub struct Part3d {
 }
 
 pub struct Bone {
-    /// The VRM humanoid name ("hips", "leftUpperArm"…), or the name of a joint of a swinging chain.
+
     pub name: String,
-    /// Is it one of the humanoid bones (not a joint of hair or cloth)?
+
     pub humanoid: bool,
     pub parent: Option<usize>,
-    /// Where it is, in the model's space.
+
     pub pos: [f32; 3],
-    /// Where its piece of the body ends (for the skin weights).
+
     pub tip: [f32; 3],
 }
 
-/// One expression: which shapes of which parts it moves, and by how much.
 pub struct Expression {
-    /// VRM preset name ("blink", "aa", "happy"…) or a custom name (ARKit style: "jawOpen").
+
     pub name: String,
     pub binds: Vec<(usize, usize, f32)>,
 }
 
-/// A chain of joints that swings by itself in a game (hair, cloth, a tail): the physics of the Physics tab.
 pub struct Spring {
     pub name: String,
-    /// The bones of the chain, from the root out.
+
     pub joints: Vec<usize>,
     pub hit_radius: f32,
     pub stiffness: f32,
@@ -101,7 +92,6 @@ pub struct Spring {
     pub drag: f32,
 }
 
-/// A ball on a bone that swinging chains do not go through.
 pub struct Collider {
     pub bone: usize,
     pub offset: [f32; 3],
@@ -116,19 +106,16 @@ pub struct Model3d {
     pub expressions: Vec<Expression>,
     pub springs: Vec<Spring>,
     pub colliders: Vec<Collider>,
-    /// Metres per page pixel.
+
     pub scale: f32,
-    /// Named places on the model (the eyes, the nose, the mouth of the texture, the nose and the chin of the shape), for the guide
-    /// lines of the preview.
+
     pub landmarks: Vec<(String, [f32; 3])>,
-    /// The strands of the hair as the app made them (page pixels), for the user to start from when editing the hair.
+
     pub hair_chains: Vec<super::hairedit::HairChain>,
-    /// The arms were turned out to the sides (a T-pose, as VRM wants). A model for a game stays as the AI made it (arms down), and the
-    /// animations are made relative to that.
+
     pub t_pose: bool,
 }
 
-/// The VRM humanoid bones we make: (name, parent, the bone its piece runs to).
 const BONES: [(&str, Option<&str>, Option<&str>); 23] = [
     ("hips", None, Some("spine")),
     ("spine", Some("hips"), Some("chest")),
@@ -210,7 +197,6 @@ fn category(tag: Option<Part>, side_left: bool) -> Cat {
     }
 }
 
-/// How high the stack of parts is at every place of the page: each part sits on what is under it.
 struct HeightMap {
     x0: f32,
     y0: f32,
@@ -226,7 +212,6 @@ impl HeightMap {
         HeightMap { x0: bb[0] - cell, y0: bb[1] - cell, cell, w, h, z: vec![0.0; w * h] }
     }
 
-    /// The highest point around a place (a small neighbourhood, so the edge of a part sits on what is next to it).
     fn at(&self, p: [f32; 2]) -> f32 {
         let (cx, cy) = (((p[0] - self.x0) / self.cell) as i64, ((p[1] - self.y0) / self.cell) as i64);
         let mut best = 0.0f32;
@@ -241,7 +226,6 @@ impl HeightMap {
         best
     }
 
-    /// Put a triangle (page positions, heights) on the map, keeping the higher where there already is something.
     fn splat(&mut self, t: [([f32; 2], f32); 3]) {
         let (a, b, c) = (t[0], t[1], t[2]);
         let det = (b.0[1] - c.0[1]) * (a.0[0] - c.0[0]) + (c.0[0] - b.0[0]) * (a.0[1] - c.0[1]);
@@ -276,7 +260,6 @@ pub(super) fn seg_dist(p: [f32; 3], a: [f32; 3], b: [f32; 3]) -> f32 {
     ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
 }
 
-/// Skin weights of a point: the bones it may follow, the nearer bone pieces counting more; at most four.
 fn weights_for(p: [f32; 3], cands: &[usize], bones: &[Bone], sigma: f32) -> ([u16; 4], [f32; 4]) {
     if cands.len() == 1 {
         return ([cands[0] as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]);
@@ -297,7 +280,6 @@ fn weights_for(p: [f32; 3], cands: &[usize], bones: &[Bone], sigma: f32) -> ([u1
     (j, o)
 }
 
-/// Distance of every vertex to the outline of the mesh (page pixels).
 fn edge_distance(verts: &[[f32; 2]], tris: &[[u32; 3]]) -> Vec<f32> {
     let mut count: HashMap<(u32, u32), u32> = HashMap::new();
     for t in tris {
@@ -326,7 +308,6 @@ fn edge_distance(verts: &[[f32; 2]], tris: &[[u32; 3]]) -> Vec<f32> {
         .collect()
 }
 
-/// Smooth normals from the triangles.
 pub(super) fn normals_of(verts: &[[f32; 3]], tris: &[[u32; 3]]) -> Vec<[f32; 3]> {
     let mut n = vec![[0.0f32; 3]; verts.len()];
     for t in tris {
@@ -346,7 +327,6 @@ pub(super) fn normals_of(verts: &[[f32; 3]], tris: &[[u32; 3]]) -> Vec<[f32; 3]>
     n
 }
 
-/// The picture of a layer as a normal (not premultiplied) image, made smaller when it is bigger than `max`.
 fn layer_image(tex: &LayerTex, max: u32) -> RgbaImage {
     let img = tex.to_rgba();
     let big = img.width().max(img.height());
@@ -364,15 +344,13 @@ fn find_param(rig: &Rig, words: &[&str]) -> Option<crate::rig::Id> {
     }).map(|p| p.id)
 }
 
-/// Which end of a slider is "more": the end away from its default.
 fn far_end(rig: &Rig, id: crate::rig::Id) -> f32 {
     rig.param(id).map(|p| if (p.max - p.default).abs() >= (p.default - p.min).abs() { p.max } else { p.min }).unwrap_or(0.0)
 }
 
-/// Build the 3D character. `None` when there is nothing with a mesh to build from.
 pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
     let rig = &*doc.rig;
-    // the parts: meshes of visible layers, bottom first
+
     let mut infos: Vec<Info> = Vec::new();
     for l in doc.layers.iter().rev() {
         if !l.visible {
@@ -388,12 +366,12 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
     if infos.is_empty() {
         return None;
     }
-    // the frame of the character: the middle, the feet and the size
+
     let all = infos.iter().fold(None, |a, i| merge(a, i.bb))?;
     let (height_px, xc0) = ((all[3] - all[1]).max(1.0), (all[0] + all[2]) / 2.0);
     let scale = opt.height_m / height_px;
     let to3 = |p: [f32; 2], z: f32| -> [f32; 3] { [(p[0] - xc0) * scale, (all[3] - p[1]) * scale, z] };
-    // where the parts say the body is
+
     let by = |pred: &dyn Fn(&Info) -> bool| infos.iter().filter(|i| pred(i)).fold(None, |a, i| merge(a, i.bb));
     let face = by(&|i| i.tag == Some(Part::Face));
     let head = by(&|i| matches!(category(i.tag, false), Cat::Head) && i.tag != Some(Part::HairBack));
@@ -411,7 +389,7 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
     let head2 = [(hb[0] + hb[2]) / 2.0, (hb[1] + hb[3]) / 2.0];
     let top2 = [head2[0], hb[1]];
     let half = ((tb[2] - tb[0]) * 0.42).max(0.07 * height_px);
-    // the sides: left in VRM is +X, the right of the picture
+
     let side_parts = |left: bool, tags: &[Part]| by(&|i| i.tag.is_some_and(|t| tags.contains(&t)) && (((i.bb[0] + i.bb[2]) / 2.0 > xc) == left));
     let mut joints: HashMap<String, [f32; 2]> = HashMap::new();
     let mut tips: HashMap<String, [f32; 2]> = HashMap::new();
@@ -447,7 +425,7 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
         joints.insert(n("Foot"), ankle);
         tips.insert(n("Toes"), [ankle[0], ybottom]);
         joints.insert(n("Toes"), [ankle[0], ybottom - 0.01 * height_px]);
-        // the eyes
+
         let eye = by(&|i| matches!(i.tag, Some(Part::EyeballL | Part::EyeballR | Part::EyeL | Part::EyeR)) && (((i.bb[0] + i.bb[2]) / 2.0 > xc) == left));
         joints.insert(n("Eye"), eye.map(|b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]).unwrap_or([head2[0] + sgn * 0.2 * (hb[2] - hb[0]), head2[1]]));
     }
@@ -457,11 +435,11 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
     joints.insert("neck".into(), neck2);
     joints.insert("head".into(), head2);
     tips.insert("head".into(), top2);
-    // the bones in the model's space
+
     let mut bones: Vec<Bone> = Vec::new();
     for (name, parent, _) in BONES {
         let p2 = joints.get(name).copied().unwrap_or(hips2);
-        // the face is the middle of the depth, so the skeleton sits there
+
         let z = if name.ends_with("Toes") { 0.04 } else { 0.0 };
         bones.push(Bone { name: name.to_string(), humanoid: true, parent: parent.and_then(|p| BONES.iter().position(|b| b.0 == p)), pos: to3(p2, z), tip: to3(p2, z) });
     }
@@ -470,12 +448,12 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
         bones[i].tip = match (next, tips.get(bones[i].name.as_str())) {
             (Some(n), _) => bones[n].pos,
             (None, Some(t)) => to3(*t, 0.0),
-            // eyes and fingertips-less bones: a short piece forward
+
             (None, None) => [bones[i].pos[0], bones[i].pos[1], bones[i].pos[2] + 0.02],
         };
     }
     let sigma = 0.035 * opt.height_m / 1.6;
-    // swinging chains from the physics, and the balls they do not go through
+
     let rest_pose = rig.pose(&Values::default());
     let mut springs: Vec<Spring> = Vec::new();
     let mut spring_of_changer: HashMap<crate::rig::Id, Vec<usize>> = HashMap::new();
@@ -494,7 +472,7 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
             continue;
         }
         let world: Vec<[f32; 2]> = pts.iter().map(|p| rig.deform_point(&rest_pose, Some(ch.id), *p)).collect();
-        // fixed to the humanoid bone that is nearest to its root
+
         let root3 = to3(world[0], 0.0);
         let attach = (0..humanoid_count).min_by(|a, b| seg_dist(root3, bones[*a].pos, bones[*a].tip).total_cmp(&seg_dist(root3, bones[*b].pos, bones[*b].tip))).unwrap_or(0);
         let tag: String = pc.name.chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect();
@@ -511,14 +489,14 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
     let mut colliders: Vec<Collider> = Vec::new();
     for c in rig.colliders.iter().take(32) {
         let at = to3(rig.deform_point(&rest_pose, c.changer, c.center), 0.0);
-        // a ball sits on the joint it is nearest to (the head for a face, the chest for a body)
+
         let near = |b: usize| (bones[b].pos[0] - at[0]).powi(2) + (bones[b].pos[1] - at[1]).powi(2) + (bones[b].pos[2] - at[2]).powi(2);
         let bone = (0..humanoid_count).filter(|b| !bones[*b].name.ends_with("Eye")).min_by(|a, b| near(*a).total_cmp(&near(*b))).unwrap_or(0);
         let p = bones[bone].pos;
         colliders.push(Collider { bone, offset: [at[0] - p[0], at[1] - p[1], 0.0], radius: (c.radius * scale).clamp(0.01, 1.0) });
     }
     let bone_ix = |n: &str| bones.iter().position(|b| b.name == n).unwrap_or(0);
-    // the parts
+
     let mut heights = HeightMap::new(all, (height_px / 700.0).max(1.0));
     let mut parts: Vec<Part3d> = Vec::new();
     let mut index_of_mesh: HashMap<usize, usize> = HashMap::new();
@@ -527,13 +505,13 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
         let Some(tex) = LayerTex::of_in(doc, doc.layers.iter().find(|l| l.id == info.layer)?) else { continue };
         let side_left = (info.bb[0] + info.bb[2]) / 2.0 > xc;
         let cat = category(info.tag, side_left);
-        // depth: the stack order, plus roundness inside the outline
+
         let d = edge_distance(&m.verts, &m.tris);
         let (w_px, h_px) = (info.bb[2] - info.bb[0], info.bb[3] - info.bb[1]);
         let reach = (w_px.min(h_px) * 0.3).max(4.0);
         let round = (opt.puff * 0.1 * (w_px.min(h_px) * scale)).clamp(0.0, 0.025);
         let _ = rank;
-        // every vertex sits on what is under it, a little above, and the inside of the part is raised in a round shape
+
         let mut verts: Vec<[f32; 3]> = m
             .verts
             .iter()
@@ -546,7 +524,7 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
         for t in &m.tris {
             heights.splat([(m.verts[t[0] as usize], verts[t[0] as usize][2]), (m.verts[t[1] as usize], verts[t[1] as usize][2]), (m.verts[t[2] as usize], verts[t[2] as usize][2])]);
         }
-        // the front faces +Z
+
         let mut tris = m.tris.clone();
         for t in &mut tris {
             let (a, b, c) = (verts[t[0] as usize], verts[t[1] as usize], verts[t[2] as usize]);
@@ -556,7 +534,7 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
         }
         let normals = normals_of(&verts, &tris);
         let uvs: Vec<[f32; 2]> = m.verts.iter().map(|p| [(p[0] - tex.x0 as f32) / tex.w as f32, (p[1] - tex.y0 as f32) / tex.h as f32]).collect();
-        // a part that hangs from a swinging chain follows the joints of that chain
+
         let chain_joints: Vec<usize> = {
             let mut v = Vec::new();
             let (mut cur, mut depth) = (m.parent, 0);
@@ -574,7 +552,7 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
             }
             v
         };
-        // which bones the part follows
+
         let cands: Vec<usize> = if !chain_joints.is_empty() { chain_joints.clone() } else { match cat {
             Cat::Head => vec![bone_ix("head")],
             Cat::Neck => vec![bone_ix("chest"), bone_ix("neck"), bone_ix("head")],
@@ -606,7 +584,7 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
     if parts.is_empty() {
         return None;
     }
-    // the middle of the depth is the face, where the skeleton is
+
     let centre = {
         let face_part = parts.iter().find(|p| infos.iter().any(|i| i.layer == p.layer && i.tag == Some(Part::Face))).unwrap_or(&parts[0]);
         face_part.verts.iter().map(|v| v[2]).sum::<f32>() / face_part.verts.len().max(1) as f32
@@ -616,13 +594,12 @@ pub fn build(doc: &Document, opt: &Options) -> Option<Model3d> {
             v[2] -= centre;
         }
     }
-    // the swinging joints and balls are in the middle of the depth too
+
     let mut model = Model3d { name: opt.name.clone(), author: opt.author.clone(), parts, bones, expressions: Vec::new(), springs, colliders, scale, landmarks: Vec::new(), hair_chains: Vec::new(), t_pose: false };
     make_expressions(&mut model, rig, &index_of_mesh, scale);
     Some(model)
 }
 
-/// Build from either: the cut parts when the rig has meshes, or the one uncut picture with its skeleton.
 pub fn build_any(doc: &Document, opt: &Options) -> Option<Model3d> {
     let cut = doc.rig.meshes.iter().any(|m| doc.layers.iter().any(|l| l.id == m.layer && l.visible));
     let uncut = doc.rig.skin.as_ref().is_some_and(|s| s.bones.len() >= 5 && !s.verts.is_empty());
@@ -637,8 +614,6 @@ pub fn build_any(doc: &Document, opt: &Options) -> Option<Model3d> {
     }
 }
 
-/// What the skeleton of an uncut figure gives, for a mesh made from the drawing or one made by an AI: the cut-out page, the
-/// size of the figure on it, and the bones (with the fingers) in the model's space.
 pub struct UncutSetup {
     pub page: RgbaImage,
     pub vb: [f32; 4],
@@ -654,7 +629,7 @@ pub fn uncut_setup(doc: &Document, opt: &Options) -> Option<UncutSetup> {
     let rig = &*doc.rig;
     let sk = rig.skin.as_ref()?;
     let page = crate::rig::uncut::cut_out_background(&crate::rig::uncut::composite(doc, &sk.layers)?);
-    // the bones by their humanoid names
+
     let named: HashMap<String, (usize, [f32; 2], [f32; 2])> = sk
         .bones
         .iter()
@@ -675,7 +650,7 @@ pub fn uncut_setup(doc: &Document, opt: &Options) -> Option<UncutSetup> {
     let scale = opt.height_m / height_px;
     let xc = (vb[0] + vb[2]) / 2.0;
     let to3 = |p: [f32; 2], z: f32| -> [f32; 3] { [(p[0] - xc) * scale, (vb[3] - p[1]) * scale, z] };
-    // the bones that exist
+
     let mut bones: Vec<Bone> = Vec::new();
     let mut slot: HashMap<String, usize> = HashMap::new();
     for (name, parent, _) in BONES {
@@ -690,7 +665,7 @@ pub fn uncut_setup(doc: &Document, opt: &Options) -> Option<UncutSetup> {
                 None => continue,
             },
             (None, n) if n.ends_with("Eye") => continue,
-            // a missing limb bone sits where its parent is
+
             (None, _) => match parent.and_then(|p| slot.get(p)).map(|i| bones[*i].pos) {
                 Some(p) => {
                     slot.insert(name.to_string(), bones.len());
@@ -705,7 +680,7 @@ pub fn uncut_setup(doc: &Document, opt: &Options) -> Option<UncutSetup> {
         slot.insert(name.to_string(), bones.len());
         bones.push(Bone { name: name.to_string(), humanoid: true, parent: parent.and_then(|p| slot.get(p).copied()), pos: p3, tip: p3 });
     }
-    // fingers: a thumb and four fingers of three bones along each hand
+
     let mut frames: [Option<super::hands::Frame>; 2] = [None, None];
     if opt.fingers {
         for (si, left) in [true, false].iter().enumerate() {
@@ -734,14 +709,12 @@ pub fn uncut_setup(doc: &Document, opt: &Options) -> Option<UncutSetup> {
     Some(UncutSetup { page, vb, height_px, scale, xc, bones, slot, frames })
 }
 
-/// A 3D character from the uncut picture: its mesh is one round card, the bones of the skin are the skeleton, and the
-/// painted weights are the skin weights.
 pub fn build_uncut(doc: &Document, opt: &Options) -> Option<Model3d> {
     let UncutSetup { page, vb, height_px, scale, xc, bones, slot, frames } = uncut_setup(doc, opt)?;
     let rig = &*doc.rig;
     let sk = rig.skin.as_ref()?;
     let to3 = |p: [f32; 2], z: f32| -> [f32; 3] { [(p[0] - xc) * scale, (vb[3] - p[1]) * scale, z] };
-    // the picture: the part of the page the mesh covers
+
     let (cx0, cy0) = ((vb[0].floor() as i64 - 2).max(0) as u32, (vb[1].floor() as i64 - 2).max(0) as u32);
     let (cx1, cy1) = (((vb[2].ceil() as u32) + 2).min(page.width()), ((vb[3].ceil() as u32) + 2).min(page.height()));
     if cx1 <= cx0 + 2 || cy1 <= cy0 + 2 {
@@ -756,11 +729,11 @@ pub fn build_uncut(doc: &Document, opt: &Options) -> Option<Model3d> {
     } else {
         crop
     };
-    // a finer mesh, so it bends smoothly in a game
+
     let marks = if opt.face { face_marks(rig) } else { None };
     let base_edge = (0.012 * height_px).max(3.0);
     let (mesh_v, mesh_t) = match &marks {
-        // much finer around the eyes, the brows and the mouth, so they can close, lift and open smoothly
+
         Some(m) => {
             let (c, dist, fine) = (m.eye_center(), m.eye_distance(), (m.eye_w / 4.5).max(1.5));
             let m = *m;
@@ -769,7 +742,7 @@ pub fn build_uncut(doc: &Document, opt: &Options) -> Option<Model3d> {
         }
         None => crate::rig::refine::subdivide(&sk.verts, &sk.tris, base_edge, 40_000),
     };
-    // depth: round inside the outline, the edge flat
+
     let d = edge_distance(&mesh_v, &mesh_t);
     let reach = (0.045 * height_px).max(4.0);
     let round = (opt.puff * 0.03 * opt.height_m / 1.6).clamp(0.0, 0.05);
@@ -783,7 +756,7 @@ pub fn build_uncut(doc: &Document, opt: &Options) -> Option<Model3d> {
     }
     let normals = normals_of(&verts, &tris);
     let uvs: Vec<[f32; 2]> = mesh_v.iter().map(|p| [(p[0] - cx0 as f32) / tw, (p[1] - cy0 as f32) / th]).collect();
-    // the weights painted on the skin, on the bones of the model; what no bone claims goes to the nearest bone
+
     let ix_of: Vec<Option<usize>> = sk
         .bones
         .iter()
@@ -794,10 +767,7 @@ pub fn build_uncut(doc: &Document, opt: &Options) -> Option<Model3d> {
         let acc = point_weights(rig, sk, &bones, &slot, &frames, &ix_of, *v, *p3);
         raw.push(acc);
     }
-    // The figure is one picture, so an arm and the chest next to it are one piece of mesh and would stretch across the seam
-    // when the arm swings. Cut the mesh into pieces by the bones: every triangle belongs to the arm, leg or body it mostly
-    // follows, and each piece gets its own copy of the points on the seam (the same place at rest, so no crack, but free to
-    // move apart).
+
     let bone_group: Vec<usize> = bones.iter().map(|b| limb_group(&b.name)).collect();
     let share: Vec<[f32; 5]> = raw
         .iter()
@@ -834,7 +804,7 @@ pub fn build_uncut(doc: &Document, opt: &Options) -> Option<Model3d> {
         }
         piece_tris.push(n);
     };
-    // which pieces touch each point
+
     let mut touches: Vec<[bool; 5]> = vec![[false; 5]; verts.len()];
     for (t, g) in tris.iter().zip(&tri_group) {
         for i in t {
@@ -844,8 +814,7 @@ pub fn build_uncut(doc: &Document, opt: &Options) -> Option<Model3d> {
     for (t, g) in tris.iter().zip(&tri_group) {
         add_tri(t, *g, false, &mut piece_verts, &mut piece_tris);
     }
-    // Each piece also carries the triangles of its neighbours that touch it, a little behind its own: when the pieces
-    // move apart a little (a leg lifted, an arm swung) the picture stays whole instead of showing a gap.
+
     for (t, g) in tris.iter().zip(&tri_group) {
         for other in 0..5 {
             if other != *g && t.iter().any(|i| touches[*i as usize][other]) {
@@ -861,7 +830,7 @@ pub fn build_uncut(doc: &Document, opt: &Options) -> Option<Model3d> {
     let tris = piece_tris;
     let (mut joints, mut weights) = (Vec::with_capacity(verts.len()), Vec::with_capacity(verts.len()));
     for (orig, group, _) in &piece_verts {
-        // only the bones of the piece (the arm bones for an arm, the body bones for the body)
+
         let mut acc: Vec<(usize, f32)> = raw[*orig as usize].iter().filter(|(b, _)| bone_group[*b] == *group).cloned().collect();
         if acc.iter().map(|a| a.1).sum::<f32>() < 0.001 {
             let first = (0..bones.len()).find(|b| bone_group[*b] == *group).unwrap_or(0);
@@ -889,7 +858,6 @@ pub fn build_uncut(doc: &Document, opt: &Options) -> Option<Model3d> {
     Some(model)
 }
 
-/// Where the face of an uncut figure is: what the user set, else a guess from the head bone (its top and its base).
 pub fn face_marks(rig: &Rig) -> Option<super::face::FaceMarks> {
     let sk = rig.skin.as_ref()?;
     if let Some(f) = sk.face.and_then(|f| f.sanitized()) {
@@ -904,7 +872,6 @@ pub fn face_marks(rig: &Rig) -> Option<super::face::FaceMarks> {
     })
 }
 
-/// The head of an uncut figure as a box on the page (x, y, width, height), for a helper that looks for the face.
 pub fn head_box(rig: &Rig) -> Option<[f32; 4]> {
     let sk = rig.skin.as_ref()?;
     sk.bones.iter().find_map(|b| {
@@ -920,17 +887,14 @@ pub fn head_box(rig: &Rig) -> Option<[f32; 4]> {
     })
 }
 
-/// Give a figure's face its blend shapes: every expression of `face::recipes` as a shape of the body, and a dark shape inside
-/// the mouth (a part of its own, flat until a vowel opens it). The page maps to the model by `x = (px - xc) * scale`,
-/// `y = (bottom - py) * scale`.
 pub(super) fn add_face(model: &mut Model3d, m: &super::face::FaceMarks, xc: f32, bottom: f32, template: Option<&super::template::Template>, front_only: bool, part: usize, style: &super::texedit::TexEdit) {
     use super::face;
     let s = model.scale;
     let to3 = |p: [f32; 2]| -> [f32; 3] { [(p[0] - xc) * s, (bottom - p[1]) * s, 0.0] };
     let body: Vec<[f32; 2]> = model.parts[part].verts.iter().map(|v| [v[0] / s + xc, bottom - v[1] / s]).collect();
-    // on a 3D shape only the front of the face moves, not the back of the head behind it
+
     let facing: Vec<bool> = model.parts[part].normals.iter().map(|n| !front_only || n[2] > 0.25).collect();
-    // what a real model's face does to every point of the picture, for all its shapes at once
+
     let fields: Vec<Option<Vec<[f32; 2]>>> = match template {
         Some(t) => body.iter().map(|p| t.field(m, *p)).collect(),
         None => Vec::new(),
@@ -963,10 +927,10 @@ pub(super) fn add_face(model: &mut Model3d, m: &super::face::FaceMarks, xc: f32,
         model.parts[part].morphs.push(Morph { name: name.clone(), deltas });
         model.expressions.push(Expression { name, binds: vec![(part, mi, 1.0)] });
     }
-    // the inside of the mouth: in front of the lips, on the head bone
+
     let Some(head) = model.bone("head") else { return };
     let z = model.parts[part].verts.iter().zip(&body).filter(|(_, p)| (p[0] - m.mouth[0]).abs() < m.mouth_w && (p[1] - m.mouth[1]).abs() < m.mouth_w * 0.6).map(|(v, _)| v[2]).fold(0.0f32, f32::max) + 0.004;
-    // the inside of the mouth has its own settings: where it sits, how wide and how open it gets, its colour
+
     let mut mm = *m;
     mm.mouth = [m.mouth[0] + style.mouth_move[0], m.mouth[1] + style.mouth_move[1]];
     let m = &mm;
@@ -976,7 +940,7 @@ pub(super) fn add_face(model: &mut Model3d, m: &super::face::FaceMarks, xc: f32,
     let mut tris = face::mouth_tris();
     let ring = face::mouth_shape(m, Some((1.0, 1.0)));
     for t in &mut tris {
-        // the front faces the viewer: counter clockwise seen from +Z
+
         let (a, b, c) = (to3(ring[t[0] as usize]), to3(ring[t[1] as usize]), to3(ring[t[2] as usize]));
         if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0.0 {
             t.swap(1, 2);
@@ -1001,7 +965,7 @@ pub(super) fn add_face(model: &mut Model3d, m: &super::face::FaceMarks, xc: f32,
         let deltas: Vec<[f32; 3]> = open.iter().zip(&rest).map(|(o, r)| [(o[0] - r[0]) * s, -(o[1] - r[1]) * s, 0.0]).collect();
         let mi = mouth.morphs.len();
         mouth.morphs.push(Morph { name: name.to_string(), deltas });
-        // a vowel may already move the lips of the body (from the template): the mouth opens as well
+
         match model.expressions.iter_mut().find(|e| e.name == name) {
             Some(e) => e.binds.push((pi, mi, 1.0)),
             None => model.expressions.push(Expression { name: name.to_string(), binds: vec![(pi, mi, 1.0)] }),
@@ -1010,9 +974,6 @@ pub(super) fn add_face(model: &mut Model3d, m: &super::face::FaceMarks, xc: f32,
     model.parts.push(mouth);
 }
 
-/// The skin weights of one point of the model: `v` is where it is on the picture (page pixels), `p3` where it is in the model.
-/// The weights painted on the skin are put on the bones of the model; what no bone claims goes to the nearest bone; a hand's
-/// weight is shared between the palm and the fingers.
 pub fn point_weights(rig: &Rig, sk: &crate::rig::skin::Skin, bones: &[Bone], slot: &HashMap<String, usize>, frames: &[Option<super::hands::Frame>; 2], ix_of: &[Option<usize>], v: [f32; 2], p3: [f32; 3]) -> Vec<(usize, f32)> {
     let _ = rig;
     let w = sk.weights_at(v[0], v[1]);
@@ -1035,7 +996,7 @@ pub fn point_weights(rig: &Rig, sk: &crate::rig::skin::Skin, bones: &[Bone], slo
                 None => acc.push((near, 1.0 - sum)),
             }
         }
-        // a hand's weight is shared between the palm and the fingers
+
         for (si, left) in [true, false].iter().enumerate() {
             let hand = if *left { "leftHand" } else { "rightHand" };
             if let (Some(fr), Some(&hi)) = (&frames[si], slot.get(hand)) {
@@ -1056,9 +1017,6 @@ pub fn point_weights(rig: &Rig, sk: &crate::rig::skin::Skin, bones: &[Bone], slo
     acc
 }
 
-/// Pieces that are joined by triangles but must move on their own (the hair on a hand, a leg on the other leg) are separated without a gap:
-/// a point that a triangle shares with another piece gets a copy of its own, in the same place, that moves with the piece of the triangle.
-/// `group` is the piece of every point (0 joins everything: it is the body, which may touch any piece). Returns how many triangles changed.
 pub(super) fn separate_groups(part: &mut Part3d, group: &[usize]) -> usize {
     let mut copies: std::collections::HashMap<(u32, usize), u32> = std::collections::HashMap::new();
     let mut changed = 0;
@@ -1071,7 +1029,7 @@ pub(super) fn separate_groups(part: &mut Part3d, group: &[usize]) -> usize {
         if named.len() < 2 {
             continue;
         }
-        // the piece most of the triangle belongs to
+
         let major = named.iter().copied().max_by_key(|g| labels.iter().filter(|l| *l == g).count()).unwrap_or(named[0]);
         let Some(lead) = (0..3).find(|k| labels[*k] == major) else { continue };
         let (lj, lw) = (part.joints[t[lead] as usize], part.weights[t[lead] as usize]);
@@ -1101,7 +1059,6 @@ pub(super) fn separate_groups(part: &mut Part3d, group: &[usize]) -> usize {
     changed
 }
 
-/// Which piece of the body a bone belongs to: 0 the body, 1 the left arm, 2 the right arm, 3 the left leg, 4 the right leg.
 pub(super) fn limb_group(name: &str) -> usize {
     let finger = ["Thumb", "Index", "Middle", "Ring", "Little"].iter().any(|f| name.contains(f));
     if finger {
@@ -1116,20 +1073,16 @@ pub(super) fn limb_group(name: &str) -> usize {
     }
 }
 
-/// Games and VRM apps expect the rest pose to be a T pose: arms straight out sideways, legs straight down. Whatever way the
-/// figure was drawn, turn the arm bones about the shoulders and the leg bones about the hips into that pose, and carry the
-/// parts that follow them (by their skin weights). A pose from tracking or an idle animation then starts from where the
-/// app thinks it does, so arms do not come out raised or folded.
 pub fn normalize_to_t_pose(m: &mut Model3d) {
     m.t_pose = true;
-    // (the bones turned, the joint they turn about, the joint that should end up in the target direction, the direction)
+
     let jobs: [(&[&str], &str, &str, [f32; 2]); 4] = [
         (&["leftUpperArm", "leftLowerArm", "leftHand", "@leftfingers"], "leftUpperArm", "leftHand", [1.0, 0.0]),
         (&["rightUpperArm", "rightLowerArm", "rightHand", "@rightfingers"], "rightUpperArm", "rightHand", [-1.0, 0.0]),
         (&["leftUpperLeg", "leftLowerLeg", "leftFoot", "leftToes"], "leftUpperLeg", "leftFoot", [0.0, -1.0]),
         (&["rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes"], "rightUpperLeg", "rightFoot", [0.0, -1.0]),
     ];
-    // for every bone: the turn (angle, about which point), or none
+
     let mut turn: Vec<Option<(f32, [f32; 3])>> = vec![None; m.bones.len()];
     for (names, about, to, dir) in jobs {
         let (Some(a), Some(b)) = (m.bone(about), m.bone(to)) else { continue };
@@ -1181,7 +1134,7 @@ pub fn normalize_to_t_pose(m: &mut Model3d) {
                 }
             }
             part.verts[i] = acc;
-            // the normals turn the same way (by the main bone)
+
             let main = (0..4).max_by(|a, b| part.weights[i][*a].total_cmp(&part.weights[i][*b])).unwrap_or(0);
             if let Some((ang, _)) = &turn[part.joints[i][main] as usize] {
                 let (s, c) = ang.sin_cos();
@@ -1199,10 +1152,8 @@ pub fn normalize_to_t_pose(m: &mut Model3d) {
     }
 }
 
-/// What an expression sets: (words that find the slider, "far" = the end away from the default, or a fraction of that).
 type Setting = (&'static [&'static str], f32);
 
-/// The expressions the face sliders of the rig can make: (name, sliders).
 const EXPRESSIONS: &[(&str, &[Setting])] = &[
     ("blink", &[(&["eyes", "open"], 1.0)]),
     ("aa", &[(&["mouth", "a"], 1.0)]),
@@ -1218,7 +1169,6 @@ const EXPRESSIONS: &[(&str, &[Setting])] = &[
     ("browInnerUp", &[(&["brows"], 1.0)]),
 ];
 
-/// ARKit names that the same shapes also answer to (for face tracking): (ARKit name, our expression).
 pub const ARKIT_ALIASES: &[(&str, &str)] = &[
     ("eyeBlinkLeft", "blinkLeft"),
     ("eyeBlinkRight", "blinkRight"),
@@ -1240,7 +1190,7 @@ fn make_expressions(model: &mut Model3d, rig: &Rig, index_of_mesh: &HashMap<usiz
     }
     let rest_pose = rig.pose(&Values::default());
     let rest: HashMap<usize, Vec<[f32; 2]>> = index_of_mesh.keys().map(|mi| (*mi, rig.deformed(&rig.meshes[*mi], &rest_pose))).collect();
-    // how a set of slider values moves every part: the shifts in metres
+
     let shifts = |vals: &Values| -> HashMap<usize, Vec<[f32; 3]>> {
         let pose = rig.pose(vals);
         let mut out = HashMap::new();
@@ -1261,7 +1211,7 @@ fn make_expressions(model: &mut Model3d, rig: &Rig, index_of_mesh: &HashMap<usiz
             let Some(id) = find_param(rig, words) else { continue };
             let Some(p) = rig.param(id) else { continue };
             let far = far_end(rig, id);
-            // a negative amount goes the other way round the default
+
             let towards = if *amount >= 0.0 { far } else { p.default - (far - p.default) };
             let v = p.default + (towards - p.default) * amount.abs().min(1.0);
             vals.set(id, v.clamp(p.min, p.max));
@@ -1275,7 +1225,7 @@ fn make_expressions(model: &mut Model3d, rig: &Rig, index_of_mesh: &HashMap<usiz
             made.push((name.to_string(), d));
         }
     }
-    // where the eyes look: named by the way the eyeball parts really move (character's left is +X)
+
     for (words, names) in [(&["eyeball", "x"], ["lookRight", "lookLeft"]), (&["eyeball", "y"], ["lookDown", "lookUp"])] {
         let Some(id) = find_param(rig, words) else { continue };
         let Some(p) = rig.param(id) else { continue };
@@ -1293,7 +1243,7 @@ fn make_expressions(model: &mut Model3d, rig: &Rig, index_of_mesh: &HashMap<usiz
             made.push((name.to_string(), d));
         }
     }
-    // each eye on its own: the sliders of one eye move the parts on one side only
+
     for p in rig.params.iter().filter(|p| {
         let n = p.name.to_lowercase();
         n.contains("eye") && n.contains("open") && !n.contains("eyes")
@@ -1315,7 +1265,7 @@ fn make_expressions(model: &mut Model3d, rig: &Rig, index_of_mesh: &HashMap<usiz
         let left = w > 0.0 && sx / w > 0.0;
         made.push((if left { "blinkLeft" } else { "blinkRight" }.to_string(), d));
     }
-    // store the shapes in the parts and bind the expressions
+
     for (name, d) in made {
         if model.expressions.iter().any(|e| e.name == name) {
             continue;
@@ -1329,4 +1279,3 @@ fn make_expressions(model: &mut Model3d, rig: &Rig, index_of_mesh: &HashMap<usiz
         model.expressions.push(Expression { name, binds });
     }
 }
-

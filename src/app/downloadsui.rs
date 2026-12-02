@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// File, Downloads: the list of everything the program uses but does not contain (the AI models, the tracking models, the Unreal plugin,
-// OBS Studio), with what is already on this computer and a button for each that is not. One download at a time; what is being
-// done is shown, and what is done says where it is. See downloads.rs.
-
 use crate::widgets::HelpExt;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -91,7 +87,7 @@ impl SeviathApp {
                 ui.label(RichText::new(m).size(11.5).color(GOLD));
             }
             if let Some(p) = show {
-                // opens the folder (or the folder of the file) in the file browser
+
                 let dir = if p.is_file() { p.parent().map(|d| d.to_path_buf()).unwrap_or(p.clone()) } else { p.clone() };
                 ui.ctx().open_url(egui::OpenUrl::new_tab(format!("file:///{}", dir.display().to_string().replace('\\', "/"))));
             }

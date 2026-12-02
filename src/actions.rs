@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The action table: every command that has a name, a place in the command palette (Ctrl+K) and a keyboard
-// shortcut you can change. The keys, the palette and the Shortcuts page all read this one table.
-
 use std::collections::BTreeMap;
 
 use eframe::egui::{self, Event, Key, Modifiers};
@@ -10,9 +7,9 @@ pub struct ActionDef {
     pub id: &'static str,
     pub name: &'static str,
     pub group: &'static str,
-    /// The key when you haven't changed it ("" = none), like "Ctrl+Shift+N".
+
     pub default: &'static str,
-    /// Works while a text box has the keyboard (Ctrl+, and so on).
+
     pub typing_ok: bool,
 }
 
@@ -25,7 +22,7 @@ const fn t(id: &'static str, name: &'static str, group: &'static str, default: &
 }
 
 pub const ACTIONS: &[ActionDef] = &[
-    // tools
+
     a("tool.brush", "Brush", "Tools", "B"),
     a("tool.eraser", "Eraser", "Tools", "E"),
     a("tool.smudge", "Smudge", "Tools", "S"),
@@ -40,24 +37,24 @@ pub const ACTIONS: &[ActionDef] = &[
     a("tool.text", "Text", "Tools", "T"),
     a("tool.hand", "Hand", "Tools", "H"),
     a("tool.zoom", "Zoom", "Tools", "Z"),
-    // painting
+
     a("color.swap", "Swap main and second color", "Painting", "X"),
     a("brush.smaller", "Smaller brush", "Painting", "["),
     a("brush.bigger", "Bigger brush", "Painting", "]"),
-    // view
+
     a("view.fit", "Fit the page", "View", "Ctrl+0"),
     a("view.actual", "View at 100%", "View", "Ctrl+Alt+0"),
     a("view.zoom_in", "Zoom in", "View", "Ctrl+="),
     a("view.zoom_out", "Zoom out", "View", "Ctrl+-"),
     a("view.mirror", "Mirror the view", "View", "F"),
-    // selection
+
     a("sel.all", "Select all", "Selection", "Ctrl+A"),
     a("sel.deselect", "Deselect", "Selection", "Ctrl+D"),
     a("sel.invert", "Invert selection", "Selection", "Ctrl+Shift+I"),
     a("sel.transform", "Transform the selection", "Selection", "Ctrl+T"),
     a("sel.fill", "Fill the selection", "Selection", "Alt+Backspace"),
     a("sel.quickmask", "Quick mask", "Selection", "Q"),
-    // layers
+
     a("layer.new", "New layer", "Layers", "Ctrl+Shift+N"),
     a("layer.duplicate", "Duplicate layer", "Layers", "Ctrl+J"),
     a("layer.merge", "Merge down", "Layers", "Ctrl+E"),
@@ -65,7 +62,7 @@ pub const ACTIONS: &[ActionDef] = &[
     a("layer.clip", "Clipping mask on or off", "Layers", "Ctrl+Alt+G"),
     a("layer.quickbar", "Quick layer bar", "Layers", "Ctrl+L"),
     a("layer.search", "Search layers", "Layers", "Alt+L"),
-    // files
+
     a("file.new", "New project", "File", "Ctrl+N"),
     a("file.open", "Open", "File", "Ctrl+O"),
     a("file.save", "Save", "File", "Ctrl+S"),
@@ -73,12 +70,12 @@ pub const ACTIONS: &[ActionDef] = &[
     a("file.manager", "Project manager", "File", "Ctrl+Shift+O"),
     a("file.export", "Export", "File", "Ctrl+Shift+E"),
     a("file.info", "Project info", "File", ""),
-    // edit
+
     a("edit.undo", "Undo in this tab", "Edit", "Ctrl+Z"),
     a("edit.undo_all", "Undo everything (newest first)", "Edit", "Ctrl+Alt+Z"),
     a("edit.redo", "Redo", "Edit", "Ctrl+Y"),
     t("edit.history", "History", "Edit", "Ctrl+H"),
-    // windows
+
     t("app.settings", "Settings", "Windows", "Ctrl+,"),
     t("app.palette", "Command palette", "Windows", "Ctrl+K"),
     a("win.recorder", "Recorder", "Windows", ""),
@@ -86,7 +83,7 @@ pub const ACTIONS: &[ActionDef] = &[
     a("win.fonts", "Font from my drawings", "Windows", ""),
     a("win.work", "Work history", "Windows", ""),
     a("win.prerig", "Pre-rig improver", "Windows", ""),
-    // panels and workspaces
+
     a("panel.brush", "Show or hide the brush panel", "Panels", ""),
     a("panel.color", "Show or hide the color panel", "Panels", ""),
     a("panel.subview", "Show or hide the sub view", "Panels", ""),
@@ -94,9 +91,9 @@ pub const ACTIONS: &[ActionDef] = &[
     a("ws.next", "Next workspace", "Panels", ""),
     a("ws.prev", "Previous workspace", "Panels", ""),
     a("ws.reset", "Put the panels back as in this workspace", "Panels", ""),
-    // the rig
+
     a("rig.keypose", "Key this pose", "Rig", "K"),
-    // tabs
+
     t("tab.1", "Go to the first tab", "Tabs", "Ctrl+1"),
     t("tab.2", "Go to the second tab", "Tabs", "Ctrl+2"),
     t("tab.3", "Go to the third tab", "Tabs", "Ctrl+3"),
@@ -171,7 +168,7 @@ fn key_from_text(s: &str) -> Option<Key> {
 }
 
 impl Shortcut {
-    /// "Ctrl+Shift+N" → a shortcut. The key is the last part, so "Ctrl++" (plus) and "Ctrl+-" work.
+
     pub fn parse(text: &str) -> Option<Shortcut> {
         let text = text.trim();
         if text.is_empty() {
@@ -210,7 +207,6 @@ impl Shortcut {
     }
 }
 
-/// The shortcut an action has now: your choice, or the default. None when it has none.
 pub fn effective(overrides: &BTreeMap<String, String>, id: &str) -> Option<Shortcut> {
     match overrides.get(id) {
         Some(s) => Shortcut::parse(s),
@@ -222,12 +218,10 @@ pub fn effective_text(overrides: &BTreeMap<String, String>, id: &str) -> String 
     effective(overrides, id).map(|s| s.text()).unwrap_or_default()
 }
 
-/// Which other actions already use this shortcut.
 pub fn conflicts(overrides: &BTreeMap<String, String>, id: &str, sc: Shortcut) -> Vec<&'static ActionDef> {
     ACTIONS.iter().filter(|d| d.id != id && effective(overrides, d.id) == Some(sc)).collect()
 }
 
-/// Give an action a new shortcut (None = no key). Other actions that had it lose it.
 pub fn assign(overrides: &mut BTreeMap<String, String>, id: &str, sc: Option<Shortcut>) {
     if let Some(sc) = sc {
         for d in conflicts(overrides, id, sc) {
@@ -243,7 +237,6 @@ pub fn assign(overrides: &mut BTreeMap<String, String>, id: &str, sc: Option<Sho
     }
 }
 
-/// Is this key pressed right now (the modifiers must be exactly the ones of the shortcut)? Uses the key up.
 pub fn hit(i: &mut egui::InputState, overrides: &BTreeMap<String, String>, id: &str) -> bool {
     let Some(sc) = effective(overrides, id) else { return false };
     let pos = i.events.iter().position(|e| matches!(e, Event::Key { key, pressed: true, modifiers, .. } if *key == sc.key && modifiers.matches_exact(sc.mods)));
@@ -256,12 +249,10 @@ pub fn hit(i: &mut egui::InputState, overrides: &BTreeMap<String, String>, id: &
     }
 }
 
-/// The actions whose key is pressed, in the table's order (each key press is used once).
 pub fn pressed(i: &mut egui::InputState, overrides: &BTreeMap<String, String>, ids: impl Iterator<Item = &'static ActionDef>) -> Vec<&'static str> {
     ids.filter(|d| hit(i, overrides, d.id)).map(|d| d.id).collect()
 }
 
-/// Words typed in the palette against an action: higher is better, None = no match.
 pub fn match_score(query: &str, d: &ActionDef) -> Option<i32> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
@@ -275,11 +266,11 @@ pub fn match_score(query: &str, d: &ActionDef) -> Option<i32> {
     if let Some(p) = hay.find(&q) {
         return Some(60 - p as i32);
     }
-    // every typed word somewhere
+
     if q.split_whitespace().all(|w| hay.contains(w)) {
         return Some(30);
     }
-    // letters in order inside the name ("mrg" finds "Merge down"); the tighter, the better
+
     let chars: Vec<char> = q.chars().filter(|c| !c.is_whitespace()).collect();
     let nc: Vec<char> = name.chars().collect();
     let mut best: Option<i32> = None;
@@ -300,7 +291,7 @@ pub fn match_score(query: &str, d: &ActionDef) -> Option<i32> {
         }
     }
     best.filter(|s| *s > 0).or_else(|| {
-        // letters in order anywhere in name and group
+
         let mut it = hay.chars();
         chars.iter().all(|c| it.any(|h| h == *c)).then_some(1)
     })
@@ -363,10 +354,10 @@ mod tests {
         assert_eq!(effective_text(&o, "layer.new"), "Ctrl+J");
         assert_eq!(effective_text(&o, "layer.duplicate"), "", "it lost its key");
         assign(&mut o, "layer.duplicate", Shortcut::parse("Ctrl+Shift+N"));
-        assign(&mut o, "layer.new", Shortcut::parse("Ctrl+Shift+N")); // swap back by hand
+        assign(&mut o, "layer.new", Shortcut::parse("Ctrl+Shift+N"));
         assign(&mut o, "layer.duplicate", Shortcut::parse("Ctrl+J"));
         assert!(o.is_empty(), "back to the defaults: {o:?}");
-        // taking a key away
+
         assign(&mut o, "tool.zoom", None);
         assert_eq!(effective(&o, "tool.zoom"), None);
         assign(&mut o, "tool.zoom", Shortcut::parse("Z"));
@@ -377,15 +368,15 @@ mod tests {
     fn a_key_only_counts_with_exactly_its_modifiers() {
         let o = BTreeMap::new();
         let ctx = ctx_with(vec![key(Key::N, Modifiers::COMMAND | Modifiers::SHIFT)]);
-        // Ctrl+Shift+N is the new layer, not the new project
+
         assert!(!ctx.input_mut(|i| hit(i, &o, "file.new")));
         assert!(ctx.input_mut(|i| hit(i, &o, "layer.new")));
         assert!(!ctx.input_mut(|i| hit(i, &o, "layer.new")), "a key press is used once");
-        // Alt+L is not the Lasso tool
+
         let ctx = ctx_with(vec![key(Key::L, Modifiers::ALT)]);
         assert!(!ctx.input_mut(|i| hit(i, &o, "tool.lasso")));
         assert!(ctx.input_mut(|i| hit(i, &o, "layer.search")));
-        // a changed key works and the old one stops
+
         let mut o2 = BTreeMap::new();
         assign(&mut o2, "tool.brush", Shortcut::parse("Shift+B"));
         let ctx = ctx_with(vec![key(Key::B, Modifiers::SHIFT)]);

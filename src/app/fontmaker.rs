@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Make a font from your drawings. The window shows which letter comes next (with a faint guide), so
-// you never have to pick keys: draw it, press Next. Any style works, because the app does not read the
-// letters, it keeps the shape you draw for the letter it asked for.
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Align2, Color32, Event, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2, vec2};
 
@@ -15,10 +11,10 @@ use crate::widgets::{self, section_title};
 pub struct FontMaker {
     pub open: bool,
     pub font: HandFont,
-    /// Which groups of letters to go through.
+
     groups: [bool; 5],
     extra: String,
-    /// The letters to draw, in order, and where we are.
+
     pub order: Vec<char>,
     pub at: usize,
     loaded: bool,
@@ -47,7 +43,7 @@ impl Default for FontMaker {
 }
 
 impl FontMaker {
-    /// The list of letters to draw: the chosen groups, then the extras you added.
+
     fn rebuild_order(&mut self) {
         let cur = self.order.get(self.at).copied();
         let mut o: Vec<char> = Vec::new();
@@ -80,7 +76,6 @@ impl FontMaker {
         }
     }
 
-    /// Go to the next letter that has no drawing yet (or stay when all are done).
     fn next_empty(&mut self) {
         let n = self.order.len();
         for k in 1..=n {
@@ -109,7 +104,6 @@ impl SeviathApp {
         &self.maker
     }
 
-    /// Trace the active layer into lines for the current letter.
     fn letter_from_canvas(&mut self) {
         let d = &self.draw.doc;
         let Some(i) = d.index_of(self.draw.active_id()) else { return };
@@ -208,7 +202,7 @@ impl SeviathApp {
                         from_canvas = true;
                     }
                 });
-                // jump to any letter
+
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
                     for (i, c) in m.order.clone().iter().enumerate() {
@@ -289,7 +283,6 @@ impl SeviathApp {
     }
 }
 
-/// The drawing pad: a faint guide letter, a baseline, and what you have drawn so far.
 fn pad(ui: &mut egui::Ui, m: &mut FontMaker, ctx: &egui::Context, mouse_p: f32) {
     let (rect, resp) = ui.allocate_exact_size(vec2(CELL_W, CELL_H), Sense::click_and_drag());
     m.pad_rect = rect;
@@ -301,7 +294,7 @@ fn pad(ui: &mut egui::Ui, m: &mut FontMaker, ctx: &egui::Context, mouse_p: f32) 
     line(BASE - 200.0, Color32::from_rgb(222, 218, 208));
     p.rect_filled(Rect::from_min_max(Pos2::new(rect.min.x, rect.min.y + BASE + 1.0), rect.max), 0.0, Color32::from_rgba_unmultiplied(0, 0, 0, 8));
     let Some(c) = m.current() else { return };
-    // the guide: the letter itself, very faint, standing on the baseline
+
     p.text(Pos2::new(rect.center().x, rect.min.y + BASE), Align2::CENTER_BOTTOM, c.to_string(), FontId::proportional(250.0), Color32::from_rgba_unmultiplied(120, 120, 120, 34));
     if resp.drag_started() {
         m.drawing = true;
@@ -345,7 +338,6 @@ fn add_point(m: &mut FontMaker, c: char, at: Vec2, pressure: f32) {
     }
 }
 
-/// A line of text drawn straight from your lines (the same spacing the font will have).
 fn preview(ui: &mut egui::Ui, f: &HandFont, text: &str) {
     let k = 0.28;
     let (rect, _) = ui.allocate_exact_size(vec2(540.0, 120.0), Sense::hover());

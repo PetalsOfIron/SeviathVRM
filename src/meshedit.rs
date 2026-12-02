@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Editing the mesh itself: finding the separate pieces of a mesh (the wings of a base are pieces of their own), taking pieces away, and putting new geometry on
-// (the strokes of the mesh brushes). Points that are the same place count as one when pieces are found, so a seam of the texture does not cut a piece in two.
-
 use std::collections::HashMap;
 
 use crate::assetview::AssetMesh;
 
-/// For every triangle the number of the piece it is in (pieces are numbered from the biggest), and the number of triangles of every piece.
 pub fn pieces(mesh: &AssetMesh) -> (Vec<u32>, Vec<usize>) {
     let key = |p: [f32; 3]| ((p[0] * 20000.0).round() as i32, (p[1] * 20000.0).round() as i32, (p[2] * 20000.0).round() as i32);
     let mut ids: HashMap<(i32, i32, i32), u32> = HashMap::with_capacity(mesh.verts.len());
@@ -39,7 +35,6 @@ pub fn pieces(mesh: &AssetMesh) -> (Vec<u32>, Vec<usize>) {
     (roots.iter().map(|r| number[r]).collect(), order.iter().map(|o| o.1).collect())
 }
 
-/// The box (lowest and highest point) of the triangles of a piece.
 pub fn piece_bounds(mesh: &AssetMesh, tri_piece: &[u32], piece: u32) -> ([f32; 3], [f32; 3]) {
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
     for (t, p) in mesh.tris.iter().zip(tri_piece) {
@@ -56,8 +51,6 @@ pub fn piece_bounds(mesh: &AssetMesh, tri_piece: &[u32], piece: u32) -> ([f32; 3
     (lo, hi)
 }
 
-/// The mesh without the triangles that `remove` says (the points nothing uses any more go too). Gives the new number of every old point (`None` for the
-/// ones that went), so what belongs to the points (weights) can follow.
 pub fn remove_tris(mesh: &AssetMesh, remove: &[bool]) -> (AssetMesh, Vec<Option<u32>>) {
     let mut keep = vec![false; mesh.verts.len()];
     for (t, r) in mesh.tris.iter().zip(remove) {
@@ -80,9 +73,6 @@ pub fn remove_tris(mesh: &AssetMesh, remove: &[bool]) -> (AssetMesh, Vec<Option<
     (AssetMesh { verts, uvs, tris, texture: mesh.texture.clone(), normal: mesh.normal.clone() }, new_index)
 }
 
-/// A strip of the texture that nothing uses is added at the bottom (for the colours of the strokes of the mesh brushes and of parts), on a mesh that has a
-/// texture but no free place: the picture gets taller, the old picture keeps its place at the top, and the texture coordinates are squeezed to fit. The normal
-/// map, when there is one, grows the same way. Returns where the strip starts (v).
 pub fn add_strip(mesh: &mut AssetMesh, share: f32) -> Option<f32> {
     let tex = mesh.texture.as_ref()?;
     let (w, h) = tex.dimensions();
@@ -103,28 +93,22 @@ pub fn add_strip(mesh: &mut AssetMesh, share: f32) -> Option<f32> {
     Some(keep)
 }
 
-/// The triangles that have all three corners selected (a face is selected when its points are).
 pub fn selected_tris(mesh: &AssetMesh, sel: &[bool]) -> Vec<bool> {
     mesh.tris.iter().map(|t| t.iter().all(|i| sel.get(*i as usize).copied().unwrap_or(false))).collect()
 }
 
-/// The selected faces are taken away (the points nothing uses any more go with them).
 pub fn delete_selected(mesh: &AssetMesh, sel: &[bool]) -> (AssetMesh, Vec<Option<u32>>) {
     remove_tris(mesh, &selected_tris(mesh, sel))
 }
 
-/// The selection one step wider: the points next to a selected point are selected too.
 pub fn grow(sel: &[bool], near: &[Vec<u32>]) -> Vec<bool> {
     (0..sel.len()).map(|i| sel[i] || near.get(i).is_some_and(|n| n.iter().any(|j| sel.get(*j as usize).copied().unwrap_or(false)))).collect()
 }
 
-/// The selection one step narrower: a point stays selected when all the points next to it are.
 pub fn shrink(sel: &[bool], near: &[Vec<u32>]) -> Vec<bool> {
     (0..sel.len()).map(|i| sel[i] && near.get(i).is_none_or(|n| n.iter().all(|j| sel.get(*j as usize).copied().unwrap_or(false)))).collect()
 }
 
-/// What an operation that makes new points gives back: the mesh, which old point every new point is a copy of (for what belongs to the points: the weights),
-/// and the new selection (the new points).
 pub struct Made {
     pub mesh: AssetMesh,
     pub copy_of: Vec<u32>,
@@ -135,14 +119,13 @@ fn place_key(p: [f32; 3]) -> (i32, i32, i32) {
     ((p[0] * 20000.0).round() as i32, (p[1] * 20000.0).round() as i32, (p[2] * 20000.0).round() as i32)
 }
 
-/// New points for the points of the selected faces, moved by `shift` (or along the way the selected faces face, by `dist`).
 fn copy_selected(mesh: &AssetMesh, sel: &[bool], dist: f32, shift: [f32; 3], walls: bool, keep_old: bool) -> Option<Made> {
     let faces = selected_tris(mesh, sel);
     if !faces.iter().any(|f| *f) {
         return None;
     }
     let old = mesh.verts.len();
-    // the way the selected faces face at every point of them
+
     let mut normal = vec![[0.0f32; 3]; old];
     for (t, f) in mesh.tris.iter().zip(&faces) {
         if !*f {
@@ -175,7 +158,7 @@ fn copy_selected(mesh: &AssetMesh, sel: &[bool], dist: f32, shift: [f32; 3], wal
             }
         }
     }
-    // the edges of the selected faces that have no selected face on the other side: the border
+
     let mut seen: HashMap<((i32, i32, i32), (i32, i32, i32)), u32> = HashMap::new();
     let key = |a: u32, b: u32| {
         let (ka, kb) = (place_key(mesh.verts[a as usize]), place_key(mesh.verts[b as usize]));
@@ -218,17 +201,14 @@ fn copy_selected(mesh: &AssetMesh, sel: &[bool], dist: f32, shift: [f32; 3], wal
     Some(Made { mesh: out, copy_of, selection })
 }
 
-/// The selected faces are pushed out along the way they face (in when the distance is below 0), with walls round them, like the extrude of Blender.
 pub fn extrude(mesh: &AssetMesh, sel: &[bool], dist: f32) -> Option<Made> {
     copy_selected(mesh, sel, dist, [0.0; 3], true, false)
 }
 
-/// A copy of the selected faces, moved by `offset` (as new geometry of its own).
 pub fn duplicate(mesh: &AssetMesh, sel: &[bool], offset: [f32; 3]) -> Option<Made> {
     copy_selected(mesh, sel, 0.0, offset, false, true)
 }
 
-/// The selected points move along the way the surface faces there (the surface swells, or sinks when the distance is below 0).
 pub fn push_along_normals(mesh: &mut AssetMesh, sel: &[bool], dist: f32) {
     let n = crate::meshfile::vertex_normals(&mesh.verts, &mesh.tris);
     for (i, v) in mesh.verts.iter_mut().enumerate() {
@@ -240,7 +220,6 @@ pub fn push_along_normals(mesh: &mut AssetMesh, sel: &[bool], dist: f32) {
     }
 }
 
-/// The selected points are made smoother: each moves towards the middle of the points next to it.
 pub fn smooth_selected(mesh: &mut AssetMesh, sel: &[bool], near: &[Vec<u32>], passes: usize) {
     for _ in 0..passes {
         let old = mesh.verts.clone();
@@ -261,7 +240,6 @@ pub fn smooth_selected(mesh: &mut AssetMesh, sel: &[bool], near: &[Vec<u32>], pa
     }
 }
 
-/// The selected points are scaled about their middle.
 pub fn scale_selected(mesh: &mut AssetMesh, sel: &[bool], k: f32) {
     let picked: Vec<usize> = (0..mesh.verts.len()).filter(|i| sel.get(*i).copied().unwrap_or(false)).collect();
     if picked.is_empty() {
@@ -280,24 +258,21 @@ pub fn scale_selected(mesh: &mut AssetMesh, sel: &[bool], k: f32) {
     }
 }
 
-/// Which side of a plane is cut away.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cut {
-    /// 0 is x, 1 is y, 2 is z.
+
     pub axis: usize,
     pub limit: f32,
-    /// Away what is more than the limit (true) or less than it (false).
+
     pub above: bool,
 }
 
-/// The mesh without what is on one side of a plane: every triangle that has a corner on that side goes (so no sliver of a wing is left on the body).
 pub fn cut_plane(mesh: &AssetMesh, c: Cut) -> (AssetMesh, Vec<Option<u32>>) {
     let beyond = |p: &[f32; 3]| if c.above { p[c.axis] > c.limit } else { p[c.axis] < c.limit };
     let remove: Vec<bool> = mesh.tris.iter().map(|t| t.iter().any(|i| beyond(&mesh.verts[*i as usize]))).collect();
     remove_tris(mesh, &remove)
 }
 
-/// Only the biggest piece stays (what a cut left floating goes).
 pub fn keep_biggest(mesh: &AssetMesh) -> (AssetMesh, Vec<Option<u32>>) {
     let (piece, _) = pieces(mesh);
     let remove: Vec<bool> = piece.iter().map(|p| *p != 0).collect();
@@ -308,7 +283,6 @@ pub fn keep_biggest(mesh: &AssetMesh) -> (AssetMesh, Vec<Option<u32>>) {
 mod tests {
     use super::*;
 
-    /// Two separate triangles and one that shares a corner place with the first (the corner is two points that are the same place).
     fn mesh() -> AssetMesh {
         let verts = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 1.0], [5.0, 5.0, 5.0], [6.0, 5.0, 5.0], [5.0, 6.0, 5.0]];
         AssetMesh { uvs: vec![[0.0; 2]; verts.len()], verts, tris: vec![[0, 1, 2], [3, 4, 5], [6, 7, 8]], texture: None, normal: None }
@@ -340,7 +314,7 @@ mod tests {
     fn a_plane_cuts_away_one_side_and_the_pieces_left_over_can_be_dropped() {
         let m = mesh();
         let (out, _) = cut_plane(&m, Cut { axis: 2, limit: 0.5, above: true });
-        // the second triangle (z up to 1) and the third (z = 5) are cut
+
         assert_eq!(out.tris.len(), 1);
         let (out, _) = cut_plane(&m, Cut { axis: 2, limit: 0.5, above: false });
         assert_eq!(out.tris.len(), 1, "only the triangle at z = 5 is left");
@@ -348,8 +322,6 @@ mod tests {
         assert_eq!(big.tris.len(), 2);
     }
 
-    /// Makes the human base from Mirrorfolk (the wings cut away, the outfit kept) and writes it next to the other bases. Run by hand:
-    /// `cargo test --release make_the_human_base -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn make_the_human_base() {
@@ -367,7 +339,6 @@ mod tests {
         }
     }
 
-    /// The real Mirrorfolk base: its pieces. Run by hand: `cargo test --release mirrorfolk_pieces -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn mirrorfolk_pieces() {
@@ -381,7 +352,6 @@ mod tests {
         }
     }
 
-    /// Pictures of the real Mirrorfolk base from four sides, to see where the wings are. Run by hand.
     #[test]
     #[ignore]
     fn mirrorfolk_views() {
@@ -391,7 +361,7 @@ mod tests {
         for (name, yaw) in [("front", 0.0), ("side", 90.0), ("back", 180.0)] {
             m.render_view(yaw, 0.0, 700, 900, false, crate::assetview::View::Normals).save(dir.join(format!("mirror_{name}.png"))).unwrap();
         }
-        // how deep the body is at some heights, in the middle (|x| < 0.12) and the whole depth
+
         for band in 0..10 {
             let (y0, y1) = (band as f32 * 0.2, band as f32 * 0.2 + 0.2);
             let (mut zl, mut zh, mut al, mut ah) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
@@ -435,7 +405,6 @@ mod tests {
         assert!(add_strip(&mut none, 0.125).is_none(), "no texture: nothing to add to");
     }
 
-    /// A flat strip of three squares in a row (x from 0 to 3), facing +z.
     fn strip3() -> AssetMesh {
         let mut verts = Vec::new();
         for x in 0..=3 {
@@ -478,14 +447,13 @@ mod tests {
     #[test]
     fn an_extrude_pushes_the_faces_out_and_puts_walls_round_them() {
         let m = strip3();
-        // the middle square
+
         let sel: Vec<bool> = (0..m.verts.len()).map(|i| (2..6).contains(&i)).collect();
         let e = extrude(&m, &sel, 0.5).unwrap();
         assert_eq!(e.copy_of.len(), 4, "four new points");
         let new_start = m.verts.len();
         assert!(e.mesh.verts[new_start..].iter().all(|v| (v[2] - 0.5).abs() < 1e-5), "pushed along the way the faces face");
-        // two triangles on top, the other four of the strip, and a wall of two triangles on each of the four sides of the square... of which two sides are shared
-        // with the squares next to it (they are not selected), so all four sides are borders
+
         assert_eq!(e.mesh.tris.len(), 6 + 8, "{}", e.mesh.tris.len());
         assert_eq!(e.selection.iter().filter(|x| **x).count(), 4);
         assert!(e.selection[new_start]);

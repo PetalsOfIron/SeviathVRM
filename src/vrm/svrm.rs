@@ -1,11 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// SVRM: what a game needs to know about a Seviath character beyond what VRM says. A VRM (or GLB) file made by the program carries one
-// more glTF extension, `SEVIATH_svrm`, written here as plain JSON with a version number. Programs that do not know it ignore it; a game
-// runtime reads it to get the sliders of the rig (name, range, default), the expressions (how they move the sliders, which props they
-// show), the animation clips (the tracks and keys of the timeline, cut into parts by the markers), the views (front, side, back) and the
-// props (layers that expressions show and hide). Everything refers to sliders by name, so it does not depend on the numbers inside the
-// project file.
-
 use serde_json::{Value, json};
 
 use crate::anim::{Ease, Target};
@@ -26,7 +19,6 @@ fn ease_name(e: &Ease) -> Value {
     }
 }
 
-/// The SVRM description of a rig. `layer_name` gives the name of a layer by its number (for the props).
 pub fn describe(rig: &Rig, layer_name: &dyn Fn(u64) -> Option<String>) -> Value {
     let pname = |id: crate::rig::Id| rig.param(id).map(|p| p.name.clone());
     let params: Vec<Value> = rig.params.iter().map(|p| json!({ "name": p.name, "min": p.min, "max": p.max, "default": p.default, "live2dId": p.cid })).collect();
@@ -64,7 +56,6 @@ pub fn describe(rig: &Rig, layer_name: &dyn Fn(u64) -> Option<String>) -> Value 
     json!({ "version": VERSION, "generator": "SeviathStudio", "params": params, "expressions": expressions, "clips": clips, "views": views })
 }
 
-/// Things a game maker should know before using the file; empty when all is well.
 pub fn report(svrm: &Value) -> Vec<String> {
     let mut out = Vec::new();
     let names: Vec<&str> = svrm["params"].as_array().map(|a| a.iter().filter_map(|p| p["name"].as_str()).collect()).unwrap_or_default();

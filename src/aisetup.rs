@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The AI tools are not part of the app (they are large and have their own licences). They live in a folder of their own
-// (`SeviathAI` in the user's home folder, or where `SEVIATH_AI_ROOT` says): a private Python environment with the packages, and the
-// code of TripoSR. When they are missing the app says so and offers a button that downloads them: it makes the environment, installs
-// the packages with pip, and fetches the TripoSR code as a zip from GitHub. The models themselves (a few GB) are fetched from
-// Hugging Face by the helpers the first time they run. Everything is done by programs the computer already has (Python, curl).
-
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
 
-/// The folder of the AI tools.
 #[cfg(test)]
 thread_local! {
-    /// A folder to use as the AI folder in the tests of the thread (so they do not look at the real one).
+
     pub static TEST_ROOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -38,24 +31,22 @@ fn site_packages(root: &Path) -> PathBuf {
     if cfg!(windows) { root.join("venv").join("Lib").join("site-packages") } else { root.join("venv").join("lib") }
 }
 
-/// What is there and what is not.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Status {
     pub python_env: bool,
     pub packages: bool,
-    /// CharacterGen: its code, its models, its own Python environment with the graphics part (nvdiffrast) built.
+
     pub charactergen: bool,
-    /// The TripoSR code and its model (MIT licence, the shape model that may be used everywhere).
+
     pub triposr: bool,
 }
 
 impl Status {
-    /// The Python environment, the packages and at least one shape model.
+
     pub fn ready(&self) -> bool {
         self.python_env && self.packages && self.triposr
     }
 
-    /// Can this shape model be used now.
     pub fn shape_ready(&self, model: crate::ai::ShapeModel) -> bool {
         match model {
             crate::ai::ShapeModel::CharacterGen => self.charactergen,
@@ -63,7 +54,6 @@ impl Status {
         }
     }
 
-    /// What is missing, in words.
     pub fn missing(&self) -> Vec<&'static str> {
         let mut v = Vec::new();
         if !self.python_env {
@@ -83,12 +73,10 @@ pub(crate) const TRIPOSR_ZIP: &str = "https://github.com/VAST-AI-Research/TripoS
 pub(crate) const TRIPOSR_CKPT_URL: &str = "https://huggingface.co/stabilityai/TripoSR/resolve/main/model.ckpt";
 pub(crate) const TRIPOSR_CONFIG_URL: &str = "https://huggingface.co/stabilityai/TripoSR/resolve/main/config.yaml";
 
-/// The TripoSR code.
 pub fn triposr_code() -> PathBuf {
     root().join("TripoSR")
 }
 
-/// The folder with the TripoSR model (`config.yaml` and `model.ckpt`, 1.7 GB).
 pub fn triposr_model_dir() -> PathBuf {
     root().join("models").join("TripoSR")
 }
@@ -98,27 +86,22 @@ pub(crate) const FACE_MODEL_URL: &str = "https://storage.googleapis.com/mediapip
 pub(crate) const POSE_MODEL_URL: &str = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task";
 pub(crate) const HAND_MODEL_URL: &str = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task";
 
-/// The body model of the camera tracker (the arms and the lean), when it has been downloaded.
 pub fn pose_model() -> PathBuf {
     root().join("models").join("pose_landmarker.task")
 }
 
-/// The hand model of the camera tracker (the fingers), when it has been downloaded.
 pub fn hand_model() -> PathBuf {
     root().join("models").join("hand_landmarker.task")
 }
 
-/// The face model of the camera tracker.
 pub fn tracker_model() -> PathBuf {
     root().join("models").join("face_landmarker.task")
 }
 
-/// Can the camera tracker start: the Python environment and the face model are there.
 pub fn tracker_ready() -> bool {
     venv_python(&root()).exists() && tracker_model().exists()
 }
 
-/// Look at the folder (only at the files, nothing is started).
 pub fn status() -> Status {
     status_in(&root())
 }
@@ -132,7 +115,6 @@ pub fn status_in(root: &Path) -> Status {
     Status { python_env, packages, charactergen, triposr }
 }
 
-/// A Python of a version the AI packages exist for (3.10 to 3.12), found among the ones the computer has: the command to start it.
 pub fn find_python() -> Option<Vec<String>> {
     let tries: [&[&str]; 6] = [&["py", "-3.10"], &["py", "-3.11"], &["py", "-3.12"], &["python3.10"], &["python3"], &["python"]];
     for t in tries {
@@ -149,7 +131,6 @@ pub fn find_python() -> Option<Vec<String>> {
     None
 }
 
-/// Is this "Python 3.x.y" one of 3.10, 3.11, 3.12?
 pub fn version_ok(text: &str) -> bool {
     let v = text.trim().trim_start_matches("Python").trim();
     let mut parts = v.split('.');
@@ -166,12 +147,10 @@ fn hide_window(cmd: &mut Command) {
     let _ = cmd;
 }
 
-/// The packages the helpers need, with the versions that were tested together.
 pub const PACKAGES: &[&str] = &["numpy<2", "pillow", "mediapipe==0.10.14", "transformers==4.51.3", "tokenizers==0.21.4", "trimesh", "pygltflib", "diffusers", "einops", "omegaconf", "tqdm", "accelerate", "pymeshlab", "xatlas", "safetensors", "scikit-image", "opencv-python<4.12"];
 pub const TORCH: &[&str] = &["torch==2.5.1", "torchvision==0.20.1"];
 pub const TORCH_INDEX: &str = "https://download.pytorch.org/whl/cu121";
 
-/// Unpack a zip into `dest`, dropping the first folder of every path (a GitHub archive has one folder with the name of the branch).
 pub fn unzip_stripped(bytes: &[u8], dest: &Path) -> Result<usize, String> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("The download is not a zip file: {e}"))?;
     let mut n = 0;
@@ -198,7 +177,6 @@ pub fn unzip_stripped(bytes: &[u8], dest: &Path) -> Result<usize, String> {
     Ok(n)
 }
 
-/// Run a program and write what it says into the log file; Err with the end of the log when it fails.
 pub(crate) fn run_logged(mut cmd: Command, log: &Path) -> Result<(), String> {
     let file = std::fs::OpenOptions::new().create(true).append(true).open(log).map_err(|e| e.to_string())?;
     let file2 = file.try_clone().map_err(|e| e.to_string())?;
@@ -212,7 +190,6 @@ pub(crate) fn run_logged(mut cmd: Command, log: &Path) -> Result<(), String> {
     }
 }
 
-/// The last lines of the log file.
 pub fn tail(log: &Path, lines: usize) -> String {
     let text = std::fs::read_to_string(log).unwrap_or_default();
     let v: Vec<&str> = text.lines().rev().filter(|l| !l.trim().is_empty()).take(lines).collect();
@@ -223,7 +200,6 @@ pub fn log_path() -> PathBuf {
     root().join("setup.log")
 }
 
-/// The TripoSR code (GitHub) and its model (Hugging Face, 1.7 GB): what is there already is kept.
 pub fn fetch_triposr(step: &Sender<String>) -> Result<(), String> {
     let root = root();
     if !root.join("TripoSR").join("tsr").join("system.py").exists() {
@@ -243,8 +219,6 @@ pub fn fetch_triposr(step: &Sender<String>) -> Result<(), String> {
     Ok(())
 }
 
-/// Download and install everything that is missing. `step` tells what is being done now (for the window); the long output goes to
-/// `setup.log` in the folder of the tools. Takes a good while (several GB).
 pub fn install(step: &Sender<String>) -> Result<(), String> {
     let root = root();
     std::fs::create_dir_all(&root).map_err(|e| format!("Could not make {}: {e}", root.display()))?;
@@ -290,7 +264,7 @@ pub fn install(step: &Sender<String>) -> Result<(), String> {
             run_logged(cmd, &log)?;
         }
     }
-    // a last look: do the packages start?
+
     let _ = step.send("Checking that it works".into());
     let mut cmd = Command::new(&python);
     cmd.args(["-c", "import torch, mediapipe, transformers, diffusers, trimesh; print('ok', torch.cuda.is_available())"]);
@@ -316,7 +290,7 @@ mod tests {
         let s = status_in(&d);
         assert!(!s.ready());
         assert_eq!(s.missing().len(), 3);
-        // a made environment with the packages and the code
+
         let py = venv_python(&d);
         std::fs::create_dir_all(py.parent().unwrap()).unwrap();
         std::fs::write(&py, b"").unwrap();
@@ -324,7 +298,7 @@ mod tests {
         let s = status_in(&d);
         assert!(s.python_env && s.packages && !s.charactergen && !s.triposr);
         assert_eq!(s.missing(), vec!["a 3D shape model (TripoSR)"]);
-        // TripoSR needs its code and its model
+
         std::fs::create_dir_all(d.join("TripoSR").join("tsr")).unwrap();
         std::fs::write(d.join("TripoSR").join("tsr").join("system.py"), b"").unwrap();
         assert!(!status_in(&d).ready(), "the model file is missing");
@@ -332,7 +306,7 @@ mod tests {
         std::fs::write(d.join("models").join("TripoSR").join("model.ckpt"), b"").unwrap();
         let s = status_in(&d);
         assert!(s.ready() && s.shape_ready(crate::ai::ShapeModel::TripoSr) && !s.shape_ready(crate::ai::ShapeModel::CharacterGen));
-        // CharacterGen needs its code, both sets of models, and its own environment with nvdiffrast
+
         let cg = d.join("CharacterGen-code");
         for sub in ["2D_Stage/models", "3D_Stage/models"] {
             std::fs::create_dir_all(cg.join(sub)).unwrap();

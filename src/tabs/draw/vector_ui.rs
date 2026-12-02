@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Draw tab: vector layers. The vector pen draws lines that keep their points and pen pressure;
-// the eraser cuts them cleanly; Edit mode moves, adds and removes nodes, and the pressure graph
-// reshapes the width along a line. Hold the pen still at the end of a shape to straighten it.
-
 use crate::widgets::HelpExt;
 use std::collections::HashMap;
 
@@ -25,7 +21,7 @@ pub enum VecMode {
 struct DrawLive {
     layer: LayerId,
     pts: Vec<VPt>,
-    /// The layer's pixels before the line was started (cheap: tiles are reference counted).
+
     before: HashMap<TileKey, TileData>,
     style: LineStyle,
     drawn_to: usize,
@@ -52,19 +48,19 @@ enum EditDrag {
 pub struct VecState {
     pub mode: VecMode,
     pub style: LineStyle,
-    /// 0..1: how much a drawn line is smoothed and simplified when the pen lifts
+
     pub smooth: f32,
-    /// Keep the pen still at the end of a shape to make it clean.
+
     pub straighten: bool,
     pub erase: EraseMode,
-    /// How far (pixels along the line) the neighbours of a moved node follow.
+
     pub soft: f32,
     live: Option<Live>,
-    /// The selected line and node in Edit mode.
+
     pub sel: Option<usize>,
     pub node: Option<usize>,
     drag: Option<EditDrag>,
-    /// Pressure graph: the point being dragged.
+
     graph_drag: bool,
 }
 
@@ -87,7 +83,7 @@ impl Default for VecState {
 }
 
 impl VecState {
-    /// Another document or an undo: forget what was selected or in progress.
+
     pub fn reset(&mut self) {
         self.live = None;
         self.sel = None;
@@ -106,7 +102,7 @@ fn full(doc_w: u32, doc_h: u32) -> vector::Bounds {
 }
 
 impl DrawState {
-    /// Index of the active layer when it is a vector layer.
+
     pub(super) fn vec_active_layer(&self) -> Option<usize> {
         let i = self.active_idx();
         (self.doc.layers[i].kind == LayerKind::Vector && self.doc.layers[i].text.is_none()).then_some(i)
@@ -116,7 +112,6 @@ impl DrawState {
         self.tool == Tool::Pen || (self.tool == Tool::Eraser && self.vec_active_layer().is_some())
     }
 
-    /// Why a stroke can't start on the active layer (None = it can).
     pub(super) fn block_reason(&self) -> Option<&'static str> {
         if self.vec_tool_active() {
             return self.vec_can_start().err();
@@ -139,14 +134,13 @@ impl DrawState {
         self.vec.live.is_some()
     }
 
-    /// Can a vector stroke start on the active layer? Err gives the reason.
     pub(super) fn vec_can_start(&self) -> Result<(), &'static str> {
         let l = &self.doc.layers[self.active_idx()];
         if l.text.is_some() {
             return Err("This is a text layer: change it with the Text tool.");
         }
         match self.tool {
-            Tool::Pen if l.kind != LayerKind::Vector => Ok(()), // a vector layer is made for it
+            Tool::Pen if l.kind != LayerKind::Vector => Ok(()),
             _ if l.locked => Err("This layer is locked."),
             _ => Ok(()),
         }
@@ -266,7 +260,7 @@ impl DrawState {
                     let b = (x0.floor() as i32 - 2, y0.floor() as i32 - 2, x1.ceil() as i32 + 2, y1.ceil() as i32 + 2);
                     self.mark_bounds(b);
                 }
-                // hold the pen still: make the shape clean
+
                 if self.vec.straighten && now - d.last_move > 0.6 && d.pts.len() >= 8 {
                     if let Some((_, clean)) = shapes::recognize(&d.pts) {
                         self.doc.layers[li].tiles = d.before.clone();
@@ -303,8 +297,6 @@ impl DrawState {
         }
     }
 
-    // ---------- Edit mode ----------
-
     fn edit_tol(&self) -> f32 {
         8.0 / self.view.zoom.max(0.01)
     }
@@ -335,7 +327,6 @@ impl DrawState {
         self.label_hint = Some("Delete vector line".into());
     }
 
-    /// Delete / Backspace in Edit mode: the selected node, or the whole line.
     pub(super) fn vec_delete(&mut self) {
         let (Some(li), Some(idx)) = (self.vec_active_layer(), self.vec.sel) else { return };
         if self.doc.layers[li].locked {
@@ -361,7 +352,6 @@ impl DrawState {
         self.vec.node = None;
     }
 
-    /// Pointer in Edit mode. Returns true when the pen tool is in Edit mode (the pointer is ours).
     pub(super) fn vec_edit_input(&mut self, resp: &Response, ctx: &egui::Context) -> bool {
         if self.vec.mode != VecMode::Edit {
             return false;
@@ -398,7 +388,7 @@ impl DrawState {
                             self.vec.drag = Some(EditDrag::Stroke { orig: s.clone(), press: d });
                             self.label_hint = Some("Move vector line".into());
                         } else {
-                            // pull a new node out of the line
+
                             let (ns, k) = vector::insert_node(s, d.x, d.y);
                             if let Some(idx) = self.vec.sel {
                                 self.replace_stroke(li, idx, ns.clone());
@@ -435,7 +425,6 @@ impl DrawState {
         true
     }
 
-    /// The selected line and its nodes, drawn over the canvas in Edit mode.
     pub(super) fn vec_overlay(&self, p: &Painter) {
         if self.tool != Tool::Pen || self.vec.mode != VecMode::Edit {
             return;
@@ -453,8 +442,6 @@ impl DrawState {
             p.rect_stroke(r, CornerRadius::same(2), Stroke::new(1.4, Color32::BLACK), StrokeKind::Outside);
         }
     }
-
-    // ---------- Options ----------
 
     pub(super) fn vector_options(&mut self, ui: &mut Ui) {
         let hint = |ui: &mut Ui, t: &str| {
@@ -566,7 +553,7 @@ impl DrawState {
                 self.vec_delete_whole(li, idx);
             }
         });
-        // pressure graph
+
         ui.add_space(4.0);
         ui.label(RichText::new("Width along the line (left = start). Drag up or down.").size(11.5).color(TEXT_DIM));
         if let Some(p) = pressure_graph(ui, &ns, &mut self.vec.graph_drag) {
@@ -588,7 +575,6 @@ impl DrawState {
     }
 }
 
-/// The pressure of each node as a graph. Returns the new pressures while the user drags.
 fn pressure_graph(ui: &mut Ui, s: &VecStroke, dragging: &mut bool) -> Option<Vec<f32>> {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 72.0), Sense::click_and_drag());
@@ -600,7 +586,7 @@ fn pressure_graph(ui: &mut Ui, s: &VecStroke, dragging: &mut bool) -> Option<Vec
             *dragging = true;
             let x = ((pp.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
             let y = (1.0 - (pp.y - rect.top() - 3.0) / (rect.height() - 6.0)).clamp(0.0, 1.0);
-            // nodes close to the pointer take the value, fading out over a few percent of the line
+
             for (i, f) in frac.iter().enumerate() {
                 let near = 1.0 - ((f - x).abs() / 0.06).min(1.0);
                 if near > 0.0 {
@@ -634,7 +620,6 @@ impl DrawState {
         self.doc.layers[li].vector.as_ref().map(|v| v.strokes.clone()).unwrap_or_default()
     }
 
-    /// Select a line in Edit mode (no pointer needed).
     pub fn test_vec_select(&mut self, idx: usize) {
         self.vec.sel = Some(idx);
         self.vec.node = None;

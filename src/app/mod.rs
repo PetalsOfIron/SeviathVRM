@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// App shell: top bar with the logo, workspace switch and tabs; status bar; undo history;
-// settings (saved to disk); account window.
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Align, Align2, CornerRadius, FontId, Layout, Margin, Panel, RichText, Sense, Ui, vec2};
 
@@ -106,13 +103,13 @@ pub struct SeviathApp {
     workspace: Workspace,
     draw: DrawState,
     settings: Settings,
-    applied: Option<Settings>, // last settings put into effect
-    saved: Settings,           // last settings written to disk
-    persist: bool,             // false in tests: never touch the user's settings file
+    applied: Option<Settings>,
+    saved: Settings,
+    persist: bool,
     history: History,
     history_open: bool,
     history_filter: Option<Tab>,
-    undo_choice: Option<usize>, // a step waiting for "undo both / only this / cancel"
+    undo_choice: Option<usize>,
     settings_open: bool,
     settings_page: Page,
     account_open: bool,
@@ -136,7 +133,7 @@ pub struct SeviathApp {
 impl SeviathApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
-        // Ctrl+0 / Ctrl+plus / Ctrl+minus zoom the canvas, not the whole interface.
+
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         if let Some(rs) = cc.wgpu_render_state.as_ref() {
             let i = rs.adapter.get_info();
@@ -242,8 +239,6 @@ impl SeviathApp {
         self.notice = Some((text.into(), now));
     }
 
-    // ---------- Settings ----------
-
     fn apply_settings(&mut self, ctx: &egui::Context) {
         if self.applied.as_ref() == Some(&self.settings) {
             return;
@@ -259,13 +254,11 @@ impl SeviathApp {
                 Err(e) => {
                     let now = ctx.input(|i| i.time);
                     self.say(format!("Couldn't save settings: {e}"), now);
-                    self.saved = self.settings.clone(); // don't retry every frame
+                    self.saved = self.settings.clone();
                 }
             }
         }
     }
-
-    // ---------- Undo ----------
 
     fn undo_tab(&mut self, now: f64) {
         match self.history.undo_tab(&mut self.draw.doc, self.tab) {
@@ -325,8 +318,6 @@ impl SeviathApp {
         self.say("Moved through history", now);
     }
 
-    // ---------- Bars ----------
-
     fn top_bar(&mut self, ui: &mut Ui) {
         let bar = ui.max_rect();
         let now = ui.input(|i| i.time);
@@ -339,7 +330,7 @@ impl SeviathApp {
             ui.add_space(-8.0);
             ui.label(RichText::new("Studio").size(17.0).color(EMERALD));
             ui.add_space(10.0);
-            // on the Draw and Rig tabs these are in the bar of dropdowns of the tab
+
             if self.workspace == Workspace::Design || !matches!(self.tab, Tab::Draw | Tab::Rig) {
                 self.file_menu(ui);
                 self.filter_menu(ui);
@@ -389,7 +380,6 @@ impl SeviathApp {
         snake::divider(ui.painter(), bar);
     }
 
-    /// The Filter menu: every filter and color adjustment, opened in its window.
     pub(super) fn filter_menu(&mut self, ui: &mut Ui) {
         self.hover_menu(ui, "Filter", false, |s, ui| s.filter_items(ui));
     }
@@ -449,12 +439,10 @@ impl SeviathApp {
         });
     }
 
-    // ---------- Windows ----------
-
     fn history_window(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         let mut open = self.history_open;
-        let mut action: Option<(bool, usize)> = None; // (only this step?, index)
+        let mut action: Option<(bool, usize)> = None;
         egui::Window::new(RichText::new("History").strong())
             .open(&mut open)
             .default_size(vec2(320.0, 460.0))
@@ -523,7 +511,7 @@ impl SeviathApp {
                             }
                         });
                     }
-                    // the starting point
+
                     let (row, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
                     let p = ui.painter();
                     if self.history.cursor == 0 {
@@ -722,7 +710,6 @@ impl eframe::App for SeviathApp {
             (_, t) => tabs::placeholder::ui(ui, t),
         }
 
-        // finished Draw-tab changes become history steps
         let now = ctx.input(|i| i.time);
         for (label, before, after) in std::mem::take(&mut self.draw.changes) {
             self.recorder_step(&after);

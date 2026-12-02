@@ -1,46 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Getting a finished drawing ready for rigging in one step. A real drawing has a dozen layers for every part of the character (the
-// eye is a white, lashes, a liner, a lid, shadows and highlights, in folders). Every layer is tagged from its name and from the
-// folders around it, and the stacking of the artist is not touched: the order, the folders, the blend modes and the opacity stay as they
-// are. A layer that is clipped to another (a shadow on a base) is tagged with the part of its base and stays clipped, as in the file;
-// the rig picture cuts it to its base. The layers of a part can also be put together into one layer each (a smaller
-// model for a game), only where nothing else lies between them in the stack, so the picture does not change. All of it is one step in
-// the history.
-
 use std::collections::HashMap;
 
 use crate::doc::{Blend, Document, LayerId};
 use crate::parts::{self, NameRule, Part};
 
-/// What was done.
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct Report {
-    /// Layers that got a tag.
+
     pub tagged: usize,
-    /// Layers whose clipping was baked into their pixels.
+
     pub clips_baked: usize,
-    /// Parts that now have a layer.
+
     pub parts: usize,
-    /// How many layers were put together into those parts.
+
     pub layers_put_together: usize,
-    /// Layers with paint that no part was found for (they stay as they are).
+
     pub left_alone: Vec<String>,
 }
 
-/// The lowest confidence a suggestion may have to be used (guesses from the shape are lower).
 const MIN: f32 = 0.45;
 
-/// The layers of a part in groups that have no other part between them in the stack (top first): putting them together keeps what is
-/// above and what is below the same, so the drawing looks exactly as the artist stacked it. A part whose layers have another part in
-/// between (the white of an eye below the iris, the lashes above it; the dress in front of the legs and the dress behind them) is
-/// more than one layer, each at its own place.
 fn runs(part: Part, ids: &[LayerId], doc: &Document, assigned: &HashMap<LayerId, Part>) -> Vec<Vec<LayerId>> {
     let pos = |id: LayerId| doc.index_of(id).unwrap_or(usize::MAX);
     let mut ids: Vec<LayerId> = ids.to_vec();
     ids.sort_by_key(|id| pos(*id));
-    // a layer that works on what is below it (a shadow that darkens, a colour on a base) is not a drawing of its own: it goes with the
-    // layers of its part below it, even when other parts lie between (the shade on the face over the eyes). Only drawings that look the
-    // same wherever they are (normal blending, not clipped) start a new group when another part is between them and the group below.
+
     let own_look = |id: &LayerId| doc.layers.iter().find(|l| l.id == *id).is_some_and(|l| l.blend == Blend::Normal && !l.clip);
     let mut out: Vec<Vec<LayerId>> = Vec::new();
     for id in ids.iter().rev() {
@@ -48,12 +32,12 @@ fn runs(part: Part, ids: &[LayerId], doc: &Document, assigned: &HashMap<LayerId,
             None => true,
             Some(prev) => {
                 let (upper, lower) = (pos(*id), pos(*prev));
-                // another part's layer between the two: they are not next to each other
+
                 own_look(id) && doc.layers.get(upper + 1..lower).is_some_and(|between| between.iter().any(|l| parts::is_part_layer(l) && l.visible && assigned.get(&l.id).is_some_and(|p| *p != part)))
             }
         };
         if start_new {
-            // a layer that works on what is below it, with nothing of its part below it, has nothing to work on
+
             if own_look(id) || !out.is_empty() {
                 out.push(vec![*id]);
             }
@@ -61,7 +45,7 @@ fn runs(part: Part, ids: &[LayerId], doc: &Document, assigned: &HashMap<LayerId,
             r.push(*id);
         }
     }
-    // the groups were made from the bottom; each is top first again, and the top group first
+
     for r in out.iter_mut() {
         r.reverse();
     }
@@ -69,8 +53,6 @@ fn runs(part: Part, ids: &[LayerId], doc: &Document, assigned: &HashMap<LayerId,
     out
 }
 
-/// Make a clipped layer stand on its own: what lies outside the layer it is clipped to is cleared, and the clipping is switched off. The
-/// picture stays the same. Returns how many layers were done.
 pub fn bake_clips(doc: &mut Document) -> usize {
     let mut done = 0;
     for i in 0..doc.layers.len() {
@@ -78,7 +60,7 @@ pub fn bake_clips(doc: &mut Document) -> usize {
         if !(parts::is_part_layer(l) && l.clip && !l.tiles.is_empty()) {
             continue;
         }
-        // the base: the next layer below in the same folder that is not itself clipped
+
         let Some(base) = doc.layers[i + 1..].iter().find(|b| b.parent == l.parent && !b.clip) else { continue };
         let base_tiles = base.tiles.clone();
         let layer = &mut doc.layers[i];
@@ -89,7 +71,7 @@ pub fn bake_clips(doc: &mut Document) -> usize {
             for (k, px) in tile.iter_mut().enumerate() {
                 let a = mask.map(|m| m[k].a() as f32 / 255.0).unwrap_or(0.0);
                 if a < 1.0 {
-                    // pixels are premultiplied: all four numbers are scaled together
+
                     let f = |v: u8| (v as f32 * a).round() as u8;
                     *px = eframe::egui::Color32::from_rgba_premultiplied(f(px.r()), f(px.g()), f(px.b()), f(px.a()));
                 }
@@ -102,7 +84,6 @@ pub fn bake_clips(doc: &mut Document) -> usize {
     done
 }
 
-/// Tag the layers, bake the clipping, and (with `merge`) put the layers of each part together where that changes nothing.
 pub fn tidy(doc: &mut Document, rules: &[NameRule], merge: bool) -> Report {
     let mut report = Report::default();
     let found = parts::suggest_with(&doc.layers, doc.w, doc.h, false, rules);
@@ -110,21 +91,20 @@ pub fn tidy(doc: &mut Document, rules: &[NameRule], merge: bool) -> Report {
     for s in found.iter().filter(|s| s.confidence >= MIN) {
         groups.entry(s.part).or_default().push(s.layer);
     }
-    // layers that were tagged by hand join their part too
+
     for l in doc.layers.iter().filter(|l| parts::is_part_layer(l) && l.visible && !l.tiles.is_empty()) {
         if let Some(p) = l.part {
             groups.entry(p).or_default().push(l.id);
         }
     }
-    // a layer that is clipped to the layer below it (a shadow, a highlight, a colour on a base) belongs to the part of that layer, whatever
-    // its name says; when the base has no part, it has none either
+
     let mut part_of: HashMap<LayerId, Part> = groups.iter().flat_map(|(p, ids)| ids.iter().map(move |id| (*id, *p))).collect();
     for i in 0..doc.layers.len() {
         let l = &doc.layers[i];
         if !(parts::is_part_layer(l) && l.visible && l.clip) {
             continue;
         }
-        // the base: the next layer below in the same folder that is not itself clipped
+
         let base = doc.layers[i + 1..].iter().find(|b| b.parent == l.parent && !b.clip);
         match base.and_then(|b| part_of.get(&b.id).copied()) {
             Some(p) => {
@@ -135,7 +115,7 @@ pub fn tidy(doc: &mut Document, rules: &[NameRule], merge: bool) -> Report {
             }
         }
     }
-    // the picture stays as it is: the layers keep their places, their blend modes and their opacity
+
     if !merge {
         for l in doc.layers.iter_mut() {
             if let Some(p) = part_of.get(&l.id) {
@@ -149,8 +129,7 @@ pub fn tidy(doc: &mut Document, rules: &[NameRule], merge: bool) -> Report {
         kinds.sort_by_key(|p| Part::ALL.iter().position(|q| q == p));
         kinds.dedup();
         report.parts = kinds.len();
-        // the inside of the mouth (inner mouth, teeth) and a skin patch that lies in a feature ("Facepatch" in the mouth folder) are cut to the
-        // black outline of the face, so they never go outside it. The stacking stays as drawn: face, inner mouth, teeth, patch.
+
         let cut: Vec<LayerId> = doc
             .layers
             .iter()
@@ -175,14 +154,14 @@ pub fn tidy(doc: &mut Document, rules: &[NameRule], merge: bool) -> Report {
     }
     let mut order: Vec<(Part, Vec<LayerId>)> = groups.into_iter().collect();
     order.sort_by_key(|(p, _)| Part::ALL.iter().position(|q| q == p).unwrap_or(usize::MAX));
-    // empty layers have nothing to put together
+
     for (_, ids) in order.iter_mut() {
         ids.sort_unstable();
         ids.dedup();
         ids.retain(|id| doc.layers.iter().find(|l| l.id == *id).is_some_and(|l| !l.tiles.is_empty() && l.visible));
     }
     let assigned: HashMap<LayerId, Part> = order.iter().flat_map(|(p, ids)| ids.iter().map(move |id| (*id, *p))).collect();
-    // where the runs are is decided before anything is put together (the places of the layers change)
+
     let plan: Vec<(Part, Vec<Vec<LayerId>>)> = order.iter().filter(|(_, ids)| !ids.is_empty()).map(|(p, ids)| (*p, runs(*p, ids, doc, &assigned))).collect();
     for (part, group_runs) in plan {
         for ids in group_runs {
@@ -262,7 +241,7 @@ mod tests {
         let mut d = Document::new(1000, 1000);
         d.layers.clear();
         let leg = square(&mut d, "Rightleg", None, 300, 300, [230, 190, 160]);
-        // a shade that is bigger than the leg and clipped to it
+
         let shade = square(&mut d, "Shade", None, 280, 300, [100, 60, 40]);
         d.layers.iter_mut().find(|l| l.id == shade).unwrap().clip = true;
         let r = tidy(&mut d, &[], false);
@@ -281,7 +260,7 @@ mod tests {
     fn many_layers_of_a_part_become_one_layer_tagged_with_the_part() {
         let mut d = Document::new(1000, 1000);
         d.layers.clear();
-        // the folders of a real drawing: a left eye folder with a white, an iris, lashes and a brow, and a right eye folder
+
         let eyes_l = {
             let mut f = d.new_layer("EyesL", LayerKind::Group);
             f.expanded = true;
@@ -297,7 +276,7 @@ mod tests {
         let mystery = square(&mut d, "Layer 77", None, 100, 100, [1, 2, 3]);
         let r = tidy(&mut d, &[], true);
         let tagged = |p: Part| d.layers.iter().filter(|l| l.part == Some(p)).count();
-        // the white, the lash and the liner of the left eye are one layer, the iris and the brow are their own
+
         assert_eq!((tagged(Part::EyeL), tagged(Part::EyeballL), tagged(Part::BrowL), tagged(Part::EyeR)), (1, 1, 1, 1), "{:?}", d.layers.iter().map(|l| (&l.name, l.part)).collect::<Vec<_>>());
         for gone in [white, lash] {
             assert!(d.index_of(gone).is_none(), "layer {gone} was baked into the eye");
@@ -306,7 +285,7 @@ mod tests {
         assert!(d.index_of(eye_r).is_some() && d.index_of(mystery).is_some());
         assert_eq!(r.layers_put_together, 2);
         assert_eq!(r.left_alone, ["Layer 77"]);
-        // the baked eye holds the paint of both layers
+
         let eye = d.layers.iter().find(|l| l.part == Some(Part::EyeL)).unwrap();
         let px = |x: i32, y: i32| eye.tiles.get(&(x.div_euclid(256), y.div_euclid(256))).map(|t| t[((y.rem_euclid(256)) * 256 + x.rem_euclid(256)) as usize]).unwrap_or_default();
         assert_eq!(px(620, 438).to_array()[..3], [255, 255, 255], "the white");
@@ -322,7 +301,7 @@ mod tests {
         let eye = square(&mut d, "Eye L", None, 320, 250, [40, 70, 140]);
         let shade = square(&mut d, "Faceshadow", None, 300, 200, [150, 120, 120]);
         d.layers.iter_mut().find(|l| l.id == shade).unwrap().blend = Blend::Multiply;
-        // a shade with nothing of its part below it
+
         let lonely = square(&mut d, "Nose shade", None, 600, 600, [10, 10, 10]);
         d.layers.iter_mut().find(|l| l.id == lonely).unwrap().blend = Blend::Multiply;
         let r = tidy(&mut d, &[], true);
@@ -335,7 +314,7 @@ mod tests {
 
     #[test]
     fn the_stacking_of_the_artist_stays_as_it_was() {
-        // the white of an eye below the iris and the lashes above it: two layers of the eye, the iris stays between them
+
         let mut d = Document::new(1000, 1000);
         d.layers.clear();
         let white = square(&mut d, "Eyewhite R", None, 300, 400, [255, 255, 255]);
@@ -350,7 +329,7 @@ mod tests {
 
     #[test]
     fn a_part_on_both_sides_of_another_part_is_not_put_over_it() {
-        // a dress with a front in front of the legs and a back behind them: the front must stay in front
+
         let mut d = Document::new(1000, 1000);
         d.layers.clear();
         let back = square(&mut d, "Backdress", None, 300, 300, [100, 0, 0]);
@@ -359,7 +338,7 @@ mod tests {
         let skirt_lace = square(&mut d, "Lace", None, 312, 300, [250, 250, 250]);
         tidy(&mut d, &[], true);
         let at = |p: Part| d.layers.iter().position(|l| l.part == Some(p));
-        // top to bottom: the front dress (skirt and lace together), the leg, the back dress
+
         let clothes: Vec<usize> = d.layers.iter().enumerate().filter(|(_, l)| l.part == Some(Part::Clothing)).map(|(i, _)| i).collect();
         assert_eq!(clothes.len(), 2, "the front and the back are two layers: {:?}", d.layers.iter().map(|l| (&l.name, l.part)).collect::<Vec<_>>());
         let leg_at = at(Part::LegR).unwrap();
@@ -373,7 +352,7 @@ mod tests {
         let mut d = Document::new(1000, 1000);
         d.layers.clear();
         let leg = square(&mut d, "Rightleg", None, 300, 300, [230, 190, 160]);
-        // a shadow clipped to the leg that says "shirt" in its name, and one clipped to something that has no part
+
         let shadow = square(&mut d, "shirtshadow", None, 300, 300, [120, 80, 60]);
         d.layers.iter_mut().find(|l| l.id == shadow).unwrap().clip = true;
         let prop = square(&mut d, "Layer 5", None, 600, 600, [9, 9, 9]);
@@ -383,7 +362,7 @@ mod tests {
         assert!(d.index_of(shadow).is_none() && d.index_of(leg).is_none(), "the shadow was put together with the leg");
         assert_eq!(d.layers.iter().filter(|l| l.part == Some(Part::LegR)).count(), 1);
         assert_eq!(d.layers.iter().filter(|l| l.part == Some(Part::Clothing)).count(), 0, "not clothing, whatever its name says");
-        // clipped to a layer with no part: left alone, not made a part on its own
+
         assert!(d.index_of(lost).is_some() && d.layers.iter().find(|l| l.id == lost).unwrap().part.is_none());
         assert!(r.left_alone.contains(&"Layer 5".to_string()) && r.left_alone.contains(&"Hairhighlight".to_string()), "{:?}", r.left_alone);
         let _ = prop;
@@ -452,12 +431,12 @@ mod tests {
     fn a_layer_with_no_side_goes_with_the_eye_it_lies_on_in_a_drawing_named_the_other_way_round() {
         let mut d = Document::new(1000, 1000);
         d.layers.clear();
-        // this artist's L is what the viewer sees on the left
+
         let l_white = square(&mut d, "EyewhiteL", None, 400, 300, [255, 255, 255]);
         let r_white = square(&mut d, "EyewhiteR", None, 560, 300, [255, 255, 255]);
         let l_line = square(&mut d, "eyelinetopL", None, 400, 290, [20, 20, 40]);
         let r_line = square(&mut d, "eyelinetopR", None, 560, 290, [20, 20, 40]);
-        // no side in the name, on the left eye as the viewer sees it
+
         let loose = square(&mut d, "Eyelinebot", None, 405, 340, [20, 20, 40]);
         tidy(&mut d, &[], false);
         let part = |id| d.layers.iter().find(|l| l.id == id).unwrap().part;

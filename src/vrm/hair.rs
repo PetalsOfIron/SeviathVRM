@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Hair that moves, for a character built on an AI shape. The hair is found on the drawing (grown from the top of the head by
-// colour), made a part of its own that sits a little outside the head, and hung on chains of bones that a game or a VRM app
-// swings with its spring bones. The head under it keeps the hair colour, so nothing opens up when the hair swings.
-
 use image::RgbaImage;
 
 use super::hairedit::{HairChain, HairDab, HairEdit};
@@ -23,7 +19,6 @@ impl HairMask {
         ix >= 0 && iy >= 0 && ix < self.w && iy < self.h && self.bits[(iy * self.w + ix) as usize]
     }
 
-    /// Correct the hair with the dabs of the hair brush: they add to it or take away from it, in order.
     pub fn apply_dabs(&mut self, dabs: &[HairDab]) {
         for d in dabs {
             let r = d.radius.max(1.0);
@@ -38,7 +33,6 @@ impl HairMask {
         }
     }
 
-    /// The hair as a picture of its own (green, a little see-through), and where its top left is on the page.
     pub fn to_image(&self) -> (RgbaImage, [i32; 2]) {
         let mut img = RgbaImage::new(self.w as u32, self.h as u32);
         for y in 0..self.h {
@@ -56,12 +50,10 @@ impl HairMask {
     }
 }
 
-/// The hair on the picture: the pixels joined to the top of the head that have the colour of the hair there. `head` is the box of
-/// the head (x, y, width, height) from `head_box`.
 pub fn hair_mask(page: &RgbaImage, head: [f32; 4]) -> Option<HairMask> {
     let hh = head[2] / 2.0;
     let (cx, top) = (head[0] + hh, head[1] + 0.1 * hh);
-    // the whole width of the picture: long hair spreads far beyond the head (and only what is joined to the scalp by the colour of the hair counts)
+
     let (x0, y0) = (0, ((top - 0.2 * hh) as i32).max(0));
     let (x1, y1) = (page.width() as i32, ((top + 9.0 * hh) as i32).min(page.height() as i32));
     let (w, h) = (x1 - x0, y1 - y0);
@@ -69,7 +61,7 @@ pub fn hair_mask(page: &RgbaImage, head: [f32; 4]) -> Option<HairMask> {
         return None;
     }
     let px = |x: i32, y: i32| page.get_pixel((x0 + x) as u32, (y0 + y) as u32).0;
-    // the colour of the hair: the upper part of the head, in the middle
+
     let (mut sum, mut n) = ([0u64; 3], 0u64);
     for y in ((top - y0 as f32 + 0.1 * hh) as i32)..((top - y0 as f32 + 0.4 * hh) as i32) {
         for x in ((cx - x0 as f32 - 0.4 * hh) as i32)..((cx - x0 as f32 + 0.4 * hh) as i32) {
@@ -87,11 +79,11 @@ pub fn hair_mask(page: &RgbaImage, head: [f32; 4]) -> Option<HairMask> {
     }
     let mean = [(sum[0] / n) as f32, (sum[1] / n) as f32, (sum[2] / n) as f32];
     let lum = 0.3 * mean[0] + 0.59 * mean[1] + 0.11 * mean[2];
-    // dark hair has dark shadows and bright highlights; light hair is close to the colour of skin
+
     let tol = (90.0 - 0.25 * lum).clamp(45.0, 85.0);
-    // Coloured hair (pink, blue, red...) has light and dark strands of the same hue; grey, black and white hair is told by its colour distance.
+
     let (mean_hue, mean_sat) = hue_sat(mean);
-    // Coloured hair (pink, blue, red...) has light and dark strands of the same hue; grey, black and white hair is told by its colour distance.
+
     let (mean_hue, mean_sat) = hue_sat(mean);
     let strict = |p: [u8; 4]| {
         p[3] >= 128 && {
@@ -106,7 +98,7 @@ pub fn hair_mask(page: &RgbaImage, head: [f32; 4]) -> Option<HairMask> {
             dh < 24.0 && sat > 0.05 && sat > mean_sat * 0.3
         })
     };
-    // the pixels joined to the scalp that the rule takes
+
     let grow = |close: &dyn Fn([u8; 4]) -> bool| -> Vec<bool> {
         let mut bits = vec![false; (w * h) as usize];
         let mut stack: Vec<(i32, i32)> = Vec::new();
@@ -119,7 +111,7 @@ pub fn hair_mask(page: &RgbaImage, head: [f32; 4]) -> Option<HairMask> {
             }
         }
         while let Some((x, y)) = stack.pop() {
-            // a thin dark outline between two strands is stepped over (two pixels at a time)
+
             for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2)] {
                 let (nx, ny) = (x + dx, y + dy);
                 if nx >= 0 && ny >= 0 && nx < w && ny < h && !bits[(ny * w + nx) as usize] && close(px(nx, ny)) {
@@ -132,8 +124,7 @@ pub fn hair_mask(page: &RgbaImage, head: [f32; 4]) -> Option<HairMask> {
     };
     let mut bits = grow(&strict);
     let mut coloured = false;
-    // The hue rule finds the long strands of coloured hair. It would take skin for hair when the hair is brown or reddish, so it is used only when
-    // the hue of the hair is far from the hue of the skin (taken from the jaw, under the mouth).
+
     let skin_hue = {
         let (mut sum, mut n) = ([0f32; 3], 0f32);
         for y in ((top - y0 as f32 + 1.55 * hh) as i32)..((top - y0 as f32 + 1.8 * hh) as i32) {
@@ -175,19 +166,16 @@ pub fn hair_mask(page: &RgbaImage, head: [f32; 4]) -> Option<HairMask> {
         let _ = page.save(std::env::temp_dir().join("hair_page.png"));
         eprintln!("hair colour {:?} tolerance {tol}, coloured {coloured}, hue {mean_hue}, sat {mean_sat}, skin hue {skin_hue:?}", mean);
     }
-    // a few pixels are not hair
+
     (mask.count() as f32 > 0.02 * (hh * hh)).then_some(mask)
 }
 
-/// Where the hair is on a shape that has its own colours (CharacterGen paints its mesh): the points that are hair on the drawing are the start (`seeds`),
-/// and the hair grows over the surface into every point of the colour of the hair that touches it, so the strands that hang beside an arm or a hand are
-/// found by what they are (hair), not by where they are in the picture of the front. A point of another colour (a sleeve, a hand) stops it.
 pub fn hair_from_colors(verts: &[[f32; 3]], tris: &[[u32; 3]], colors: &[[u8; 3]], seeds: &[bool]) -> Vec<bool> {
     let n = verts.len();
     if colors.len() != n || seeds.len() != n || n == 0 {
         return vec![false; n];
     }
-    // the colour of the hair: the middle of the colours of the start
+
     let (mut sum, mut cnt) = ([0f64; 3], 0f64);
     for i in 0..n {
         if seeds[i] {
@@ -218,7 +206,7 @@ pub fn hair_from_colors(verts: &[[f32; 3]], tris: &[[u32; 3]], colors: &[[u8; 3]
         }
         false
     };
-    // the points that are the same place (a seam of the picture on the shape has two) count as one when the hair grows
+
     let key = |p: [f32; 3]| ((p[0] * 4000.0).round() as i32, (p[1] * 4000.0).round() as i32, (p[2] * 4000.0).round() as i32);
     let mut id_of: std::collections::HashMap<(i32, i32, i32), usize> = std::collections::HashMap::new();
     let ids: Vec<usize> = verts.iter().map(|p| { let k = key(*p); let next = id_of.len(); *id_of.entry(k).or_insert(next) }).collect();
@@ -233,7 +221,7 @@ pub fn hair_from_colors(verts: &[[f32; 3]], tris: &[[u32; 3]], colors: &[[u8; 3]
             }
         }
     }
-    // a place is hair-like when any of its points has the colour of the hair
+
     let mut like_at = vec![false; m];
     let mut seed_at = vec![false; m];
     for i in 0..n {
@@ -260,7 +248,6 @@ pub fn hair_from_colors(verts: &[[f32; 3]], tris: &[[u32; 3]], colors: &[[u8; 3]
     (0..n).map(|i| hair[ids[i]]).collect()
 }
 
-/// Which points of a shape are hair, found again by place: the nearest point of the shape (in the model's space) says it.
 pub struct HairPoints {
     cell: f32,
     grid: std::collections::HashMap<(i32, i32, i32), Vec<([f32; 3], bool)>>,
@@ -276,7 +263,6 @@ impl HairPoints {
         HairPoints { cell, grid }
     }
 
-    /// Is the nearest point of the shape (within a few centimetres) hair.
     pub fn is_hair(&self, p: &[f32; 3]) -> bool {
         let c = ((p[0] / self.cell).floor() as i32, (p[1] / self.cell).floor() as i32, (p[2] / self.cell).floor() as i32);
         let mut best: Option<(f32, bool)> = None;
@@ -298,7 +284,6 @@ impl HairPoints {
     }
 }
 
-/// Hue (degrees) and saturation (0 to 1) of a colour.
 fn hue_sat(c: [f32; 3]) -> (f32, f32) {
     let (mx, mn) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
     let d = mx - mn;
@@ -312,8 +297,6 @@ fn hue_sat(c: [f32; 3]) -> (f32, f32) {
 const COLUMNS: usize = 6;
 const REACH: [f32; 4] = [0.0, 0.33, 0.66, 1.0];
 
-/// The distance from a point to a chain of joints (3D), and how far along the chain the nearest place is: a number from 0 (the scalp)
-/// to the number of joints minus one (the tip).
 pub(super) fn along_chain(p: [f32; 3], joints: &[[f32; 3]]) -> (f32, f32) {
     let (mut best, mut at) = (f32::MAX, 0.0f32);
     for i in 0..joints.len().saturating_sub(1) {
@@ -332,8 +315,6 @@ pub(super) fn along_chain(p: [f32; 3], joints: &[[f32; 3]]) -> (f32, f32) {
     (best, at)
 }
 
-/// The strands the app makes by itself for the hair found on the drawing: a few columns across it, in front and behind. The joints
-/// are in page pixels (`frame` brings the model to the page: the middle of the figure, its bottom, metres per pixel).
 pub fn auto_chains(used: &[[f32; 3]], frame: (f32, f32, f32)) -> Vec<HairChain> {
     let (xc, bottom, scale) = frame;
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -367,12 +348,9 @@ pub fn auto_chains(used: &[[f32; 3]], frame: (f32, f32, f32)) -> Vec<HairChain> 
     chains
 }
 
-/// Make the hair of a model a part of its own with bone chains. `page_of` gives the place on the picture of a point of the body (page
-/// pixels). `edit` has the strands the user made (when it has none the app makes them, and they are returned in `model.hair_chains`
-/// for the user to start from). `frame` is (the middle of the figure on the page, its bottom, metres per pixel).
 pub fn add_hair(model: &mut Model3d, mask: &HairMask, page_of: impl Fn(&[f32; 3]) -> [f32; 2], edit: &HairEdit, frame: (f32, f32, f32), by_colour: Option<&HairPoints>) -> bool {
     let Some(head) = model.bone("head") else { return false };
-    // the points and triangles of the body and the face together (the face carries the blend shapes, the hair covers both)
+
     let (mut b_verts, mut b_normals, mut b_uvs, mut b_tris): (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<[u32; 3]>) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (b_layer, b_image) = (model.parts[0].layer, model.parts[0].image.clone());
     for p in model.parts.iter().filter(|p| p.name == "Body" || p.name == "Face") {
@@ -382,7 +360,7 @@ pub fn add_hair(model: &mut Model3d, mask: &HairMask, page_of: impl Fn(&[f32; 3]
         b_uvs.extend(p.uvs.iter().copied());
         b_tris.extend(p.tris.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
     }
-    // hair on the drawing, and hair by the colours of the shape itself (strands that hang beside an arm or a hand)
+
     let is_hair: Vec<bool> = b_verts.iter().map(|v| { let p = page_of(v); mask.at(p[0], p[1]) || by_colour.is_some_and(|h| h.is_hair(v)) }).collect();
     if std::env::var("SEVIATH_DEBUG_HAIR").is_ok() {
         eprintln!("hair: {} of {} points are hair (mask {} pixels in {} x {})", is_hair.iter().filter(|h| **h).count(), is_hair.len(), mask.count(), mask.w, mask.h);
@@ -397,7 +375,7 @@ pub fn add_hair(model: &mut Model3d, mask: &HairMask, page_of: impl Fn(&[f32; 3]
     let used_verts: Vec<[f32; 3]> = used.iter().map(|i| b_verts[*i as usize]).collect();
     let zext = used_verts.iter().map(|v| v[2].abs()).fold(0.0f32, f32::max);
     let top = used_verts.iter().map(|v| v[1]).fold(f32::MIN, f32::max);
-    // the strands: the user's, or the app's own
+
     let chains: Vec<HairChain> = if edit.chains.is_empty() { auto_chains(&used_verts, frame) } else { edit.chains.clone() };
     let chains: Vec<HairChain> = chains.into_iter().filter(|c| c.joints.len() >= 2).collect();
     if chains.is_empty() {
@@ -405,10 +383,10 @@ pub fn add_hair(model: &mut Model3d, mask: &HairMask, page_of: impl Fn(&[f32; 3]
     }
     model.hair_chains = chains.clone();
     let (xc, bottom, scale) = frame;
-    // the joints of every strand in the model (the depth by how far to the front or back it hangs)
+
     let to_model = |p: [f32; 2], layer: f32| [(p[0] - xc) * scale, (bottom - p[1]) * scale, layer.clamp(-1.0, 1.0) * zext * 0.6];
     let joints3: Vec<Vec<[f32; 3]>> = chains.iter().map(|c| c.joints.iter().map(|j| to_model(*j, c.layer)).collect()).collect();
-    // the bones, and the springs that swing them: one bone for every joint after the first (the first is on the scalp)
+
     let mut bone_of: Vec<Vec<usize>> = Vec::new();
     for (ci, (c, js)) in chains.iter().zip(&joints3).enumerate() {
         let mut parent = head;
@@ -422,10 +400,10 @@ pub fn add_hair(model: &mut Model3d, mask: &HairMask, page_of: impl Fn(&[f32; 3]
         model.springs.push(Spring { name: format!("hair{ci}"), joints: idx.clone(), hit_radius: 0.012, stiffness: c.stiffness, gravity: c.gravity, drag: c.drag });
         bone_of.push(idx);
     }
-    // a ball for the head, which the hair does not go through
+
     let hp = model.bones[head].pos;
     model.colliders.push(Collider { bone: head, offset: [0.0, (top - hp[1]) * 0.5, 0.0], radius: ((top - hp[1]) * 0.55).max(0.07) });
-    // the part: the hair triangles, a little outside the head
+
     let mut remap = std::collections::HashMap::new();
     let (mut verts, mut normals, mut uvs, mut joints, mut weights) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut out_tris: Vec<[u32; 3]> = Vec::with_capacity(tris.len());
@@ -436,7 +414,7 @@ pub fn add_hair(model: &mut Model3d, mask: &HairMask, page_of: impl Fn(&[f32; 3]
             o[k] = *remap.entry(i).or_insert_with(|| {
                 let (v, n) = (b_verts[i as usize], b_normals[i as usize]);
                 let p = [v[0] + n[0] * 0.003, v[1] + n[1] * 0.003, v[2] + n[2] * 0.003];
-                // the two nearest strands share the point; along a strand the two bones next to the place share it
+
                 let mut near: Vec<(usize, f32, f32)> = joints3.iter().enumerate().map(|(ci, js)| { let (d, at) = along_chain(p, js); (ci, d, at) }).collect();
                 near.sort_by(|a, b| a.1.total_cmp(&b.1));
                 near.truncate(2);
@@ -447,7 +425,7 @@ pub fn add_hair(model: &mut Model3d, mask: &HairMask, page_of: impl Fn(&[f32; 3]
                     let last = bone_of[ci].len();
                     let seg = (at.floor() as usize).min(last.saturating_sub(1));
                     let t = (at - seg as f32).clamp(0.0, 1.0);
-                    // joint `seg` is the bone before (the head for the first), joint `seg + 1` the bone after
+
                     let upper = if seg == 0 { head } else { bone_of[ci][seg - 1] };
                     let lower = bone_of[ci][seg.min(last - 1)];
                     for (b, w) in [(upper, 1.0 - t), (lower, t)] {
@@ -476,15 +454,13 @@ pub fn add_hair(model: &mut Model3d, mask: &HairMask, page_of: impl Fn(&[f32; 3]
         out_tris.push(o);
     }
     let part = Part3d { name: "Hair".to_string(), layer: b_layer, verts, normals, uvs, tris: out_tris, joints, weights, image: b_image, morphs: Vec::new() };
-    // The AI makes one surface of everything: where the hair touches a hand or a leg, the surface is joined there. Two pieces that move on their
-    // own cannot share triangles (they would stretch into long lines), so the points on the seam are copied: each piece gets its own, in the same
-    // place, and nothing shows at rest.
+
     let mut at_cut = 0usize;
     let mut cut = 0usize;
     let mut orig_lens: Vec<usize> = Vec::new();
     for p in model.parts.iter_mut().filter(|p| p.name == "Body" || p.name == "Face") {
         orig_lens.push(p.verts.len());
-        // the hair is piece 1, everything else 0 (the body joins both); the seam between hair and not hair needs two pieces, so the rest is 2
+
         let group: Vec<usize> = (0..p.verts.len()).map(|i| if is_hair[at_cut + i] { 1 } else { 2 }).collect();
         cut += super::model::separate_groups(p, &group);
         at_cut += group.len();
@@ -492,8 +468,7 @@ pub fn add_hair(model: &mut Model3d, mask: &HairMask, page_of: impl Fn(&[f32; 3]
     if std::env::var("SEVIATH_DEBUG_HAIR").is_ok() {
         eprintln!("hair: {cut} triangles between the hair and the rest were separated");
     }
-    // The hair is a part of its own now, but the body still has the points of the hair under it. Those must not follow an arm or a leg
-    // that the hair happens to hang beside (the strand would stretch into a sheet when the arm moves): they follow the head.
+
     let mut at = 0usize;
     for (p, n) in model.parts.iter_mut().filter(|p| p.name == "Body" || p.name == "Face").zip(orig_lens) {
         for i in 0..n {

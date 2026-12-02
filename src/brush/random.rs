@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The brush randomizer: roll the dice on a brush. Every setting belongs to a group; you can roll
-// them all, roll one group, or lock the groups you love and roll the rest. Size, opacity and the
-// brush's name are never touched. Painting brushes come first: what comes out is always something
-// you can paint with (it never turns invisible).
-
 use super::noise::Rng;
 use super::{BrushSettings, Dip, Edge, Ends, Fray, Paint, ShapeBase, TexKind, Tip, Transition};
 
@@ -62,7 +57,6 @@ fn random_color(r: &mut Rng) -> [f32; 3] {
     c
 }
 
-/// Roll the dice for the given groups. The same seed gives the same brush.
 pub fn randomize(s: &mut BrushSettings, groups: &[Group], seed: u32) {
     let mut r = Rng::new(seed.wrapping_mul(2_654_435_761).wrapping_add(7));
     for _ in 0..3 {
@@ -214,7 +208,7 @@ pub fn randomize(s: &mut BrushSettings, groups: &[Group], seed: u32) {
     }
     s.seed = 1 + (r.next() * 99_000.0) as u32;
     keep_visible(s);
-    // the last word: really paint a short stroke, and if it is faint, simplify until it is not
+
     let steps: [&dyn Fn(&mut BrushSettings); 4] = [
         &|s| {
             s.terminator = 0.0;
@@ -245,12 +239,10 @@ pub fn randomize(s: &mut BrushSettings, groups: &[Group], seed: u32) {
     }
 }
 
-/// A close cousin of a brush: many numeric settings nudged by up to `amount` (0.25 = a quarter),
-/// the same seed always giving the same cousin. Nothing switches on or off.
 pub fn remix(s: &mut BrushSettings, seed: u32, amount: f32) {
     let mut r = Rng::new(seed.wrapping_mul(2_246_822_519).wrapping_add(11));
     let nudge = |r: &mut Rng, v: &mut f32, lo: f32, hi: f32| {
-        // only settings that are in use change: 0 stays 0
+
         if v.abs() > 1e-4 {
             *v = (*v * (1.0 + r.signed() * amount)).clamp(lo, hi);
         }
@@ -290,7 +282,6 @@ pub fn remix(s: &mut BrushSettings, seed: u32, amount: f32) {
     keep_visible(s);
 }
 
-/// How many pixels a short test stroke of this brush paints on an empty canvas.
 fn test_stroke(s: &BrushSettings) -> usize {
     use super::engine::{Sample, Stroke};
     let mut d = crate::doc::Document::new(420, 200);
@@ -305,7 +296,6 @@ fn test_stroke(s: &BrushSettings) -> usize {
     d.layers[0].tiles.values().flat_map(|t| t.iter()).filter(|c| c.a() > 12).count()
 }
 
-/// Share of the tip's square that is covered (the worst of its variants).
 fn tip_cover(s: &BrushSettings) -> f32 {
     (0..s.variants.max(1))
         .map(|v| {
@@ -324,9 +314,8 @@ fn tip_cover(s: &BrushSettings) -> f32 {
         .fold(f32::MAX, f32::min)
 }
 
-/// Whatever came out, it must paint: no invisible or empty brush.
 fn keep_visible(s: &mut BrushSettings) {
-    // some tip and edge pairs eat each other (thin strands with bristly edges leave nothing)
+
     if tip_cover(s) < 0.02 {
         s.terminator = 0.0;
     }
@@ -362,10 +351,10 @@ fn keep_visible(s: &mut BrushSettings) {
         s.tip_end = s.tip_end.max(0.04);
     }
     if s.strands > 0 && s.strand_fill < 0.1 {
-        s.strand_fill = 0.12; // a few thin strands alone can be hard to see
+        s.strand_fill = 0.12;
     }
     if s.mix > 0.0 {
-        // brushes that carry paint thin out quickly on bare canvas: keep them solid enough to see
+
         s.water = s.water.min(0.4);
         s.opacity_jitter = s.opacity_jitter.min(0.3);
     }
@@ -426,7 +415,7 @@ mod tests {
     #[test]
     fn locked_groups_stay_exactly_as_they_were() {
         let base = BrushSettings { size: 33.0, opacity: 0.8, hardness: 0.7, spacing: 0.1, roundness: 0.5, angle: 45.0, edge: Edge::Torn, lines: 3, ..BrushSettings::default() };
-        // roll everything except Shape and Lines
+
         let rolled: Vec<Group> = all_groups().into_iter().filter(|g| !matches!(g, Group::Shape | Group::Lines)).collect();
         for seed in 0..30 {
             let mut s = base.clone();
@@ -435,7 +424,7 @@ mod tests {
             assert_eq!((s.lines, s.line_wave, s.line_len), (base.lines, base.line_wave, base.line_len), "lines are locked");
             assert_eq!((s.size, s.opacity), (33.0, 0.8), "size and opacity are never rolled");
         }
-        // rolling one group leaves the rest alone
+
         let mut s = base.clone();
         randomize(&mut s, &[Group::Dashes], 9);
         assert_eq!((s.edge, s.lines, s.dots, s.fray, s.water), (base.edge, base.lines, base.dots, base.fray, base.water));

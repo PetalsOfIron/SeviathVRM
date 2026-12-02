@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The looks of a base as variable textures: skin colour, how much darker it is towards the feet, and a pattern over the body (spots, stripes, patches),
-// baked by the place of every texel on the mesh. The face is not drawn: whoever makes the character draws it by hand with the painting tools. What is baked
-// is only the first layer of the texture; everything else is painted by hand over it.
-
 use rayon::prelude::*;
 
 use crate::assetview::AssetMesh;
@@ -28,11 +24,10 @@ impl Pattern {
     }
 }
 
-/// Every number of the looks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub skin: [u8; 3],
-    /// How much darker the skin is towards the feet (0 to 1).
+
     pub tone: f32,
     pub pattern: Pattern,
     pub pattern_color: [u8; 3],
@@ -56,7 +51,6 @@ fn hash(x: i32, y: i32, z: i32, seed: u32) -> f32 {
     (h & 0xFFFF) as f32 / 65535.0
 }
 
-/// Smooth noise in space (0 to 1).
 fn noise(p: [f32; 3], seed: u32) -> f32 {
     let (x, y, z) = (p[0].floor(), p[1].floor(), p[2].floor());
     let (fx, fy, fz) = (p[0] - x, p[1] - y, p[2] - z);
@@ -77,14 +71,13 @@ fn mix(a: [f32; 3], b: [u8; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] as f32 - a[0]) * t, a[1] + (b[1] as f32 - a[1]) * t, a[2] + (b[2] as f32 - a[2]) * t]
 }
 
-/// The colour of one place of the surface: the place in space and the height of the mesh as a share (0 at the feet).
 pub fn colour_at(look: &Look, p: [f32; 3], rel_y: f32, seed: u32) -> [u8; 3] {
     let skin = look.skin;
     let mut c = [skin[0] as f32, skin[1] as f32, skin[2] as f32];
-    // darker towards the feet
+
     let dark = 1.0 - look.tone * (1.0 - rel_y).clamp(0.0, 1.0) * 0.5;
     c = [c[0] * dark, c[1] * dark, c[2] * dark];
-    // the pattern over the body
+
     let freq = 6.0 / look.pattern_size.max(0.1);
     let pat = match look.pattern {
         Pattern::None => 0.0,
@@ -99,8 +92,6 @@ pub fn colour_at(look: &Look, p: [f32; 3], rel_y: f32, seed: u32) -> [u8; 3] {
     [c[0].clamp(0.0, 255.0) as u8, c[1].clamp(0.0, 255.0) as u8, c[2].clamp(0.0, 255.0) as u8]
 }
 
-/// The texture of the looks: every texel of every triangle gets its colour from the place on the mesh. The texels just outside the pieces get the colour of
-/// the nearest piece, so nothing shows at the seams.
 pub fn bake(mesh: &AssetMesh, size: u32, look: &Look, seed: u32) -> image::RgbaImage {
     let (lo, hi) = mesh.bounds();
     let h = (hi[1] - lo[1]).max(1e-4);
@@ -125,7 +116,7 @@ pub fn bake(mesh: &AssetMesh, size: u32, look: &Look, seed: u32) -> image::RgbaI
                     let w0 = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area;
                     let w1 = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / area;
                     let w2 = 1.0 - w0 - w1;
-                    // a little outside of the triangle counts too (the border of the piece)
+
                     if w0 < -0.15 || w1 < -0.15 || w2 < -0.15 {
                         continue;
                     }
@@ -137,7 +128,7 @@ pub fn bake(mesh: &AssetMesh, size: u32, look: &Look, seed: u32) -> image::RgbaI
             out.into_iter()
         })
         .collect();
-    // the texture is the colour of the skin where nothing was drawn
+
     let mut img = image::RgbaImage::from_pixel(size, size, image::Rgba([look.skin[0], look.skin[1], look.skin[2], 255]));
     for (x, y, c) in cells {
         img.put_pixel(x, y, image::Rgba([c[0], c[1], c[2], 255]));
@@ -145,7 +136,6 @@ pub fn bake(mesh: &AssetMesh, size: u32, look: &Look, seed: u32) -> image::RgbaI
     img
 }
 
-/// A look chosen by chance from the seed: another skin and tone, and the pattern colour that goes with it. The pattern itself stays what it was.
 pub fn random_look(seed: u32, keep: &Look) -> Look {
     let r = |k: u32| hash(k as i32, 3, 9, seed);
     let skins: [[u8; 3]; 10] = [[240, 205, 185], [226, 178, 150], [200, 150, 115], [160, 110, 80], [110, 75, 55], [170, 190, 210], [150, 200, 160], [200, 150, 190], [120, 160, 200], [190, 120, 110]];
@@ -159,7 +149,6 @@ pub fn random_look(seed: u32, keep: &Look) -> Look {
 mod tests {
     use super::*;
 
-    /// A slab laid out in the square.
     fn slab() -> AssetMesh {
         let verts = vec![[-0.2, 0.0, 0.0], [0.2, 0.0, 0.0], [0.2, 1.0, 0.0], [-0.2, 1.0, 0.0]];
         let uvs = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
@@ -177,7 +166,7 @@ mod tests {
     fn the_skin_gets_darker_towards_the_feet() {
         let look = Look { tone: 1.0, ..Look::default() };
         let img = bake(&slab(), 64, &look, 1);
-        // the feet are the low v of the texture (row 0), the head the high one
+
         assert!(img.get_pixel(32, 2).0[0] < img.get_pixel(32, 61).0[0]);
     }
 

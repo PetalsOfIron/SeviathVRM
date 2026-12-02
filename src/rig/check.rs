@@ -1,20 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The quality checker: moves every slider to its ends and looks for things that go wrong: a gap that opens between
-// two parts that touch, a part that folds over itself, a tagged part that has no mesh, a slider that does nothing.
-// Most problems come with a Fix.
-
 use super::{Id, Rig, Values};
 use crate::doc::{Layer, LayerId};
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum IssueKind {
-    /// The slider `param`, at `value`, pulls the two meshes apart.
+
     Gap { a: Id, b: Id, param: Id, value: f32, px: f32 },
-    /// A mesh turns inside out (triangles flip) at this slider value.
+
     Fold { mesh: Id, param: Id, value: f32 },
-    /// A tagged layer that cannot move because it has no mesh.
+
     Unmeshed(LayerId),
-    /// A slider that no changer uses.
+
     Idle(Id),
 }
 
@@ -22,7 +18,7 @@ pub enum IssueKind {
 pub struct Issue {
     pub kind: IssueKind,
     pub text: String,
-    /// What the Fix button does (None: no automatic fix).
+
     pub fix: Option<&'static str>,
 }
 
@@ -34,15 +30,12 @@ fn area(a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> f32 {
     ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2.0
 }
 
-/// How close two meshes have to be at rest to count as touching.
 fn reach(doc_w: u32) -> f32 {
     (doc_w as f32 * 0.01).max(6.0)
 }
 
 type Seam = (usize, usize, Vec<(usize, usize, f32)>);
 
-/// Pairs of meshes that touch at rest, with the vertex pairs along the seam.
-/// Which vertices of a mesh are on its outline (they belong to an edge that only one triangle has).
 fn outline_vertices(m: &super::ArtMesh) -> Vec<bool> {
     let mut count: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
     for t in &m.tris {
@@ -61,7 +54,7 @@ fn outline_vertices(m: &super::ArtMesh) -> Vec<bool> {
 }
 
 fn find_seams(rig: &Rig, r: f32) -> Vec<Seam> {
-    // only the outlines can form a seam: a part that lies on top of another one is not a gap when it moves on its own
+
     let outline: Vec<Vec<bool>> = rig.meshes.iter().map(outline_vertices).collect();
     let mut seams: Vec<Seam> = Vec::new();
     for i in 0..rig.meshes.len() {
@@ -88,7 +81,6 @@ fn find_seams(rig: &Rig, r: f32) -> Vec<Seam> {
     seams
 }
 
-/// What is wrong with the pose the sliders are in right now (gaps and folds only), as short sentences.
 pub fn check_at(rig: &Rig, layers: &[Layer], doc_w: u32, vals: &Values) -> Vec<String> {
     let thr = (doc_w as f32 * 0.012).max(10.0);
     let seams = find_seams(rig, reach(doc_w));
@@ -189,7 +181,6 @@ pub fn check(rig: &Rig, layers: &[Layer], doc_w: u32) -> Vec<Issue> {
     out
 }
 
-/// Do what an issue's Fix button says. Returns true when something changed.
 pub fn fix(rig: &mut Rig, issue: &Issue, layers: &[Layer], doc_w: u32, doc_h: u32) -> bool {
     match &issue.kind {
         IssueKind::Gap { a, b, .. } => rig.make_glue(*a, *b, reach(doc_w) * 1.5, 1.0) > 0,
@@ -220,7 +211,7 @@ mod tests {
 
     fn quad_mesh(rig: &mut Rig, layer: LayerId, x0: f32, y0: f32, x1: f32, y1: f32) -> Id {
         let id = rig.fresh_id();
-        // a grid of 3 x 3 vertices so the seam has several
+
         let mut verts = Vec::new();
         for r in 0..3 {
             for c in 0..3 {
@@ -270,7 +261,7 @@ mod tests {
         assert!(gap.text.contains("Angle Z") && gap.text.contains("Neck") && gap.text.contains("Head"), "{}", gap.text);
         assert_eq!(gap.fix, Some("Glue them"));
         let _ = neck;
-        // the fix: glue them, and the checker is quiet about it
+
         assert!(fix(&mut rig, gap, &d.layers, 1000, 1000));
         assert_eq!(rig.glues.len(), 1);
         let after = check(&rig, &d.layers, 1000);
@@ -300,7 +291,7 @@ mod tests {
         let w = rig.add_changer("Squash", Kind::Warp { rect: [90.0, 90.0, 410.0, 410.0], cols: 1, rows: 1 }, None);
         rig.meshes.iter_mut().find(|x| x.id == m).unwrap().parent = Some(w);
         let p = rig.add_param("Squash", 0.0, 1.0, 0.0);
-        // the top edge is pulled down past the bottom: the picture turns inside out
+
         rig.set_keyform(w, p, 1.0, Form::Warp { offsets: vec![[0.0, 600.0], [0.0, 600.0], [0.0, 0.0], [0.0, 0.0]] });
         let issues = check(&rig, &d.layers, 1000);
         let fold = issues.iter().find(|i| matches!(i.kind, IssueKind::Fold { .. })).expect("a fold");
@@ -314,13 +305,13 @@ mod tests {
         d.layers.iter_mut().find(|l| l.id == ids[0]).unwrap().part = Some(crate::parts::Part::Nose);
         let mut rig = Rig::default();
         let p = rig.add_param("Lonely", 0.0, 1.0, 0.0);
-        // the layer has one pixel: a mesh can't be made from it, but the report is still right
+
         let issues = check(&rig, &d.layers, 1000);
         assert!(issues.iter().any(|i| i.kind == IssueKind::Unmeshed(ids[0])));
         let idle = issues.iter().find(|i| i.kind == IssueKind::Idle(p)).expect("an idle slider");
         assert!(fix(&mut rig, idle, &d.layers, 1000, 1000));
         assert!(rig.params.is_empty());
-        // a layer with real paint gets a mesh from the fix
+
         let mut big = d.new_layer("Big", LayerKind::Raster);
         for ty in 0..2 {
             for tx in 0..2 {
@@ -342,7 +333,7 @@ mod tests {
         let mut d = Document::new(1000, 1000);
         let ids = layers_with_paint(&mut d, &["Face", "Eye"]);
         let mut rig = Rig::default();
-        // a big face with many vertices, and a small eye on it that slides on its own
+
         let mut verts = Vec::new();
         for r in 0..9 {
             for c in 0..9 {

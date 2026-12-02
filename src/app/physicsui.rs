@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Physics tab: pick parts, say what they are (hair, cloth, earring…), and they swing and lag when the head or body
-// moves. The preview is the Rig tab's picture; a test panel moves the head so you can see it.
-
 use crate::widgets::HelpExt;
 use std::collections::HashMap;
 
@@ -15,7 +12,6 @@ use crate::rig::{Id, Kind, Rig, Values};
 use crate::theme::*;
 use crate::widgets::{self, section_title};
 
-/// The test motions: (name, slider, degrees, beats a second, seconds).
 pub const MOTIONS: [(&str, &str, f32, f32, f32); 4] = [("Shake the head", "Angle X", 28.0, 1.6, 2.5), ("Nod", "Angle Y", 22.0, 1.4, 2.5), ("Tilt", "Angle Z", 20.0, 1.2, 2.5), ("Slow turn", "Angle X", 30.0, 0.3, 6.0)];
 
 pub struct PhysUi {
@@ -25,11 +21,10 @@ pub struct PhysUi {
     pub sel: Option<usize>,
     pub kind: PKind,
     pub material: Material,
-    /// The test motion running: index and seconds so far.
+
     pub motion: Option<(usize, f32)>,
     pub message: Option<String>,
-    /// The swinging of a Live2D model (parameter physics): where its chains are, and the slider values it gives now.
-    /// The physics settings window (groups, inputs, pendulum, outputs).
+
     pub groups: super::physgroups::GroupsUi,
     pub param_state: crate::rig::paramphys::PhysState,
     pub param_out: HashMap<Id, f32>,
@@ -41,8 +36,6 @@ impl Default for PhysUi {
     }
 }
 
-/// The sliders of a rig by their Live2D id, for the parameter physics: the values read are the ones the user set, the values written
-/// are collected.
 struct RigSliders<'a> {
     rig: &'a crate::rig::Rig,
     values: &'a Values,
@@ -64,7 +57,7 @@ impl crate::rig::paramphys::Sliders for RigSliders<'_> {
 }
 
 impl super::rigtab::RigState {
-    /// The slider values to show: the ones the user set, and over them what the Live2D physics gives.
+
     pub fn effective_values(&self) -> Values {
         let mut v = self.values.clone();
         for (id, x) in &self.phys.param_out {
@@ -73,7 +66,6 @@ impl super::rigtab::RigState {
         v
     }
 
-    /// Add what the physics does to a pose (after the sliders and IK).
     pub fn add_phys(&self, rig: &crate::rig::Rig, pose: &mut crate::rig::Pose) {
         if !self.phys.on {
             return;
@@ -106,8 +98,7 @@ impl super::rigtab::RigState {
 }
 
 impl SeviathApp {
-    /// The swinging of the sliders (Live2D physics) is run over the part of the animation that plays, and where its output sliders go is written as keys.
-    /// Returns how many keys were written.
+
     pub fn bake_physics(&mut self, now: f64) -> usize {
         use crate::anim::Target;
         let rig = self.draw.doc.rig.clone();
@@ -127,7 +118,7 @@ impl SeviathApp {
             v
         };
         let mut state = rig.param_physics.rest();
-        // let it settle for a second at the first frame, so it does not start from a chain hanging still
+
         let start = values_at(first as f32);
         for _ in 0..an.fps.max(1.0) as usize {
             let mut s = RigSliders { rig: &rig, values: &start, out: HashMap::new() };
@@ -157,10 +148,9 @@ impl SeviathApp {
         written
     }
 
-    /// Move the simulation on by `dt` seconds (also runs the test motion).
     pub fn phys_advance(&mut self, dt: f32) {
         let rig = self.draw.doc.rig.clone();
-        // the swinging of a Live2D model moves sliders
+
         if self.rigs.phys.on && rig.param_physics.on && !rig.param_physics.is_empty() {
             let mut s = RigSliders { rig: &rig, values: &self.rigs.values, out: HashMap::new() };
             rig.param_physics.step(&mut self.rigs.phys.param_state, &mut s, dt);
@@ -182,7 +172,7 @@ impl SeviathApp {
                     self.rigs.values.set(id, def);
                     self.rigs.phys.motion = None;
                 } else {
-                    // a smooth start so it does not jump
+
                     let ease = (t / 0.3).min(1.0);
                     self.rigs.values.set(id, def + deg * ease * (std::f32::consts::TAU * beats * t).sin());
                     self.rigs.phys.motion = Some((mi, t));
@@ -196,7 +186,6 @@ impl SeviathApp {
         self.rigs.phys.offs = self.rigs.phys.sim.step(&rig, &base, &rest, dt);
     }
 
-    /// Called every frame the picture is shown.
     pub fn phys_tick(&mut self, ctx: &egui::Context) {
         let rig = &self.draw.doc.rig;
         if (rig.physics.is_empty() && !(rig.param_physics.on && !rig.param_physics.is_empty())) || !self.rigs.phys.on {
@@ -229,7 +218,7 @@ impl SeviathApp {
         self.rig_tool_window(&ctx, now);
         if let Some((id, c, s)) = picked.filter(|p| p.0 != u64::MAX) {
             self.rig_select(id, c, s);
-            // picking a part that has physics shows its numbers
+
             let rig = &self.draw.doc.rig;
             self.rigs.phys.sel = rig.mesh_of(id).and_then(|m| m.parent).and_then(|p| rig.physics.iter().position(|c| c.changer == p));
         }
@@ -245,7 +234,7 @@ impl SeviathApp {
                 self.rigs.phys.offs.clear();
             }
         });
-        // what to add
+
         section_title(ui, "Make parts move");
         ui.label(RichText::new("Pick parts on the left, say what they are, then press Make it move.").size(11.5).color(TEXT_DIM));
         ui.horizontal_wrapped(|ui| {
@@ -275,7 +264,7 @@ impl SeviathApp {
         if let Some(m) = &self.rigs.phys.message {
             ui.label(RichText::new(m).size(11.5).color(TEXT_DIM));
         }
-        // the things that move
+
         let rig = self.draw.doc.rig.clone();
         if !rig.physics.is_empty() {
             section_title(ui, "Moving things");
@@ -290,7 +279,7 @@ impl SeviathApp {
         if let Some(i) = self.rigs.phys.sel.filter(|i| *i < rig.physics.len()) {
             self.physics_chain_settings(ui, now, i);
         }
-        // the world
+
         section_title(ui, "Wind and gravity");
         let mut w = rig.world.clone();
         ui.horizontal_wrapped(|ui| {
@@ -321,7 +310,7 @@ impl SeviathApp {
             self.rig_edit("Wind and gravity", now, |r| r.world = w);
         }
         self.physics_colliders(ui, now);
-        // the test panel
+
         section_title(ui, "Test");
         ui.label(RichText::new("Moves the head by itself so you can watch the hair and cloth.").size(11.5).color(TEXT_DIM));
         ui.horizontal_wrapped(|ui| {
@@ -337,7 +326,6 @@ impl SeviathApp {
         });
     }
 
-    /// The files of a Live2D model (physics, expressions, motions, VTube Studio settings) put onto this rig.
     fn live2d_files_ui(&mut self, ui: &mut Ui, now: f64) {
         section_title(ui, "Live2D files");
         ui.horizontal_wrapped(|ui| {
@@ -478,7 +466,6 @@ impl SeviathApp {
         }
     }
 
-    /// Circles over the layers tagged face, torso and neck.
     pub fn colliders_from_tags(&self) -> Vec<Collider> {
         let rig = &self.draw.doc.rig;
         let mut out = Vec::new();
@@ -500,13 +487,12 @@ impl SeviathApp {
             if lo[0] > hi[0] {
                 continue;
             }
-            // the changer that moves the face goes with the circle
+
             out.push(Collider { name: l.name.clone(), center: [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0], radius: ((hi[0] - lo[0]).min(hi[1] - lo[1]) * radius_k * 1.1).max(10.0), changer: m.parent });
         }
         out
     }
 
-    /// Add physics to the picked parts.
     pub fn add_physics(&mut self, now: f64) {
         let (kind, mat) = (self.rigs.phys.kind, self.rigs.phys.material);
         let ids = self.rigs.selected.clone();
@@ -533,7 +519,7 @@ impl SeviathApp {
     }
 
     pub fn add_physics_to(&mut self, ids: &[LayerId], kind: PKind, mat: Material, now: f64) {
-        // a part needs a mesh to move
+
         let missing: Vec<LayerId> = ids.iter().copied().filter(|id| self.draw.doc.rig.mesh_of(*id).is_none()).collect();
         if !missing.is_empty() {
             self.make_meshes(missing, now);
@@ -561,7 +547,7 @@ impl SeviathApp {
                 let rect = [lo[0], lo[1], hi[0], hi[1]];
                 let vertical = hi[1] - lo[1] >= hi[0] - lo[0];
                 let cx = (lo[0] + hi[0]) / 2.0;
-                // fixed at the top for tall parts, toward the middle of the page for wide ones
+
                 let root_at = if vertical { [cx, lo[1] - 10000.0] } else { [dw / 2.0, (lo[1] + hi[1]) / 2.0] };
                 let length = (hi[1] - lo[1]).max(hi[0] - lo[0]);
                 let n = physics::segments_for(kind, length, dh * 0.18);
@@ -583,7 +569,6 @@ impl SeviathApp {
     }
 }
 
-/// Take the physics off one thing: the part goes back to the parent of its curve.
 pub fn remove_physics(r: &mut Rig, i: usize) {
     if i >= r.physics.len() {
         return;

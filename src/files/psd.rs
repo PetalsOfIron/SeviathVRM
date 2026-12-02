@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Photoshop .psd reading and writing (8-bit RGB): layers with names (Unicode), opacity,
-// visibility, blend modes, clipping, lock and lock-alpha, folders (open/closed, pass-through),
-// and the paper as its own layer. Written from the public PSD format description.
-
 use std::collections::HashMap;
 
 use eframe::egui::Color32;
@@ -31,7 +27,7 @@ fn blend_key(b: Blend) -> &'static [u8; 4] {
         Blend::Saturation => b"sat ",
         Blend::Color => b"colr",
         Blend::Luminosity => b"lum ",
-        // Photoshop has no such blend modes: the layer is kept as a normal one
+
         Blend::Add => b"lddg",
         Blend::DestIn | Blend::DestOut => b"norm",
     }
@@ -41,9 +37,6 @@ fn blend_from_key(k: &[u8]) -> Blend {
     std::iter::once(Blend::PassThrough).chain(Blend::ALL).find(|b| blend_key(*b) == k).unwrap_or(Blend::Normal)
 }
 
-// ---------- writing ----------
-
-/// PackBits (RLE) one row.
 fn packbits(row: &[u8], out: &mut Vec<u8>) {
     let n = row.len();
     let mut i = 0;
@@ -72,10 +65,9 @@ fn packbits(row: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// One channel plane (w×h) as PSD channel data: compression 1 (RLE) + row counts + rows.
 fn rle_channel(plane: &[u8], w: usize, h: usize) -> Vec<u8> {
     if w == 0 || h == 0 {
-        return vec![0, 0]; // raw, no data
+        return vec![0, 0];
     }
     let mut counts = Vec::with_capacity(h * 2);
     let mut data = Vec::new();
@@ -123,7 +115,7 @@ fn unicode_name(name: &str) -> Vec<u8> {
 
 struct Record {
     name: String,
-    rect: (i32, i32, i32, i32), // top, left, bottom, right
+    rect: (i32, i32, i32, i32),
     channels: Vec<(i16, Vec<u8>)>,
     blend: Blend,
     opacity: u8,
@@ -150,8 +142,8 @@ impl Record {
         out.push(self.flags);
         out.push(0);
         let mut extra = Vec::new();
-        extra.extend_from_slice(&0u32.to_be_bytes()); // no layer mask
-        extra.extend_from_slice(&0u32.to_be_bytes()); // no blending ranges
+        extra.extend_from_slice(&0u32.to_be_bytes());
+        extra.extend_from_slice(&0u32.to_be_bytes());
         extra.extend(pascal_name(&self.name));
         extra.extend(unicode_name(&self.name));
         extra.extend_from_slice(&self.extra_blocks);
@@ -199,7 +191,6 @@ fn record_for(l: &Layer, rect: (i32, i32, i32, i32), channels: Vec<(i16, Vec<u8>
     }
 }
 
-/// PSD records bottom-first: for a folder, its end marker, then its contents, then the folder.
 fn records(doc: &Document, parent: Option<LayerId>, out: &mut Vec<Record>) {
     let kids: Vec<&Layer> = doc.layers.iter().filter(|l| l.parent == parent).collect();
     for l in kids.into_iter().rev() {
@@ -228,7 +219,7 @@ fn records(doc: &Document, parent: Option<LayerId>, out: &mut Vec<Record>) {
                 out.push(folder);
             }
             LayerKind::Paper => {
-                // the paper becomes a full-canvas layer filled with the paper color
+
                 let (w, h) = (doc.w as usize, doc.h as usize);
                 let [r, g, b, a] = doc.paper.to_srgba_unmultiplied();
                 let ch = |v: u8| rle_channel(&vec![v; w * h], w, h);
@@ -247,28 +238,27 @@ pub fn write(doc: &Document) -> Vec<u8> {
     out.extend_from_slice(b"8BPS");
     out.extend_from_slice(&1u16.to_be_bytes());
     out.extend_from_slice(&[0u8; 6]);
-    out.extend_from_slice(&3u16.to_be_bytes()); // RGB composite
+    out.extend_from_slice(&3u16.to_be_bytes());
     out.extend_from_slice(&(doc.h).to_be_bytes());
     out.extend_from_slice(&(doc.w).to_be_bytes());
     out.extend_from_slice(&8u16.to_be_bytes());
-    out.extend_from_slice(&3u16.to_be_bytes()); // RGB mode
-    out.extend_from_slice(&0u32.to_be_bytes()); // color mode data
-    // image resources: only the resolution (0x03ED), so the print size survives
-    let dpi = (doc.meta.dpi.clamp(1, 65535) as u32) << 16; // 16.16 fixed point
+    out.extend_from_slice(&3u16.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+
+    let dpi = (doc.meta.dpi.clamp(1, 65535) as u32) << 16;
     let mut res = Vec::new();
     res.extend_from_slice(b"8BIM");
     res.extend_from_slice(&0x03EDu16.to_be_bytes());
-    res.extend_from_slice(&[0, 0]); // empty pascal name, padded
+    res.extend_from_slice(&[0, 0]);
     res.extend_from_slice(&16u32.to_be_bytes());
     for _ in 0..2 {
         res.extend_from_slice(&dpi.to_be_bytes());
-        res.extend_from_slice(&1u16.to_be_bytes()); // pixels per inch
-        res.extend_from_slice(&1u16.to_be_bytes()); // shown in inches
+        res.extend_from_slice(&1u16.to_be_bytes());
+        res.extend_from_slice(&1u16.to_be_bytes());
     }
     out.extend_from_slice(&(res.len() as u32).to_be_bytes());
     out.extend_from_slice(&res);
 
-    // layer and mask information
     let mut recs = Vec::new();
     records(doc, None, &mut recs);
     let mut info = Vec::new();
@@ -287,11 +277,10 @@ pub fn write(doc: &Document) -> Vec<u8> {
     let mut lm = Vec::new();
     lm.extend_from_slice(&(info.len() as u32).to_be_bytes());
     lm.extend(info);
-    lm.extend_from_slice(&0u32.to_be_bytes()); // global layer mask
+    lm.extend_from_slice(&0u32.to_be_bytes());
     out.extend_from_slice(&(lm.len() as u32).to_be_bytes());
     out.extend(lm);
 
-    // merged picture (what programs show as the preview / flattened image), on the paper or white
     let flat = super::flatten(doc);
     let bg = if doc.paper_visible() { doc.paper } else { Color32::WHITE };
     let mut counts = Vec::new();
@@ -315,8 +304,6 @@ pub fn write(doc: &Document) -> Vec<u8> {
     out.extend(data);
     out
 }
-
-// ---------- reading ----------
 
 struct Cur<'a> {
     b: &'a [u8],
@@ -354,7 +341,6 @@ impl<'a> Cur<'a> {
     }
 }
 
-/// The DPI from a PSD's image-resource block (resource 0x03ED), if there is one.
 fn read_dpi(res: &[u8]) -> Option<u32> {
     let mut i = 0;
     while i + 12 <= res.len() {
@@ -363,7 +349,7 @@ fn read_dpi(res: &[u8]) -> Option<u32> {
         }
         let id = u16::from_be_bytes([res[i + 4], res[i + 5]]);
         let name_len = res[i + 6] as usize;
-        let name_total = (1 + name_len + 1) & !1; // pascal string padded to an even size
+        let name_total = (1 + name_len + 1) & !1;
         let len_at = i + 6 + name_total;
         if len_at + 4 > res.len() {
             return None;
@@ -403,7 +389,6 @@ fn unpackbits(src: &[u8], want: usize) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// One channel's pixels from its data block.
 fn read_channel(data: &[u8], w: usize, h: usize) -> Result<Option<Vec<u8>>, String> {
     if w == 0 || h == 0 {
         return Ok(Some(Vec::new()));
@@ -433,7 +418,7 @@ fn read_channel(data: &[u8], w: usize, h: usize) -> Result<Option<Vec<u8>>, Stri
             }
             Ok(Some(out))
         }
-        _ => Ok(None), // ZIP-compressed channels (rare in 8-bit files) are not read yet
+        _ => Ok(None),
     }
 }
 
@@ -475,9 +460,9 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
     }
     let gray = mode == 1;
     let n = c.u32()? as usize;
-    c.skip(n)?; // color mode data
+    c.skip(n)?;
     let n = c.u32()? as usize;
-    let dpi = read_dpi(c.take(n)?); // image resources
+    let dpi = read_dpi(c.take(n)?);
 
     let lm_len = c.u32()? as usize;
     let lm_end = c.p + lm_len;
@@ -500,7 +485,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
                 for _ in 0..nch {
                     channels.push((c.i16()?, c.u32()? as usize));
                 }
-                c.skip(4)?; // 8BIM
+                c.skip(4)?;
                 let blend = blend_from_key(c.take(4)?);
                 let opacity = c.u8()?;
                 let clip = c.u8()? != 0;
@@ -572,7 +557,6 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
         c.p = lm_end;
     }
 
-    // build the layer tree, top first
     let mut doc_layers: Vec<Layer> = Vec::new();
     let mut paper: Option<Color32> = None;
     let mut paper_visible = true;
@@ -636,7 +620,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
                 let v = |p: Option<&Vec<u8>>, d: u8| p.and_then(|p| p.get(k).copied()).unwrap_or(d);
                 image::Rgba([v(rr, 0), v(gg, 0), v(bb, 0), v(alpha, 255)])
             });
-            // the bottom-most top-level layer named "Paper", one solid color over the whole canvas → our paper
+
             let solid = img.pixels().all(|p| *p == *img.get_pixel(0, 0)) && img.get_pixel(0, 0).0[3] == 255;
             if i == bottom_index && parent.is_none() && r.name == PAPER_NAME && solid && pw == w && ph == h {
                 let p = img.get_pixel(0, 0).0;
@@ -650,7 +634,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
     }
 
     if !have_layers {
-        // a flat PSD: the merged picture becomes one layer
+
         let comp = c.u16()?;
         let rest = &bytes[c.p..];
         let (wu, hu) = (w as usize, h as usize);
@@ -720,7 +704,6 @@ pub fn read(bytes: &[u8]) -> Result<Document, String> {
         doc_layers.push(l);
     }
 
-    // a paper layer at the bottom (hidden when the PSD had none, so transparency stays)
     let mut paper_layer = Layer {
         id: next_id,
         parent: None,
@@ -783,7 +766,7 @@ mod tests {
         assert_eq!((back.w, back.h), (d.w, d.h));
         assert_eq!(back.paper, d.paper);
         assert_eq!(testdoc::shape(&back), testdoc::shape(&d));
-        // pixels survive (unpremultiplied 8-bit round trip)
+
         let a = crate::files::flatten(&d);
         let b = crate::files::flatten(&back);
         let max_diff = a.pixels().zip(b.pixels()).flat_map(|(p, q)| (0..4).map(move |c| (p.0[c] as i32 - q.0[c] as i32).abs())).max().unwrap();
@@ -799,7 +782,6 @@ mod tests {
     }
 }
 
-/// A real VTuber PSD from the user's folder, when it is on this computer: it must open, and the layers are listed.
 #[test]
 fn a_real_vtuber_psd_opens() {
     let path = std::path::PathBuf::from(r"C:\Users\user\Downloads\art\example.psd");
@@ -826,8 +808,6 @@ fn a_real_vtuber_psd_opens() {
     assert!(doc.layers.len() > 5);
 }
 
-/// The user's real VTuber PSDs, through the whole pipeline: open, tag the parts from the names, rig the face and the body, build the 3D
-/// character, save it as VRM and check the file. A report is printed; run it with `cargo test --release -- --ignored --nocapture real_psds`.
 #[test]
 #[ignore]
 fn real_psds_run_the_pipeline() {
@@ -835,7 +815,7 @@ fn real_psds_run_the_pipeline() {
     use crate::rig::autorig::{BodyOptions, FaceOptions, rig_body, rig_face};
     let dir = std::path::PathBuf::from(r"C:\Users\user\Downloads\Vroids and psd 2dstarted");
     let only = std::env::var("PSD").ok();
-    // CLIPSRC=1: the same pictures from the Clip Studio files
+
     let clip_src = std::env::var("CLIPSRC").is_ok();
     let names: &[&str] = if clip_src { &["jph", "Beijaforremake", "dreija", "Evielina", "elfie"] } else { &["Beija", "Evielina", "Semi", "vtuberscale", "dreija", "elfie"] };
     for name in names.iter().copied() {
@@ -891,7 +871,7 @@ fn real_psds_run_the_pipeline() {
         }
         eprintln!("   rig: {} meshes, {} changers, {} sliders", rig.meshes.len(), rig.changers.len(), rig.params.len());
         doc.rig = std::sync::Arc::new(rig);
-        // a picture of the rig at rest, and with the head turned, to look at (target/screens/psd_<name>_*.png)
+
         {
             use crate::rig::raster::{self, Item, LayerTex};
             use crate::rig::Values;
@@ -900,7 +880,7 @@ fn real_psds_run_the_pipeline() {
             let (w, h) = (doc.w, doc.h);
             let scale = (900.0 / w.max(h) as f32).min(1.0);
             let (pw, ph) = (((w as f32 * scale) as usize).max(8), ((h as f32 * scale) as usize).max(8));
-            // the head turned (eyes open), and the eyes closed
+
             let mut turned = Values::default();
             let mut closed = Values::default();
             for p in rig.params.iter() {
@@ -911,7 +891,7 @@ fn real_psds_run_the_pipeline() {
                     closed.set(p.id, p.min);
                 }
             }
-            // every layer that is shown, as the app draws them: a layer with a mesh by its mesh, any other as a flat picture
+
             struct Piece {
                 id: crate::doc::LayerId,
                 tex: LayerTex,
@@ -948,7 +928,7 @@ fn real_psds_run_the_pipeline() {
                 }
                 pieces
             }
-            // how close the rig at rest is to the drawing as the file shows it (both on white, 600 pixels): the stacking must be the same
+
             if let Some(theirs) = merged_preview(&bytes_for_compare) {
                 let k = 600.0 / w.max(h) as f32;
                 let (sw, sh) = (((w as f32 * k) as usize).max(8), ((h as f32 * k) as usize).max(8));
@@ -969,7 +949,7 @@ fn real_psds_run_the_pipeline() {
                         d += (mine as f64 - theirs_on_white).abs() / 3.0;
                     }
                     sum += d;
-                    // where the rig differs from the drawing: dark is the same, bright is different (x4)
+
                     let v = (d * 4.0).min(255.0) as u8;
                     diff_img.put_pixel((i % sw) as u32, (i / sw) as u32, image::Rgba([v, v, v, 255]));
                 }
@@ -981,7 +961,7 @@ fn real_psds_run_the_pipeline() {
                 let all = rig.deformed_all(&pose);
                 let pieces = pieces_for(&doc, rig, &all);
                 let items: Vec<Item> = pieces.iter().map(|p| Item { tex: &p.tex, rest: &p.rest, now: p.now.clone(), tris: &p.tris, opacity: p.op, blend: p.blend }).collect();
-                // what is cut to the face (teeth, a skin patch) is cut live to the outline of the face as it is moved
+
                 let ids: Vec<crate::doc::LayerId> = pieces.iter().map(|p| p.id).collect();
                 let omask = raster::outline_mask(&doc, crate::parts::Part::Face);
                 let line = doc.layers.iter().find(|l| l.part == Some(crate::parts::Part::Face) && l.visible && !l.clip && l.name.to_lowercase().contains("line")).and_then(|l| rig.mesh_of(l.id));
@@ -996,7 +976,7 @@ fn real_psds_run_the_pipeline() {
                     img.put_pixel((i % pw) as u32, (i / pw) as u32, image::Rgba([p.r(), p.g(), p.b(), 255]));
                 }
                 let _ = img.save(format!("target/screens/psd_{name}_{tag}.png"));
-                // with FACE=1 a bigger picture of the face, to look at the details
+
                 if std::env::var("FACE").is_ok() {
                     let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
                     for m in &rig.meshes {
@@ -1023,7 +1003,7 @@ fn real_psds_run_the_pipeline() {
                             }
                         }
                         let _ = crop.save(format!("target/screens/psd_{name}_face_{tag}.png"));
-                        // CROP=x0,y0,x1,y1 (pixels of the face picture): the same place three times bigger
+
                         if let Ok(c) = std::env::var("CROP") {
                             let n: Vec<u32> = c.split(',').filter_map(|v| v.trim().parse().ok()).collect();
                             if n.len() == 4 && n[2] > n[0] && n[3] > n[1] && n[2] <= crop.width() && n[3] <= crop.height() {
@@ -1040,7 +1020,7 @@ fn real_psds_run_the_pipeline() {
         match crate::vrm::model::build(&doc, &crate::vrm::model::Options { name: name.into(), author: "test".into(), ..Default::default() }) {
             Some(m) => {
                 eprintln!("   3D built in {:?}: {} parts, {} bones, {} expressions", t2.elapsed(), m.parts.len(), m.bones.len(), m.expressions.len());
-                // the 3D character from the front, and with the guide lines of the face (blue the eyes, red the mouth...)
+
                 if std::env::var("FACE").is_ok() {
                     let img = crate::vrm::preview::render_guides(&m, 0.0, 700, 1000, &[], true);
                     let _ = img.save(format!("target/screens/psd_{name}_3d_guides.png"));
@@ -1061,10 +1041,8 @@ fn real_psds_run_the_pipeline() {
     }
 }
 
-/// The flattened picture that Photoshop saved inside the file (what other programs show as the preview), for comparing with ours.
 #[cfg(test)]
-/// The user's Clip Studio files: open them, say what came out, and for the drawings that also exist as PSD compare the flat picture with the
-/// PSD's own (the numbers are the mean difference out of 255 on white). `cargo test --release -- --ignored --nocapture real_clip_files`.
+
 #[test]
 #[ignore]
 fn real_clip_files_open_and_match_their_psds() {
@@ -1090,7 +1068,7 @@ fn real_clip_files_open_and_match_their_psds() {
         let empty = doc.layers.iter().filter(|l| l.kind == LayerKind::Raster && l.tiles.is_empty()).count();
         eprintln!("== {name}.clip: {}x{}, {} layers ({groups} folders, {clipped} clipped, {hidden} hidden, {empty} empty), opened in {:?}", doc.w, doc.h, doc.layers.len(), t.elapsed());
         eprintln!("   {}", doc.meta.notes);
-        // the parts can be tagged from a Clip Studio drawing just like from a PSD
+
         let rep = crate::prepare::tidy(&mut doc, &[], false);
         eprintln!("   tidy: {} layers tagged, {} kinds of part, {} left alone", rep.tagged, rep.parts, rep.left_alone.len());
         let flat = crate::files::flatten(&doc);
@@ -1131,7 +1109,7 @@ fn merged_preview(bytes: &[u8]) -> Option<image::RgbaImage> {
     let (h, w) = (c.u32().ok()? as usize, c.u32().ok()? as usize);
     c.u16().ok()?;
     c.u16().ok()?;
-    // the colour mode data, the image resources and the layers
+
     for _ in 0..3 {
         let n = c.u32().ok()? as usize;
         c.skip(n).ok()?;
@@ -1161,8 +1139,6 @@ fn merged_preview(bytes: &[u8]) -> Option<image::RgbaImage> {
     }))
 }
 
-/// Is the order of the layers as the file has it? Our flattened picture of the layers is compared with the preview inside the file.
-/// A big difference means layers are in the wrong place (or a blend mode is not matched). The pictures are saved side by side.
 #[test]
 #[ignore]
 fn real_psds_have_their_layer_order_as_in_the_file() {
@@ -1184,7 +1160,7 @@ fn real_psds_have_their_layer_order_as_in_the_file() {
         let small = |img: &image::RgbaImage| {
             let k = 600.0 / img.width().max(img.height()) as f32;
             let s = image::imageops::resize(img, (img.width() as f32 * k) as u32, (img.height() as f32 * k) as u32, image::imageops::FilterType::Triangle);
-            // on white, so see-through places compare as the same
+
             let mut out = s.clone();
             for p in out.pixels_mut() {
                 let a = p.0[3] as u32;

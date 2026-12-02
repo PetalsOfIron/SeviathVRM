@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Makes a triangle mesh for a layer from its see-through shape: the outline is traced, simplified, and the inside
-// is filled with points and cut into triangles (a Delaunay triangulation that keeps the outline as it is).
-
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 
 use crate::doc::Layer;
 use crate::files::layer_bounds;
 use crate::trace::{self, TraceMode, TraceOptions};
 
-/// The longest side the outline is traced at (bigger layers are traced smaller and the outline scaled back).
 const TRACE_SIDE: f32 = 900.0;
 
 fn inside(rings: &[Vec<[f32; 2]>], x: f32, y: f32) -> bool {
@@ -26,7 +22,6 @@ fn inside(rings: &[Vec<[f32; 2]>], x: f32, y: f32) -> bool {
     inside
 }
 
-/// Ramer-Douglas-Peucker on a closed ring.
 fn simplify_ring(r: &[[f32; 2]], eps: f32) -> Vec<[f32; 2]> {
     fn rdp(pts: &[[f32; 2]], eps: f32, out: &mut Vec<[f32; 2]>) {
         if pts.len() < 3 {
@@ -63,13 +58,12 @@ fn simplify_ring(r: &[[f32; 2]], eps: f32) -> Vec<[f32; 2]> {
     out
 }
 
-/// The outlines of a layer's paint in page pixels (an outline inside another is a hole).
 pub fn outlines(l: &Layer, doc_w: u32, doc_h: u32, simplify_px: f32) -> Vec<Vec<[f32; 2]>> {
     let Some((x0, y0, x1, y1)) = layer_bounds(l, doc_w, doc_h) else { return Vec::new() };
     let (bw, bh) = ((x1 - x0) as usize, (y1 - y0) as usize);
     let k = (TRACE_SIDE / bw.max(bh) as f32).min(1.0);
     let (mw, mh) = (((bw as f32 * k).ceil() as usize + 6).max(8), ((bh as f32 * k).ceil() as usize + 6).max(8));
-    // a black picture with the layer's see-through amount, with a margin of 3 pixels around
+
     let mut rgba = vec![0u8; mw * mh * 4];
     let t = crate::doc::TILE as i32;
     for (key, tile) in &l.tiles {
@@ -104,7 +98,6 @@ pub fn outlines(l: &Layer, doc_w: u32, doc_h: u32, simplify_px: f32) -> Vec<Vec<
     rings
 }
 
-/// Mesh a layer. `density` 0..1: 0 = few big triangles, 1 = many small ones.
 pub fn generate(l: &Layer, doc_w: u32, doc_h: u32, density: f32) -> Option<(Vec<[f32; 2]>, Vec<[u32; 3]>)> {
     let d = density.clamp(0.0, 1.0);
     let rings = outlines(l, doc_w, doc_h, 6.0 - 4.5 * d);
@@ -129,7 +122,7 @@ pub fn generate(l: &Layer, doc_w: u32, doc_h: u32, density: f32) -> Option<(Vec<
             }
         }
     }
-    // points inside, on a grid, away from the outline
+
     let (mut bx0, mut by0, mut bx1, mut by1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     for p in &boundary {
         bx0 = bx0.min(p[0]);
@@ -141,7 +134,7 @@ pub fn generate(l: &Layer, doc_w: u32, doc_h: u32, density: f32) -> Option<(Vec<
     let mut y = by0 + spacing * 0.5;
     let mut row = 0;
     while y < by1 {
-        // every second row is shifted half a step, so the triangles come out even
+
         let mut x = bx0 + spacing * if row % 2 == 0 { 0.5 } else { 1.0 };
         while x < bx1 {
             if inside(&rings, x, y) && !near(x, y) {
@@ -168,7 +161,7 @@ pub fn generate(l: &Layer, doc_w: u32, doc_h: u32, density: f32) -> Option<(Vec<
             tris.push(idx);
         }
     }
-    // keep only the vertices that are used
+
     let mut used = vec![u32::MAX; verts.len()];
     let mut out_v = Vec::new();
     for t3 in &mut tris {
@@ -224,9 +217,9 @@ mod tests {
         assert!((area - disc).abs() / disc < 0.06, "area {area} vs {disc}");
         assert!(t.len() > 20, "{} triangles", t.len());
         assert!(t.iter().flatten().all(|i| (*i as usize) < v.len()));
-        // the vertices lie on or inside the disc (a little slack for the outline)
+
         assert!(v.iter().all(|p| (p[0] - 400.0).hypot(p[1] - 400.0) < 206.0));
-        // every vertex is used by a triangle
+
         let mut used = vec![false; v.len()];
         for tr in &t {
             for i in tr {
@@ -253,7 +246,7 @@ mod tests {
         let area = mesh_area(&v, &t);
         let ring = std::f32::consts::PI * (250.0 * 250.0 - 120.0 * 120.0);
         assert!((area - ring).abs() / ring < 0.08, "area {area} vs {ring}");
-        // no triangle sits in the middle of the hole
+
         for tr in &t {
             let c: Vec<[f32; 2]> = tr.iter().map(|i| v[*i as usize]).collect();
             let m = [(c[0][0] + c[1][0] + c[2][0]) / 3.0, (c[0][1] + c[1][1] + c[2][1]) / 3.0];

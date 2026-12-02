@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Brushes from and for other programs: Photoshop .abr (also read by Clip Studio Paint), GIMP .gbr and
-// .gih, Krita .kpp presets and .bundle files; and out again as .abr (version 2), .kpp and a tip PNG.
-// Every program has its own engine, so the tip, size, spacing, angle, roundness, opacity and pressure
-// go across; effects only SeviathStudio has (wet rim, particles, textures…) do not.
-
 use std::collections::HashMap;
 use std::io::Read;
 
@@ -11,7 +6,6 @@ use super::tipimage::{TipImage, base64_decode, base64_encode};
 use super::userlib::UserBrush;
 use super::{BrushSettings, Tip};
 
-/// What an import found, and what it could not use.
 #[derive(Default)]
 pub struct Imported {
     pub brushes: Vec<UserBrush>,
@@ -19,8 +13,6 @@ pub struct Imported {
 }
 
 const MAX_PIXELS: usize = 16_000_000;
-
-// ---------- reading bytes safely ----------
 
 struct Reader<'a> {
     b: &'a [u8],
@@ -57,7 +49,6 @@ fn base(file: &str) -> String {
     std::path::Path::new(file).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Imported brush".into())
 }
 
-/// A brush that stamps a picture given as paint values (255 = paint).
 fn stamp_brush(name: String, vals: &[u8], w: usize, h: usize, size: f32, spacing: f32) -> Option<UserBrush> {
     if w == 0 || h == 0 || w * h > MAX_PIXELS || vals.len() != w * h {
         return None;
@@ -66,7 +57,7 @@ fn stamp_brush(name: String, vals: &[u8], w: usize, h: usize, size: f32, spacing
     for (p, v) in img.pixels_mut().zip(vals) {
         *p = image::Rgba([0, 0, 0, *v]);
     }
-    // a brush that is paint everywhere has no alpha to read: make sure it still counts
+
     let tip = if vals.iter().all(|v| *v >= 250) {
         let n = w.max(h).min(super::tipimage::MAX_SIDE as usize);
         TipImage::from_square(n as u32, vec![255; n * n])?
@@ -77,9 +68,6 @@ fn stamp_brush(name: String, vals: &[u8], w: usize, h: usize, size: f32, spacing
     Some(UserBrush { name: name.chars().take(60).collect(), about: "Imported brush".into(), settings, ..UserBrush::default() }.sanitized())
 }
 
-// ---------- Photoshop .abr ----------
-
-/// Photoshop's simple run-length packing: one row of `row` bytes from `count` packed bytes.
 fn unpack_bits(r: &mut Reader, out: &mut [u8], count: usize) -> Option<()> {
     let end = r.pos.checked_add(count)?;
     let mut o = 0;
@@ -113,7 +101,6 @@ struct Sampled {
     h: usize,
 }
 
-/// The picture of one sampled brush: rectangle, bit depth, compression, then pixels.
 fn read_sampled(r: &mut Reader, limit: usize) -> Option<Sampled> {
     let (top, left, bottom, right) = (r.i32()?, r.i32()?, r.i32()?, r.i32()?);
     let depth = r.u16()?;
@@ -139,11 +126,10 @@ fn read_sampled(r: &mut Reader, limit: usize) -> Option<Sampled> {
             unpack_bits(r, &mut raw[y * w * bpp..(y + 1) * w * bpp], *c)?;
         }
     }
-    let vals = (0..w * h).map(|i| raw[i * bpp]).collect(); // 16 bit: the high byte is enough
+    let vals = (0..w * h).map(|i| raw[i * bpp]).collect();
     Some(Sampled { vals, w, h })
 }
 
-/// Looks for the brush rectangle header inside a block (its place differs between versions).
 fn find_sampled(buf: &[u8], from: usize, to: usize) -> Option<Sampled> {
     let try_at = |at: usize| -> Option<Sampled> {
         if at + 19 > to {
@@ -165,7 +151,6 @@ fn find(bytes: &[u8], sig: &[u8], from: usize) -> Option<usize> {
     bytes.get(from..)?.windows(sig.len()).position(|w| w == sig).map(|p| p + from)
 }
 
-/// Names, spacings and diameters from the brush descriptions.
 fn desc_values(bytes: &[u8]) -> (Vec<String>, Vec<f32>, Vec<f32>) {
     let (mut names, mut spacing, mut diam) = (Vec::new(), Vec::new(), Vec::new());
     let be32 = |at: usize| bytes.get(at..at + 4).map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]) as usize);
@@ -218,7 +203,7 @@ pub fn parse_abr(buf: &[u8], file: &str) -> Imported {
             let (Some(kind), Some(size)) = (r.u16(), r.u32()) else { break };
             let next = r.pos + size as usize;
             if kind == 1 {
-                // a computed (round) brush
+
                 let _ = r.u32();
                 let (spacing, diameter, roundness) = (r.u16().unwrap_or(25), r.u16().unwrap_or(20), r.u16().unwrap_or(100));
                 let angle = r.u16().unwrap_or(0) as i16;
@@ -236,8 +221,8 @@ pub fn parse_abr(buf: &[u8], file: &str) -> Imported {
                         name = s.trim().to_string();
                     }
                 }
-                let _ = r.u8(); // antialias
-                r.pos += 8; // short bounds
+                let _ = r.u8();
+                r.pos += 8;
                 if let Some(s) = read_sampled(&mut r, next) {
                     if let Some(b) = stamp_brush(name, &s.vals, s.w, s.h, s.w.max(s.h) as f32, if spacing == 0 { 0.25 } else { spacing as f32 / 100.0 }) {
                         out.brushes.push(b);
@@ -252,7 +237,7 @@ pub fn parse_abr(buf: &[u8], file: &str) -> Imported {
         let mut samples: Vec<Sampled> = Vec::new();
         while r.left() >= 12 {
             if r.take(4) != Some(b"8BIM") {
-                // sections are padded: step back and search for the next one
+
                 r.pos = r.pos.saturating_sub(3);
                 continue;
             }
@@ -281,7 +266,7 @@ pub fn parse_abr(buf: &[u8], file: &str) -> Imported {
             r.pos = end;
         }
         let (names, spacing, diam) = desc.map(|(a, b)| desc_values(&buf[a..b])).unwrap_or_default();
-        // the descriptions also list the computed brushes, so names only line up when the counts match
+
         let named: Vec<String> = if names.len() >= samples.len() { names[names.len() - samples.len()..].to_vec() } else { Vec::new() };
         let n = samples.len();
         for (i, s) in samples.iter().enumerate() {
@@ -300,8 +285,6 @@ pub fn parse_abr(buf: &[u8], file: &str) -> Imported {
     }
     out
 }
-
-// ---------- GIMP .gbr and .gih ----------
 
 pub fn parse_gbr(buf: &[u8], file: &str, offset: usize) -> Option<(UserBrush, usize)> {
     let mut r = Reader::new(buf);
@@ -328,7 +311,7 @@ pub fn parse_gbr(buf: &[u8], file: &str, offset: usize) -> Option<(UserBrush, us
 }
 
 fn parse_gih(buf: &[u8], file: &str) -> Option<UserBrush> {
-    // two text lines (name, then parameters), then GIMP brushes; the first one is used
+
     let (mut lines, mut i) = (0, 0);
     while i < buf.len() && lines < 2 {
         if buf[i] == 10 {
@@ -339,9 +322,6 @@ fn parse_gih(buf: &[u8], file: &str) -> Option<UserBrush> {
     parse_gbr(buf, file, i).map(|(b, _)| b)
 }
 
-// ---------- Krita .kpp and .bundle ----------
-
-/// A tiny view of an XML text: every element with its attributes and its text (CDATA included).
 struct El {
     name: String,
     attrs: HashMap<String, String>,
@@ -385,7 +365,6 @@ fn xml_elements(xml: &str) -> Vec<El> {
     out
 }
 
-/// The text fields of a PNG (Krita keeps the preset in one).
 fn png_texts(bytes: &[u8]) -> HashMap<String, String> {
     let mut out = HashMap::new();
     let Ok(reader) = png::Decoder::new(std::io::Cursor::new(bytes)).read_info() else { return out };
@@ -464,7 +443,7 @@ fn kpp_to_brush(bytes: &[u8], file: &str, files: &HashMap<String, Vec<u8>>) -> O
             } else {
                 let fname = b.attrs.get("filename").map(|f| f.rsplit(['/', '\\']).next().unwrap_or(f).to_string()).unwrap_or_default();
                 let scale = f("scale", 1.0).max(0.01);
-                // the tip is in the bundle, or embedded in the preset as base64
+
                 let embedded = els.iter().filter(|e| e.name == "resource" || e.attrs.contains_key("md5sum")).filter(|e| e.name != "Brush").find_map(|e| {
                     let fl = e.attrs.get("filename").or_else(|| e.attrs.get("name")).map(|f| f.rsplit(['/', '\\']).next().unwrap_or(f).to_string()).unwrap_or_default();
                     (e.text.trim().len() > 64 && (fname.is_empty() || fl == fname)).then(|| base64_decode(&e.text)).flatten()
@@ -500,7 +479,7 @@ fn parse_krita(bytes: &[u8], file: &str) -> Imported {
         }
         return out;
     }
-    // a .bundle is a zip of presets and tips
+
     let Ok(mut zip) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else {
         out.notes.push(format!("{file}: not a Krita bundle."));
         return out;
@@ -530,7 +509,7 @@ fn parse_krita(bytes: &[u8], file: &str) -> Imported {
         }
     }
     if out.brushes.is_empty() {
-        // a bundle with only tips: each tip becomes a brush
+
         for (n, data) in &files {
             if let Some((vals, w, h)) = tip_from_bytes(data, n) {
                 if let Some(b) = stamp_brush(base(n), &vals, w, h, w.max(h) as f32, 0.15) {
@@ -545,7 +524,6 @@ fn parse_krita(bytes: &[u8], file: &str) -> Imported {
     out
 }
 
-/// Brushes from a Photoshop, GIMP or Krita file.
 pub fn import(bytes: &[u8], file: &str) -> Option<Imported> {
     let ext = std::path::Path::new(file).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     match ext.as_str() {
@@ -563,9 +541,6 @@ pub fn import(bytes: &[u8], file: &str) -> Option<Imported> {
     }
 }
 
-// ---------- the tip as pixels, for export ----------
-
-/// The brush tip as paint values (255 = paint) in an `n`×`n` square, turned and squashed like a dab.
 pub fn tip_pixels(s: &BrushSettings, n: usize) -> Vec<u8> {
     let n = n.clamp(1, 2500);
     let mask = super::tips::tip_mask(s, 0);
@@ -599,12 +574,9 @@ fn gray_png(vals: &[u8], n: usize, invert: bool) -> Vec<u8> {
     png_bytes
 }
 
-/// The tip as a PNG picture: black paint on white (what most programs expect for a brush tip).
 pub fn tip_png(s: &BrushSettings, size: usize) -> Vec<u8> {
     gray_png(&tip_pixels(s, size), size.clamp(1, 2500), true)
 }
-
-// ---------- Photoshop .abr (version 2) ----------
 
 pub fn to_abr(list: &[UserBrush]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -616,9 +588,9 @@ pub fn to_abr(list: &[UserBrush]) -> Vec<u8> {
         let vals = tip_pixels(s, n);
         let name: Vec<u16> = b.name.chars().take(60).map(|c| c as u16).collect();
         let body = 4 + 2 + 4 + (name.len() + 1) * 2 + 1 + 8 + 16 + 2 + 1 + vals.len();
-        out.extend_from_slice(&2u16.to_be_bytes()); // sampled brush
+        out.extend_from_slice(&2u16.to_be_bytes());
         out.extend_from_slice(&(body as u32).to_be_bytes());
-        out.extend_from_slice(&0u32.to_be_bytes()); // misc
+        out.extend_from_slice(&0u32.to_be_bytes());
         out.extend_from_slice(&((s.spacing * 100.0).round().clamp(1.0, 999.0) as u16).to_be_bytes());
         out.extend_from_slice(&((name.len() + 1) as u32).to_be_bytes());
         for c in &name {
@@ -632,14 +604,12 @@ pub fn to_abr(list: &[UserBrush]) -> Vec<u8> {
         for v in [0i32, 0, n as i32, n as i32] {
             out.extend_from_slice(&v.to_be_bytes());
         }
-        out.extend_from_slice(&8u16.to_be_bytes()); // depth
-        out.push(0); // no compression
+        out.extend_from_slice(&8u16.to_be_bytes());
+        out.push(0);
         out.extend_from_slice(&vals);
     }
     out
 }
-
-// ---------- MD5 (Krita lists embedded tips by it) ----------
 
 fn md5(data: &[u8]) -> String {
     let k: Vec<u32> = (0..64).map(|i| ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32).collect();
@@ -680,9 +650,6 @@ fn xml_esc(t: &str) -> String {
     t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-// ---------- Krita .kpp ----------
-
-/// A Krita preset: a PNG picture with the settings inside, the tip embedded. `preview`: the picture shown in Krita.
 pub fn to_kpp(b: &UserBrush, preview: &image::RgbaImage) -> Result<Vec<u8>, String> {
     let s = &b.settings;
     let simple_round = s.tip == Tip::Round && s.edge == super::Edge::Smooth && s.grain == 0.0 && s.deform == 0.0 && s.streaks == 0.0 && s.wet_rim == 0.0;
@@ -766,13 +733,13 @@ mod tests {
         assert_eq!(got.name, "Test leaf");
         assert!((got.settings.spacing - 0.3).abs() < 0.02 && got.settings.size >= 60.0 && got.settings.size <= 68.0, "{:?}", got.settings.size);
         let tip = got.settings.tip_image.as_ref().unwrap();
-        // the bar stands up in the middle, as in the original
+
         assert!(tip.at(tip.n as f32 / 2.0, tip.n as f32 / 2.0) > 0.9 && tip.at(2.0, tip.n as f32 / 2.0) < 0.1);
     }
 
     #[test]
     fn abr_reads_packed_rows_computed_round_brushes_and_the_new_layout() {
-        // version 1 with one computed brush and one sampled brush with run-length rows
+
         let mut v1 = Vec::new();
         v1.extend_from_slice(&1u16.to_be_bytes());
         v1.extend_from_slice(&2u16.to_be_bytes());
@@ -784,7 +751,7 @@ mod tests {
         v1.extend_from_slice(&1u16.to_be_bytes());
         v1.extend_from_slice(&(computed.len() as u32).to_be_bytes());
         v1.extend_from_slice(&computed);
-        // sampled: 4x2, rows packed as "repeat 0 x4" and "literal 4 bytes"
+
         let mut samp = Vec::new();
         samp.extend_from_slice(&0u32.to_be_bytes());
         samp.extend_from_slice(&25u16.to_be_bytes());
@@ -795,10 +762,10 @@ mod tests {
         }
         samp.extend_from_slice(&8u16.to_be_bytes());
         samp.push(1);
-        samp.extend_from_slice(&2u16.to_be_bytes()); // row 1: 2 bytes
-        samp.extend_from_slice(&5u16.to_be_bytes()); // row 2: 5 bytes
-        samp.extend_from_slice(&[(1 - 4i32) as u8, 0]); // -3: repeat the next byte 4 times
-        samp.extend_from_slice(&[3, 255, 128, 64, 255]); // literal: 4 bytes
+        samp.extend_from_slice(&2u16.to_be_bytes());
+        samp.extend_from_slice(&5u16.to_be_bytes());
+        samp.extend_from_slice(&[(1 - 4i32) as u8, 0]);
+        samp.extend_from_slice(&[3, 255, 128, 64, 255]);
         v1.extend_from_slice(&2u16.to_be_bytes());
         v1.extend_from_slice(&(samp.len() as u32).to_be_bytes());
         v1.extend_from_slice(&samp);
@@ -808,7 +775,7 @@ mod tests {
         assert_eq!((c.size, c.angle, c.hardness), (30.0, -20.0, 0.6));
         assert!((c.roundness - 0.8).abs() < 1e-5 && (c.spacing - 0.5).abs() < 1e-5);
         assert_eq!(r.brushes[1].settings.tip, Tip::Image);
-        // the new layout: sections of "8BIM", with the sampled picture somewhere inside a block
+
         let mut v6 = Vec::new();
         v6.extend_from_slice(&6u16.to_be_bytes());
         v6.extend_from_slice(&1u16.to_be_bytes());
@@ -828,7 +795,7 @@ mod tests {
         v6.extend_from_slice(&section);
         let r6 = parse_abr(&v6, "new.abr");
         assert_eq!(r6.brushes.len(), 1, "{:?}", r6.notes);
-        // bad input never panics
+
         assert!(parse_abr(&[0, 6], "x.abr").brushes.is_empty());
         assert!(parse_abr(&v6[..v6.len() - 7], "cut.abr").brushes.len() <= 1);
         assert!(parse_abr(b"", "empty.abr").brushes.is_empty());
@@ -855,7 +822,7 @@ mod tests {
         assert_eq!(g1.brushes[0].name, "Gimp dab");
         assert!((g1.brushes[0].settings.spacing - 0.4).abs() < 1e-5);
         assert_eq!(import(&make(4), "rgba.gbr").unwrap().brushes.len(), 1);
-        // a pipe: two text lines, then a brush
+
         let mut gih = b"Pipe\n1 ncells:1\n".to_vec();
         gih.extend(make(1));
         assert_eq!(import(&gih, "p.gih").unwrap().brushes.len(), 1);
@@ -874,12 +841,12 @@ mod tests {
         assert_eq!(g.name, "Test leaf");
         assert!((g.settings.opacity - 0.8).abs() < 1e-4 && (g.settings.flow - 0.6).abs() < 1e-4 && (g.settings.spacing - 0.3).abs() < 1e-4);
         assert_eq!(g.settings.tip, Tip::Image, "the tip came along");
-        // a simple round brush has no picture, only the numbers
+
         let round = UserBrush { name: "Round one".into(), settings: BrushSettings { size: 31.0, hardness: 0.7, roundness: 0.8, ..BrushSettings::default() }, ..UserBrush::default() };
         let r = import(&to_kpp(&round, &preview()).unwrap(), "r.kpp").unwrap().brushes.remove(0);
         assert_eq!((r.settings.size, r.settings.tip), (31.0, Tip::Round));
         assert!((r.settings.hardness - 0.7).abs() < 1e-4 && (r.settings.roundness - 0.8).abs() < 1e-4);
-        // a bundle (zip) holding that preset
+
         let mut zip_bytes = Vec::new();
         {
             let mut z = zip::ZipWriter::new(std::io::Cursor::new(&mut zip_bytes));

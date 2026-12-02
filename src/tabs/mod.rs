@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The main tabs. One project flows through all of them; each tab keeps its own state
-// (zoom, tool, selection…) while you switch around.
-
 pub mod draw;
 pub mod placeholder;
 
@@ -21,8 +18,7 @@ pub enum Tab {
 }
 
 impl Tab {
-    /// The tabs on the bar. Animate, Physics and Parts are not on it any more (all of them are dropdowns of the Rig tab, where every layer is rigged): frame by frame animation is the timeline of the Draw tab, and the animation of a rig is
-    /// switched on in the Rig tab.
+
     pub const ALL: [Tab; 4] = [Tab::Draw, Tab::Rig, Tab::Stream, Tab::Mesh3d];
 
     pub fn label(self) -> &'static str {
@@ -49,7 +45,6 @@ impl Tab {
         }
     }
 
-    /// Each tab has its own color; the history panel uses it too.
     pub fn accent(self) -> Color32 {
         match self {
             Tab::Draw => Color32::from_rgb(46, 191, 113),

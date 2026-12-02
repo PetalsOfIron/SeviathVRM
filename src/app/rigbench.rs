@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The workbench for rigging by hand, the same in the Rig, Physics and Animate tabs: a row of tools along the top (every kind of changer, meshes,
-// skin and bones, glue, shapes), the parts and the parameters (the sliders) on the left, and a look at the rig on the right (Rig tab only).
-// A tool opens a small window of its own where its details are set: the grid of a warp, the pivot of a rotation, what it sits inside. Nothing
-// here needs the parts to be tagged: tags only name the parts for the physics and the expressions.
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Align2, Color32, RichText, Sense, Ui, vec2};
 
@@ -14,7 +9,6 @@ use crate::rig::{self, Id, Kind};
 use crate::theme::*;
 use crate::widgets::{self, section_title};
 
-/// The kinds of changer that the top bar can make.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NewKind {
     Rotation,
@@ -69,7 +63,6 @@ impl NewKind {
     }
 }
 
-/// The tools of the top bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
     Meshes,
@@ -78,17 +71,17 @@ pub enum Tool {
     Changers,
     Glue,
     Shapes,
-    /// The brush that pushes the points of the picked changer.
+
     Brush,
-    /// The points of the mesh of the picked part, one by one.
+
     Points,
-    /// The Physics tab: a window to look at the physics on its own.
+
     PhysicsCheck,
-    /// The Physics tab: the groups of physics (inputs, pendulum, outputs).
+
     PhysicsGroups,
-    /// Make parts swing: the kinds, the material and the chains of the picked parts, in a window of its own.
+
     PhysicsParts,
-    /// Things that are not the base of a rig, each in a window of its own: click zones, mesh groups, anchors, the settings of the lit view, memory and notes.
+
     Zones,
     MeshGroups,
     Anchors,
@@ -119,13 +112,12 @@ impl Tool {
     }
 }
 
-/// What the workbench remembers.
 pub struct Bench {
-    /// The tool window that is open.
+
     pub open: Option<Tool>,
-    /// Physics and Animate tabs: the picture in the middle is the one the rig is edited on (drag its points there).
+
     pub edit_here: bool,
-    /// The new changer being set up.
+
     pub name: String,
     pub parent: Option<Id>,
     pub line_points: usize,
@@ -141,14 +133,13 @@ impl Default for Bench {
 }
 
 impl SeviathApp {
-    /// The row of tools along the top.
+
     pub(super) fn rig_toolbar(&mut self, ui: &mut Ui, with_physics: bool, with_edit_here: bool) {
         let before = self.rigs.bench.open;
         self.rig_toolbar_row(ui, with_physics, with_edit_here);
         self.tool_changed(before);
     }
 
-    /// Another tool was picked: what the last one was waiting for on the picture (a path, a pin, a pivot) is over.
     pub(super) fn tool_changed(&mut self, before: Option<Tool>) {
         if self.rigs.bench.open != before {
             self.rigs.mode = match self.rigs.bench.open {
@@ -172,7 +163,6 @@ impl SeviathApp {
         });
     }
 
-    /// The window of the open tool.
     pub(super) fn rig_tool_window(&mut self, ctx: &egui::Context, now: f64) {
         let Some(tool) = self.rigs.bench.open else { return };
         let mut open = true;
@@ -210,7 +200,6 @@ impl SeviathApp {
         }
     }
 
-    /// The push brush: how big and how strong.
     fn rig_brush_body(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             for (m, label, tip) in [
@@ -236,7 +225,6 @@ impl SeviathApp {
         ui.label(RichText::new(format!("Changer: {}.  Slider: {}.", if ok_changer { "picked" } else { "none yet" }, if ok_slider { "picked" } else { "none yet" })).size(11.5).color(if ok_changer && ok_slider { TEXT_DIM } else { GOLD }));
     }
 
-    /// The picked parts, in words (a new changer takes them).
     fn picked_words(&self, ui: &mut Ui) -> bool {
         let names: Vec<&str> = self.draw.doc.layers.iter().filter(|l| self.rigs.selected.contains(&l.id)).map(|l| l.name.as_str()).collect();
         if names.is_empty() {
@@ -250,7 +238,6 @@ impl SeviathApp {
         }
     }
 
-    /// A new changer, set up in a window: name, what it sits inside, and what is special about its kind.
     fn rig_new_changer_body(&mut self, ui: &mut Ui, now: f64, kind: NewKind) {
         ui.label(RichText::new(kind.about()).size(11.5).color(TEXT_DIM));
         let have = self.picked_words(ui);
@@ -261,7 +248,7 @@ impl SeviathApp {
             ui.label(RichText::new("Name").size(12.0).color(TEXT_DIM));
             ui.add(egui::TextEdit::singleline(&mut self.rigs.bench.name).hint_text(default_name.clone()).desired_width(180.0).char_limit(40));
         });
-        // what it sits inside
+
         let parents: Vec<(Id, String)> = rig.changers.iter().map(|c| (c.id, c.name.clone())).collect();
         ui.horizontal(|ui| {
             ui.label(RichText::new("Inside").size(12.0).color(TEXT_DIM));
@@ -280,7 +267,7 @@ impl SeviathApp {
                     }
                 });
         });
-        // what is special about the kind
+
         match kind {
             NewKind::Warp => {
                 ui.horizontal(|ui| {
@@ -310,7 +297,7 @@ impl SeviathApp {
             _ => {}
         }
         if kind != NewKind::Path {
-            // a part without a mesh gets one: nothing has to be done first
+
             let lacking = self.rigs.selected.iter().filter(|id| self.draw.doc.rig.mesh_of(**id).is_none()).count();
             if lacking > 0 && have {
                 ui.label(RichText::new(format!("{lacking} of the parts have no mesh yet: they get one when the changer is made.")).size(11.5).color(TEXT_DIM));
@@ -323,7 +310,6 @@ impl SeviathApp {
         }
     }
 
-    /// Make the changer that the window describes, around the picked parts.
     pub(super) fn make_new_changer(&mut self, kind: NewKind, now: f64) {
         if kind == NewKind::Path {
             self.rigs.mode = super::rigtab::Mode::DrawPath;
@@ -331,7 +317,7 @@ impl SeviathApp {
             return;
         }
         let sel: Vec<LayerId> = self.rigs.selected.clone();
-        // a part without a mesh gets one first
+
         let lacking: Vec<LayerId> = sel.iter().copied().filter(|id| self.draw.doc.rig.mesh_of(*id).is_none()).collect();
         if !lacking.is_empty() {
             self.make_meshes(lacking, now);
@@ -389,7 +375,6 @@ impl SeviathApp {
         self.rigs.message = Some(format!("{name} is made. Drag its points on the picture, then say which slider moves it (Shapes)."));
     }
 
-    /// The Physics tab's window: the picture with the physics running.
     fn physics_check_body(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut self.rigs.phys.on, "Physics on").help("Turn the physics on or off.");
@@ -398,7 +383,7 @@ impl SeviathApp {
                 self.rigs.phys.offs.clear();
             }
         });
-        // the wind, to see how things swing in it
+
         let rig = self.draw.doc.rig.clone();
         let mut world = rig.world.clone();
         ui.horizontal_wrapped(|ui| {
@@ -427,7 +412,6 @@ impl SeviathApp {
         }
     }
 
-    /// The parts, in a column of their own (the parameters are the column next to it). Returns the part that was clicked.
     pub(super) fn rig_left_panel(&mut self, ui: &mut Ui, ctx: &egui::Context, _now: f64, id: &str, show_params: bool, physics_labels: bool) -> Option<(LayerId, bool, bool)> {
         let mut picked: Option<(LayerId, bool, bool)> = None;
         let mut toggle: Option<LayerId> = None;
@@ -468,7 +452,6 @@ impl SeviathApp {
         picked
     }
 
-    /// The parameters (all the sliders), in a column of their own next to the parts.
     pub(super) fn rig_params_column(&mut self, ui: &mut Ui, now: f64, id: &str) {
         section_title(ui, "Parameters");
         egui::ScrollArea::vertical().id_salt((id, "params")).show(ui, |ui| self.rig_params_body(ui, now));
@@ -477,7 +460,7 @@ impl SeviathApp {
 
 #[cfg(test)]
 impl SeviathApp {
-    /// Open a tool of the top bar by name: meshes, skin, changers, glue, shapes, check, new:<Kind>, or 3d (the 3D page).
+
     pub fn test_open_tool(&mut self, which: &str) {
         self.rigs.mode = match which {
             "brush" => super::rigtab::Mode::Brush,

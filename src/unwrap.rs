@@ -1,22 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A UV unwrap for a mesh that has none (the ready bases are only points and triangles): the surface is cut into pieces that are nearly flat (the
-// triangles that face about the same way and touch each other), every piece is laid flat along its own average direction, and the pieces are packed into
-// one square texture with the same number of texels for every metre. No AI: plain geometry, the way a 3D program's smart projection does it.
-
 use std::collections::HashMap;
 
 use crate::assetview::AssetMesh;
 
-/// How the cutting goes: how far the triangles of one piece may turn from the direction of the piece (degrees), and from the first triangle of it.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
     pub angle: f32,
-    /// A piece with fewer triangles than this is joined to the piece next to it that faces most like it.
+
     pub min_tris: usize,
-    /// The space between pieces, in texels of the texture of `size`.
+
     pub margin: f32,
     pub size: u32,
-    /// The share of the texture (at the bottom of the picture, v from 1 - reserve to 1) that no piece uses: the strokes of the mesh brushes put their colours there.
+
     pub reserve: f32,
 }
 
@@ -43,7 +38,6 @@ fn unit(a: [f32; 3]) -> [f32; 3] {
     [a[0] / l, a[1] / l, a[2] / l]
 }
 
-/// For every triangle the triangles that share an edge with it (points that are the same place count as one).
 fn next_to(mesh: &AssetMesh) -> Vec<Vec<u32>> {
     let key = |p: [f32; 3]| ((p[0] * 20000.0).round() as i32, (p[1] * 20000.0).round() as i32, (p[2] * 20000.0).round() as i32);
     let mut ids: HashMap<(i32, i32, i32), u32> = HashMap::with_capacity(mesh.verts.len());
@@ -70,13 +64,12 @@ fn next_to(mesh: &AssetMesh) -> Vec<Vec<u32>> {
     out
 }
 
-/// The pieces: which piece every triangle is in, and how many pieces there are.
 fn charts(mesh: &AssetMesh, normals: &[[f32; 3]], areas: &[f32], near: &[Vec<u32>], o: &Options) -> (Vec<u32>, usize) {
     let cos_run = o.angle.to_radians().cos();
     let cos_seed = (o.angle + 14.0).min(120.0).to_radians().cos();
     let n = mesh.tris.len();
     let mut chart = vec![u32::MAX; n];
-    // the big triangles start the pieces, so the pieces grow from the flat middle of a part
+
     let mut order: Vec<u32> = (0..n as u32).collect();
     order.sort_unstable_by(|a, b| areas[*b as usize].total_cmp(&areas[*a as usize]));
     let mut count = 0u32;
@@ -109,7 +102,7 @@ fn charts(mesh: &AssetMesh, normals: &[[f32; 3]], areas: &[f32], near: &[Vec<u32
             }
         }
     }
-    // the small pieces join the piece next to them that faces most like them
+
     let mut size = vec![0usize; count as usize];
     for c in &chart {
         size[*c as usize] += 1;
@@ -134,7 +127,7 @@ fn charts(mesh: &AssetMesh, normals: &[[f32; 3]], areas: &[f32], near: &[Vec<u32
             break;
         }
     }
-    // the numbers of the pieces that are left, one after the other
+
     let mut renumber: HashMap<u32, u32> = HashMap::new();
     for c in chart.iter_mut() {
         let next = renumber.len() as u32;
@@ -144,10 +137,9 @@ fn charts(mesh: &AssetMesh, normals: &[[f32; 3]], areas: &[f32], near: &[Vec<u32
     (chart, count)
 }
 
-/// Lay out the pieces: the places of the corners of the triangles in the metres of the piece, and its box. Returns the layout of every piece.
 struct Piece {
     tris: Vec<u32>,
-    /// The metres of every corner: (corner of the mesh, x, y), relative to the lower left of the box.
+
     uv: HashMap<u32, [f32; 2]>,
     w: f32,
     h: f32,
@@ -168,7 +160,7 @@ fn flatten(mesh: &AssetMesh, normals: &[[f32; 3]], areas: &[f32], chart: &[u32],
                 }
             }
             let n = unit(sum);
-            // the sides of the piece: the direction that is most "up" in the piece, so a standing body is laid standing
+
             let up = if n[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] };
             let tx = unit(cross(up, n));
             let ty = cross(n, tx);
@@ -194,8 +186,6 @@ fn flatten(mesh: &AssetMesh, normals: &[[f32; 3]], areas: &[f32], chart: &[u32],
         .collect()
 }
 
-/// Shelves, tallest first: where every piece goes (lower left corner, in units) when the pieces are `scale` times as large and `pad` apart, and whether it
-/// all fits in the square.
 fn pack(pieces: &[Piece], order: &[usize], scale: f32, pad: f32, height: f32) -> Option<Vec<[f32; 2]>> {
     let mut at = vec![[0.0f32; 2]; pieces.len()];
     let (mut x, mut y, mut row) = (pad, pad, 0.0f32);
@@ -216,7 +206,6 @@ fn pack(pieces: &[Piece], order: &[usize], scale: f32, pad: f32, height: f32) ->
     Some(at)
 }
 
-/// The mesh with texture coordinates: the points on the border of two pieces are two points (one for each piece), so the triangles are the same ones.
 pub fn unwrap(mesh: &AssetMesh, o: &Options) -> AssetMesh {
     let normals: Vec<[f32; 3]> = mesh.tris.iter().map(|t| unit(cross(sub(mesh.verts[t[1] as usize], mesh.verts[t[0] as usize]), sub(mesh.verts[t[2] as usize], mesh.verts[t[0] as usize])))).collect();
     let areas: Vec<f32> = mesh.tris.iter().map(|t| 0.5 * dot(cross(sub(mesh.verts[t[1] as usize], mesh.verts[t[0] as usize]), sub(mesh.verts[t[2] as usize], mesh.verts[t[0] as usize])), cross(sub(mesh.verts[t[1] as usize], mesh.verts[t[0] as usize]), sub(mesh.verts[t[2] as usize], mesh.verts[t[0] as usize]))).sqrt()).collect();
@@ -226,7 +215,7 @@ pub fn unwrap(mesh: &AssetMesh, o: &Options) -> AssetMesh {
     let mut order: Vec<usize> = (0..pieces.len()).collect();
     order.sort_unstable_by(|a, b| pieces[*b].h.total_cmp(&pieces[*a].h));
     let pad = o.margin / o.size as f32;
-    // the largest size of the pieces (units per metre) that still fits
+
     let (mut lo, mut hi) = (0.0f32, 4.0f32);
     for _ in 0..28 {
         let mid = (lo + hi) / 2.0;
@@ -250,7 +239,6 @@ pub fn unwrap(mesh: &AssetMesh, o: &Options) -> AssetMesh {
     AssetMesh { verts, uvs, tris, texture: None, normal: None }
 }
 
-/// How much of the square the pieces cover (0 to 1): the higher, the more of the texture is used.
 pub fn coverage(mesh: &AssetMesh) -> f32 {
     mesh.tris
         .iter()
@@ -265,7 +253,6 @@ pub fn coverage(mesh: &AssetMesh) -> f32 {
 mod tests {
     use super::*;
 
-    /// A cylinder along y with a lid, as points and triangles only.
     fn cylinder() -> AssetMesh {
         let (n, rows) = (24u32, 12u32);
         let mut verts = Vec::new();
@@ -292,7 +279,7 @@ mod tests {
         let u = unwrap(&m, &Options::default());
         assert_eq!(u.tris.len(), m.tris.len());
         assert!(u.verts.len() >= m.verts.len(), "the points on the cuts are doubled");
-        // the same triangles (they are in the order of the pieces now)
+
         let canon = |mesh: &AssetMesh, t: &[u32; 3]| {
             let mut c: Vec<[i32; 3]> = t.iter().map(|i| { let p = mesh.verts[*i as usize]; [(p[0] * 1e4).round() as i32, (p[1] * 1e4).round() as i32, (p[2] * 1e4).round() as i32] }).collect();
             c.sort();
@@ -316,10 +303,10 @@ mod tests {
         let m = cylinder();
         let u = unwrap(&m, &Options::default());
         assert!(u.verts.len() > m.verts.len(), "a cylinder cannot be laid flat in one piece");
-        // the triangles cover the pieces without lying on each other: the area they cover adds up to no more than the square
+
         let c = coverage(&u);
         assert!(c > 0.05 && c < 1.0, "{c}");
-        // sample the square: no point of it is in two triangles
+
         let n = 160;
         let mut hit = vec![0u8; n * n];
         for t in &u.tris {
@@ -349,7 +336,6 @@ mod tests {
         assert_eq!(u.verts.len(), 4, "no cut");
     }
 
-    /// A real base: how long it takes and what the pieces look like with a checker pattern. Run by hand: `cargo test --release unwrap_a_real_base -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn unwrap_a_real_base() {

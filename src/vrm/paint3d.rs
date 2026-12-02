@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Painting straight on the 3D character, as in VRoid: the point of the model under the pointer gives a place on the picture
-// of the model, and a round brush puts paint there. The paint is kept as a picture of its own (the size of the whole picture on
-// the model) that is laid over the texture whenever the character is built, and is also put into the pictures of the parts at
-// once, so the preview and the saved file show it without making the character again. Tools: brush, eraser, blend (smudges
-// with the colours around) and an eyedropper.
-
 use image::{Rgba, RgbaImage};
 
 use super::model::Model3d;
@@ -21,9 +15,9 @@ pub enum Tool {
 pub struct Brush {
     pub tool: Tool,
     pub colour: [u8; 3],
-    /// Radius in pixels of the picture on the model.
+
     pub size: f32,
-    /// 0 soft edge all through, 1 hard edge.
+
     pub hardness: f32,
     pub opacity: f32,
 }
@@ -45,14 +39,10 @@ fn falloff(r: f32, hardness: f32) -> f32 {
     }
 }
 
-/// The part pictures of a model that are the whole picture on the model (they share one size).
 fn part_images(model: &mut Model3d, dims: (u32, u32)) -> Vec<&mut RgbaImage> {
     model.parts.iter_mut().map(|p| &mut p.image).filter(|i| i.dimensions() == dims).collect()
 }
 
-/// Put one dab of the brush at `(cx, cy)` on the picture of the model. `overlay` is the paint kept for the project. Returns the colour
-/// under the dab for the eyedropper, and whether the pictures of the parts could not show the change at once (an eraser needs the
-/// model to be made again).
 pub fn dab(model: &mut Model3d, overlay: &mut RgbaImage, brush: &Brush, cx: f32, cy: f32) -> (Option<[u8; 3]>, bool) {
     let dims = overlay.dimensions();
     let (w, h) = (dims.0 as i32, dims.1 as i32);
@@ -64,7 +54,7 @@ pub fn dab(model: &mut Model3d, overlay: &mut RgbaImage, brush: &Brush, cx: f32,
     if x1 < x0 || y1 < y0 {
         return (None, false);
     }
-    // the colour under the middle (from the first picture of the model that has the whole size)
+
     let under = {
         let imgs = part_images(model, dims);
         imgs.first().map(|i| {
@@ -89,7 +79,7 @@ pub fn dab(model: &mut Model3d, overlay: &mut RgbaImage, brush: &Brush, cx: f32,
         }
         _ => {}
     }
-    // blend: the colour is the average of the colours around, so edges soften
+
     let colour = if brush.tool == Tool::Blend {
         let imgs = part_images(model, dims);
         let Some(img) = imgs.first() else { return (None, false) };
@@ -125,7 +115,7 @@ pub fn dab(model: &mut Model3d, overlay: &mut RgbaImage, brush: &Brush, cx: f32,
             if a <= 0.0 {
                 continue;
             }
-            // the kept paint: colour over colour
+
             let o = overlay.get_pixel(x as u32, y as u32).0;
             let oa = o[3] as f32 / 255.0;
             let na = a + oa * (1.0 - a);
@@ -133,7 +123,7 @@ pub fn dab(model: &mut Model3d, overlay: &mut RgbaImage, brush: &Brush, cx: f32,
             overlay.put_pixel(x as u32, y as u32, Rgba([mix(colour[0], o[0]), mix(colour[1], o[1]), mix(colour[2], o[2]), (na * 255.0) as u8]));
         }
     }
-    // and into the pictures of the parts, so it shows at once
+
     for img in part_images(model, dims) {
         for y in y0..=y1 {
             for x in x0..=x1 {
@@ -150,7 +140,6 @@ pub fn dab(model: &mut Model3d, overlay: &mut RgbaImage, brush: &Brush, cx: f32,
     (None, false)
 }
 
-/// Paint along a line from the last place to this one (pixels of the picture of the model), a dab every few pixels.
 pub fn stroke(model: &mut Model3d, overlay: &mut RgbaImage, brush: &Brush, from: [f32; 2], to: [f32; 2]) -> (Option<[u8; 3]>, bool) {
     let len = (to[0] - from[0]).hypot(to[1] - from[1]);
     let step = (brush.size * 0.3).max(1.0);
@@ -195,11 +184,11 @@ mod tests {
         assert_eq!(overlay.get_pixel(50, 50).0, [255, 0, 0, 255]);
         assert_eq!(m.parts[0].image.get_pixel(50, 50).0, [255, 0, 0, 255]);
         assert_eq!(m.parts[0].image.get_pixel(5, 5).0, [200, 190, 180, 255], "far away nothing changed");
-        // the eyedropper reads the colour under it and paints nothing
+
         brush.tool = Tool::Dropper;
         let (got, _) = dab(&mut m, &mut overlay, &brush, 50.0, 50.0);
         assert_eq!(got, Some([255, 0, 0]));
-        // the eraser empties the kept paint and asks for the model to be made again
+
         brush.tool = Tool::Eraser;
         let (_, rebuild) = dab(&mut m, &mut overlay, &brush, 50.0, 50.0);
         assert!(rebuild);
@@ -215,7 +204,7 @@ mod tests {
         for x in [15, 60, 105] {
             assert_eq!(overlay.get_pixel(x, 30).0[2], 255, "x {x}");
         }
-        // a hard edge between two colours; blending across it makes in-between colours
+
         let img = &mut m.parts[0].image;
         for y in 0..60 {
             for x in 0..120 {

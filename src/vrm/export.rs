@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Writes a `Model3d` as a VRM file for VTubers, or as a plain glTF binary (GLB) for games: VRM 1.0 (extension VRMC_vrm, faces +Z) or VRM 0.x (extension VRM, faces -Z), the way
-// games and VRM apps expect. `validate` reads a file back and checks it the way a loader would.
-
 use serde_json::{Value, json};
 
 use super::gltf::{Builder, read_glb};
@@ -9,11 +6,11 @@ use super::model::{ARKIT_ALIASES, Model3d};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Format {
-    /// VRM 1.0.
+
     Vrm1,
-    /// VRM 0.x (the older format many apps still use).
+
     Vrm0,
-    /// A plain GLB for game engines: the skeleton, the skin and the blend shapes, no VRM data.
+
     Glb,
 }
 
@@ -23,7 +20,6 @@ fn png_bytes(img: &image::RgbaImage) -> Vec<u8> {
     out.into_inner()
 }
 
-/// 1.0 faces +Z; 0.x faces -Z, so everything is turned half way round the up axis.
 fn conv(fmt: Format, p: [f32; 3]) -> [f32; 3] {
     match fmt {
         Format::Vrm1 | Format::Glb => p,
@@ -31,22 +27,18 @@ fn conv(fmt: Format, p: [f32; 3]) -> [f32; 3] {
     }
 }
 
-/// The 1.0 name of an expression is the preset name when there is one.
 const PRESETS1: [&str; 18] = ["happy", "angry", "sad", "relaxed", "surprised", "aa", "ih", "ou", "ee", "oh", "blink", "blinkLeft", "blinkRight", "lookUp", "lookDown", "lookLeft", "lookRight", "neutral"];
 
-/// (our name, the 0.x preset name)
 const PRESETS0: [(&str, &str); 15] = [("aa", "a"), ("ih", "i"), ("ou", "u"), ("ee", "e"), ("oh", "o"), ("blink", "blink"), ("blinkLeft", "blink_l"), ("blinkRight", "blink_r"), ("happy", "joy"), ("sad", "sorrow"), ("relaxed", "fun"), ("lookUp", "lookup"), ("lookDown", "lookdown"), ("lookLeft", "lookleft"), ("lookRight", "lookright")];
 
 pub fn export(model: &Model3d, fmt: Format) -> Result<Vec<u8>, String> {
     export_with(model, fmt, None)
 }
 
-/// The same, with the SVRM description of the rig (sliders, expressions, clips) as one more extension of the file.
 pub fn export_with(model: &Model3d, fmt: Format, svrm: Option<&Value>) -> Result<Vec<u8>, String> {
     export_full(model, fmt, svrm, &[], 30.0)
 }
 
-/// The same, with animations in the file (every clip as one animation of the bones; players and engines list them by name).
 pub fn export_full(model: &Model3d, fmt: Format, svrm: Option<&Value>, clips: &[crate::motion::Clip], fps: f32) -> Result<Vec<u8>, String> {
     if model.parts.is_empty() || model.bones.is_empty() {
         return Err("There is nothing to export: the character has no parts.".into());
@@ -55,7 +47,7 @@ pub fn export_full(model: &Model3d, fmt: Format, svrm: Option<&Value>, clips: &[
     let nb = model.bones.len();
     let bone_node = |i: usize| 1 + i;
     let mesh_node = |i: usize| 1 + nb + i;
-    // nodes: the root, the bones, then one node for every part
+
     b.nodes.push(json!({ "name": "Root", "children": [bone_node(0)] }));
     for (i, bone) in model.bones.iter().enumerate() {
         let world = conv(fmt, bone.pos);
@@ -67,17 +59,17 @@ pub fn export_full(model: &Model3d, fmt: Format, svrm: Option<&Value>, clips: &[
         }
         b.nodes.push(n);
     }
-    // the skin: the bones and where they were at rest
+
     let inverse: Vec<[f32; 16]> = model.bones.iter().map(|bone| {
         let p = conv(fmt, bone.pos);
         [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -p[0], -p[1], -p[2], 1.0]
     }).collect();
     let ibm = b.mat4s(&inverse);
     b.skins.push(json!({ "inverseBindMatrices": ibm, "joints": (0..nb).map(bone_node).collect::<Vec<_>>(), "skeleton": bone_node(0), "name": "Armature" }));
-    // the parts
+
     let mut shared_tex: Vec<(u64, usize)> = Vec::new();
     for (pi, part) in model.parts.iter().enumerate() {
-        // parts with the same picture (the body, the face and the hair of a character on an AI shape) write it once
+
         let hash = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -101,7 +93,7 @@ pub fn export_full(model: &Model3d, fmt: Format, svrm: Option<&Value>, clips: &[
             "doubleSided": true,
         });
         if fmt == Format::Glb {
-            // a game lights the picture itself
+
         } else if fmt == Format::Vrm1 {
             material["extensions"] = json!({
                 "KHR_materials_unlit": {},
@@ -148,7 +140,7 @@ pub fn export_full(model: &Model3d, fmt: Format, svrm: Option<&Value>, clips: &[
     let mut scene_nodes = vec![0usize];
     scene_nodes.extend((0..model.parts.len()).map(mesh_node));
     b.scenes.push(json!({ "nodes": scene_nodes }));
-    // the VRM part
+
     let hb = |name: &str| model.bone(name).map(bone_node);
     match fmt {
         Format::Glb => {}
@@ -215,7 +207,7 @@ pub fn export_full(model: &Model3d, fmt: Format, svrm: Option<&Value>, clips: &[
         }
         Format::Vrm0 => {
             b.extensions_used = vec!["KHR_materials_unlit".into(), "VRM".into()];
-            // 0.x calls the three bones of a thumb Proximal, Intermediate and Distal
+
             let old = |n: &str| -> String { n.replace("ThumbProximal", "ThumbIntermediate").replace("ThumbMetacarpal", "ThumbProximal") };
             let bones: Vec<Value> = model.bones.iter().filter(|b| b.humanoid).map(|bone| json!({ "bone": old(&bone.name), "node": hb(&bone.name).unwrap(), "useDefaultValues": true })).collect();
             let mut groups = vec![json!({ "name": "Neutral", "presetName": "neutral", "binds": [], "isBinary": false, "materialValues": [] })];
@@ -269,7 +261,7 @@ pub fn export_full(model: &Model3d, fmt: Format, svrm: Option<&Value>, clips: &[
             })
             .collect();
         for c in clips {
-            // a model that was not turned to a T-pose rests with its arms down, so the animations are the turns from there
+
             let frames: Vec<crate::motion::Frame> = if model.t_pose { c.frames(fps) } else { c.frames(fps).iter().map(|f| f.minus_rest()).collect() };
             super::vrma::add_animation(&mut b, &c.name, fps, &frames, &targets, flip);
         }
@@ -281,7 +273,6 @@ pub fn export_full(model: &Model3d, fmt: Format, svrm: Option<&Value>, clips: &[
     Ok(b.glb())
 }
 
-/// What a checked file holds.
 #[derive(Debug, PartialEq)]
 pub struct Summary {
     pub version: u8,
@@ -289,14 +280,12 @@ pub struct Summary {
     pub parts: usize,
     pub vertices: usize,
     pub expressions: usize,
-    /// Joints of swinging chains (hair, cloth).
+
     pub springs: usize,
-    /// The version of the SVRM description in the file, when it has one.
+
     pub svrm: Option<u32>,
 }
 
-/// Read a VRM back and check it the way a loader would: the humanoid has what games need, every index points at
-/// something, every attribute has the same count, the expression shapes exist.
 pub fn validate(bytes: &[u8]) -> Result<Summary, String> {
     let g = read_glb(bytes)?;
     let j = &g.json;
@@ -313,7 +302,7 @@ pub fn validate(bytes: &[u8]) -> Result<Summary, String> {
         let hb = v["humanoid"]["humanBones"].as_array().ok_or("The humanoid is missing.")?;
         (0, hb.iter().map(|x| (x["bone"].as_str().unwrap_or("").to_owned(), x["node"].clone())).collect(), v["blendShapeMaster"]["blendShapeGroups"].as_array().map(|a| a.len()).unwrap_or(0))
     } else if ext.get("VRMC_vrm").is_none() && ext.get("VRM").is_none() && j["skins"].as_array().is_some_and(|s| !s.is_empty()) {
-        // a plain GLB for games: the bones are the joints of the skin, named as the humanoid, the expressions are the shapes
+
         let joints: Vec<(String, Value)> = j["skins"][0]["joints"].as_array().map(|a| a.iter().map(|n| (nodes.get(n.as_u64().unwrap_or(u64::MAX) as usize).and_then(|x| x["name"].as_str()).unwrap_or("").to_owned(), n.clone())).collect()).unwrap_or_default();
         let mut names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         for m in j["meshes"].as_array().unwrap_or(&Vec::new()) {
@@ -332,7 +321,7 @@ pub fn validate(bytes: &[u8]) -> Result<Summary, String> {
             None => return Err(format!("The humanoid has no {need} bone.")),
         }
     }
-    // skins, meshes
+
     for s in j["skins"].as_array().unwrap_or(&Vec::new()) {
         if !s["joints"].as_array().is_some_and(|a| a.iter().all(node_ok)) {
             return Err("A skin has a joint that is not a node.".into());
@@ -366,7 +355,7 @@ pub fn validate(bytes: &[u8]) -> Result<Summary, String> {
             vertices += n;
         }
     }
-    // expression binds
+
     let targets_of = |mesh: usize| meshes.get(mesh).and_then(|m| m["primitives"][0]["targets"].as_array()).map(|t| t.len()).unwrap_or(0);
     if version == 1 {
         let ex = &ext["VRMC_vrm"]["expressions"];
@@ -390,7 +379,7 @@ pub fn validate(bytes: &[u8]) -> Result<Summary, String> {
             }
         }
     }
-    // swinging chains and the balls they avoid
+
     let spring_nodes: Vec<&Value> = if version == 1 {
         let sb = &ext["VRMC_springBone"];
         let n_col = sb["colliders"].as_array().map(|a| a.len()).unwrap_or(0);

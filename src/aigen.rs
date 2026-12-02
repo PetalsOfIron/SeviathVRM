@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The AI helpers of the Generate tab: pictures from a text (Stable Diffusion XL, the pose of a body exact through a pose ControlNet)
-// and a game asset (a textured .glb with a real size and a pivot) from a picture of one object (TripoSR). Both run as Python programs
-// next to the other helpers (`ai.rs`), one at a time.
-
 use std::path::Path;
 
 use image::RgbaImage;
@@ -13,7 +9,6 @@ const TEXT2IMAGE_SCRIPT: &str = include_str!("../tools/ai/text2image.py");
 const ASSET_SCRIPT: &str = include_str!("../tools/ai/asset_triposr.py");
 const RIG_MIA_SCRIPT: &str = include_str!("../tools/ai/rig_mia.py");
 
-/// What the picture AI is asked.
 #[derive(Clone, Debug)]
 pub struct PictureRequest {
     pub prompt: String,
@@ -23,15 +18,14 @@ pub struct PictureRequest {
     pub steps: u32,
     pub guidance: f32,
     pub size: (u32, u32),
-    /// "a-pose" or "t-pose": the body stands exactly so (a pose ControlNet); "none" for things that are not a body.
+
     pub pose: &'static str,
-    /// A picture model of your own (a .safetensors file) instead of Stable Diffusion XL.
+
     pub checkpoint: Option<String>,
-    /// A style file (LoRA) and how strongly it is used.
+
     pub lora: Option<(String, f32)>,
 }
 
-/// The arguments of the picture helper for a request.
 pub fn picture_args(r: &PictureRequest, out_dir: &Path) -> Vec<String> {
     let mut a: Vec<String> = vec![
         "--prompt".into(),
@@ -70,7 +64,6 @@ pub fn picture_args(r: &PictureRequest, out_dir: &Path) -> Vec<String> {
     a
 }
 
-/// Make pictures from a text: the pictures that were made and the seed of the first. The first run downloads the models (about 10 GB).
 pub fn generate_pictures(python: &str, r: &PictureRequest) -> Result<(Vec<RgbaImage>, u32), String> {
     let dir = helper_folder();
     let out = dir.join("generated");
@@ -91,7 +84,6 @@ pub fn generate_pictures(python: &str, r: &PictureRequest) -> Result<(Vec<RgbaIm
     Ok((pictures, seed))
 }
 
-/// The wishes for the 3D model of a game asset.
 #[derive(Clone, Debug)]
 pub struct AssetRequest {
     pub height_m: f32,
@@ -131,7 +123,6 @@ pub fn asset_args(r: &AssetRequest, png: &Path, out: &Path, repo: &Path) -> Vec<
     a
 }
 
-/// Make a game asset (a textured .glb with a real size and a pivot) from a picture of one object.
 pub fn make_asset(python: &str, picture: &RgbaImage, r: &AssetRequest) -> Result<Vec<u8>, String> {
     let repo = crate::aisetup::triposr_code();
     if !repo.join("tsr").exists() {
@@ -149,18 +140,15 @@ pub fn make_asset(python: &str, picture: &RgbaImage, r: &AssetRequest) -> Result
     std::fs::read(&out).map_err(|e| format!("The model file was not made: {e}"))
 }
 
-/// The folder of Make-It-Animatable (the AI that works out the skin weights), next to the other AI files.
 pub fn mia_folder() -> std::path::PathBuf {
     crate::aisetup::root().join("MIA")
 }
 
-/// Is Make-It-Animatable installed with its own Python, its models and the bones file.
 pub fn mia_ready() -> bool {
     let d = mia_folder();
     d.join("venv").join("Scripts").join("python.exe").exists() && d.join("output").join("best").join("new").join("bw.pth").exists() && d.join("data").join("Mixamo").join("bones.fbx").exists()
 }
 
-/// The skin weights of a 3D shape (a .glb file that `make_shape` wrote) from Make-It-Animatable: about twenty seconds.
 pub fn mia_skin(shape_glb: &Path) -> Result<crate::vrm::aiskin::AiSkin, String> {
     if !mia_ready() {
         return Err("Make-It-Animatable is not installed in the AI folder.".into());

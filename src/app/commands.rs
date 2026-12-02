@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Runs the actions of the action table (actions.rs) from keys and from the command palette (Ctrl+K).
-
 use eframe::egui::{self, Align2, Key, Modifiers, RichText};
 
 use super::{SeviathApp, Workspace};
@@ -15,16 +13,16 @@ pub struct Palette {
     pub query: String,
     pub sel: usize,
     focus: bool,
-    /// The last actions you ran from the palette, newest first.
+
     recent: Vec<&'static str>,
 }
 
 impl Palette {
-    /// The actions to show for what is typed.
+
     pub fn results(&self) -> Vec<&'static ActionDef> {
         let mut v: Vec<(i32, usize, &'static ActionDef)> = ACTIONS.iter().enumerate().filter_map(|(i, d)| actions::match_score(&self.query, d).map(|s| (s, i, d))).collect();
         if self.query.trim().is_empty() {
-            // nothing typed: what you used last first
+
             let rank = |d: &ActionDef| self.recent.iter().position(|r| *r == d.id).map(|p| 1000 - p as i32).unwrap_or(0);
             v.sort_by_key(|(_, i, d)| (std::cmp::Reverse(rank(d)), *i));
         } else {
@@ -35,14 +33,14 @@ impl Palette {
 }
 
 impl SeviathApp {
-    /// Every frame: the keys of the actions outside the Draw tab's own canvas.
+
     pub(super) fn command_keys(&mut self, ctx: &egui::Context) {
         let typing = ctx.egui_wants_keyboard_input();
         let keys = self.settings.shortcuts.clone();
         let fired = ctx.input_mut(|i| actions::pressed(i, &keys, ACTIONS.iter().filter(|d| !is_draw_action(d.id) && (d.typing_ok || !typing) && !(d.id == "rig.keypose" && (self.tab != Tab::Rig || self.rigs.animate)))));
         let redo_alias = !typing && ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z));
         for id in fired {
-            // the pose key only means something in the Rig tab
+
             if id == "rig.keypose" && (self.tab != Tab::Rig || self.rigs.animate) {
                 continue;
             }
@@ -53,7 +51,6 @@ impl SeviathApp {
         }
     }
 
-    /// Run an action by its id (from a key or from the palette).
     pub fn run_action(&mut self, id: &str, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         match id {

@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Showing the model in other programs. The *browser source* is a tiny web server on this computer: OBS (or any browser) loads a page
-// from it, and the page keeps asking for the newest picture of the model, a PNG with a see-through background, so the model appears
-// over a stream without a green screen. Nothing leaves the computer: the address is localhost.
-
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -27,12 +23,11 @@ tick();
 
 struct Shared {
     frame: Mutex<Vec<u8>>,
-    /// How many pictures were asked for, and how many connections came.
+
     served: AtomicU64,
     stop: AtomicBool,
 }
 
-/// The browser source server. It stops when it is dropped.
 pub struct BrowserSource {
     pub port: u16,
     shared: Arc<Shared>,
@@ -65,7 +60,7 @@ fn respond(mut s: TcpStream, shared: &Shared) {
 }
 
 impl BrowserSource {
-    /// Start serving on `port` (on this computer only).
+
     pub fn start(port: u16) -> Result<BrowserSource, String> {
         let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("Could not open port {port}: {e}"))?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -85,7 +80,6 @@ impl BrowserSource {
         Ok(BrowserSource { port, shared, thread: Some(thread) })
     }
 
-    /// The newest picture of the model (the bytes of a PNG).
     pub fn set_frame(&self, png: Vec<u8>) {
         *self.shared.frame.lock().unwrap() = png;
     }
@@ -108,7 +102,6 @@ impl Drop for BrowserSource {
     }
 }
 
-/// A picture as PNG bytes, fast (the pictures go out many times a second).
 pub fn png_bytes(img: &image::RgbaImage) -> Vec<u8> {
     use image::ImageEncoder;
     let mut out = Vec::new();
@@ -137,7 +130,7 @@ mod tests {
         let (head, body) = get(src.port, "/");
         assert!(head.starts_with("HTTP/1.1 200") && head.contains("text/html"));
         assert!(String::from_utf8_lossy(&body).contains("/frame.png"), "the page asks for pictures");
-        // no picture yet
+
         assert!(get(src.port, "/frame.png").0.starts_with("HTTP/1.1 404"));
         let mut img = image::RgbaImage::new(8, 6);
         img.put_pixel(3, 2, image::Rgba([200, 10, 10, 255]));
@@ -149,14 +142,14 @@ mod tests {
         assert_eq!(back.get_pixel(3, 2).0, [200, 10, 10, 255]);
         assert_eq!(back.get_pixel(0, 0).0[3], 0, "the background stays see-through");
         assert_eq!(src.served(), 1);
-        // the newest picture replaces the old one
+
         img.put_pixel(3, 2, image::Rgba([10, 10, 200, 255]));
         src.set_frame(png_bytes(&img));
         let back = image::load_from_memory(&get(src.port, "/frame.png").1).unwrap().to_rgba8();
         assert_eq!(back.get_pixel(3, 2).0, [10, 10, 200, 255]);
         assert!(get(src.port, "/other").0.starts_with("HTTP/1.1 404"));
         assert_eq!(src.url(), "http://localhost:48732/");
-        // a second server cannot take the same port; after the first is dropped it can
+
         assert!(BrowserSource::start(48_732).is_err());
         drop(src);
         assert!(BrowserSource::start(48_732).is_ok());

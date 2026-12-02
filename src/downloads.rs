@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Everything that the program uses but does not contain, in one list: what it is, how big, under which licence, whether it is on this
-// computer, and how to fetch it (File, Downloads). The files come from the pages of their makers (GitHub, Hugging Face, Google's MediaPipe
-// storage); nothing is run after a download, and the installers are only saved (you start them yourself).
-
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
@@ -14,25 +10,25 @@ use crate::aisetup;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
-    /// The face, body and hand models of the camera tracking (MediaPipe).
+
     TrackerModels,
-    /// Everything the Generate tab needs, with one button.
+
     Everything,
-    /// TripoSR: the code and the model that make a 3D shape from a picture.
+
     TripoSr,
-    /// The picture AI: Stable Diffusion XL and its pose model.
+
     PictureAi,
-    /// UniRig: the models that find a skeleton and skin weights (not used by the app yet).
+
     UniRig,
-    /// TRELLIS: a 3D shape with colours from a picture (MIT). Not connected to the app yet.
+
     Trellis,
-    /// CharacterGen: a 3D anime character in an A pose from one picture (Apache 2.0): the code, the models, its own Python and the graphics part.
+
     CharacterGen,
-    /// VRM4U: the plugin that opens a VRM file in Unreal Engine.
+
     Vrm4u,
-    /// OBS Studio: the installer (it brings the virtual camera).
+
     Obs,
-    /// Unity Capture: a second virtual camera, "Unity Video Capture" (no OBS needed).
+
     UnityCapture,
 }
 
@@ -42,7 +38,7 @@ pub struct Item {
     pub what: &'static str,
     pub size: &'static str,
     pub licence: &'static str,
-    /// A warning that is shown with it, if any.
+
     pub warning: Option<&'static str>,
 }
 
@@ -89,7 +85,6 @@ pub fn items() -> Vec<Item> {
     ]
 }
 
-/// The folder where downloaded programs and plugins are put.
 pub fn downloads_folder() -> PathBuf {
     dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("."))
 }
@@ -130,7 +125,6 @@ fn unirig_files() -> [PathBuf; 2] {
     [d.join("skeleton").join("model.ckpt"), d.join("skin").join("model.ckpt")]
 }
 
-/// Is it on this computer.
 pub fn installed(kind: Kind) -> bool {
     match kind {
         Kind::TrackerModels => aisetup::tracker_model().exists() && aisetup::pose_model().exists() && aisetup::hand_model().exists(),
@@ -146,7 +140,6 @@ pub fn installed(kind: Kind) -> bool {
     }
 }
 
-/// What to show for "installed": where it is.
 pub fn place(kind: Kind) -> Option<PathBuf> {
     match kind {
         Kind::TrackerModels => Some(aisetup::root().join("models")),
@@ -166,8 +159,6 @@ fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(60)).build()
 }
 
-/// Save a file from the web: it is written as `.part` and renamed when it is whole, so a stopped download never looks finished. `step` gets
-/// the progress now and then.
 pub fn fetch_file(url: &str, dest: &Path, what: &str, step: &Sender<String>) -> Result<(), String> {
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
@@ -202,8 +193,6 @@ pub fn fetch_file(url: &str, dest: &Path, what: &str, step: &Sender<String>) -> 
     std::fs::rename(&part, dest).map_err(|e| format!("Could not finish {}: {e}", dest.display()))
 }
 
-/// A repository on Hugging Face: every file whose path starts with one of `prefixes` is saved under `dest` (the same paths), the ones that are
-/// there already are kept.
 pub fn fetch_hf_repo(repo: &str, prefixes: &[&str], dest: &Path, step: &Sender<String>) -> Result<(), String> {
     let _ = step.send(format!("Listing {repo}"));
     let tree: Value = agent()
@@ -238,7 +227,6 @@ pub fn fetch_hf_repo(repo: &str, prefixes: &[&str], dest: &Path, step: &Sender<S
     Ok(())
 }
 
-/// The asset of a GitHub release whose name starts with `prefix` and ends with `suffix`: its name and address.
 pub fn pick_asset(release: &Value, prefix: &str, suffix: &str) -> Option<(String, String)> {
     release.get("assets")?.as_array()?.iter().find_map(|a| {
         let name = a.get("name")?.as_str()?;
@@ -259,7 +247,6 @@ fn github_latest(repo: &str) -> Result<Value, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Fetch one item. Returns a sentence that says what was done and where it is.
 pub fn download(kind: Kind, step: &Sender<String>) -> Result<String, String> {
     let root = aisetup::root();
     match kind {
@@ -312,7 +299,7 @@ pub fn download(kind: Kind, step: &Sender<String>) -> Result<String, String> {
             let bytes = std::fs::read(&zip_path).map_err(|e| e.to_string())?;
             let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("The VRM4U file is damaged: {e}"))?;
             zip.extract(folder.join("unpacked")).map_err(|e| format!("Could not unpack VRM4U: {e}"))?;
-            // the plugin as it will be used: <folder>/Plugins/VRM4U
+
             let from = folder.join("unpacked").join("Plugins");
             let to = folder.join("Plugins");
             if to.exists() {
@@ -328,7 +315,7 @@ pub fn download(kind: Kind, step: &Sender<String>) -> Result<String, String> {
             fetch_file("https://github.com/schellingb/UnityCapture/archive/refs/heads/master.zip", &zip_path, "Unity Capture", step)?;
             let bytes = std::fs::read(&zip_path).map_err(|e| e.to_string())?;
             let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("The Unity Capture file is damaged: {e}"))?;
-            // only the Install folder (the filters and the scripts that register them) is wanted
+
             for i in 0..zip.len() {
                 let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
                 let name = f.name().map(|n| n.to_string()).unwrap_or_default();
@@ -382,7 +369,6 @@ mod tests {
         assert_eq!(pick_asset(&v, "VRM4U_5_9_", ".zip"), None);
     }
 
-    /// A small web server that sends a file of 3 MB, or stops short.
     fn serve(listener: TcpListener, short: bool) {
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten().take(2) {
@@ -410,7 +396,7 @@ mod tests {
         fetch_file(&format!("http://127.0.0.1:{port}/f"), &dest, "a test file", &tx).unwrap();
         assert_eq!(std::fs::metadata(&dest).unwrap().len(), 3 << 20);
         assert!(!dest.with_extension("part").exists());
-        // a download that stops short leaves nothing that looks finished
+
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         serve(l, true);
@@ -418,7 +404,7 @@ mod tests {
         let err = fetch_file(&format!("http://127.0.0.1:{port}/f"), &dest2, "a test file", &tx).unwrap_err();
         assert!(err.contains("stopped") || err.contains("not whole"), "{err}");
         assert!(!dest2.exists());
-        // an address that is not there is said in words
+
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         drop(l);

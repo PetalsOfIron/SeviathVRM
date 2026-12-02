@@ -1,29 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Tracking over the network: what a program or a phone says about the face of the person, read from UDP packets.
-//   VMC          OSC messages (the protocol of VMC and Waidayo and many others): blend shapes by name and the head bone.
-//   iFacialMocap text packets from the phone app: blend shapes by name, head and eye turns.
-//   OpenSeeFace  the binary packets of OpenSeeFace's facetracker: head turn, eye blink, features of the mouth and brows.
-// A packet becomes a `Frame`: the head turn in degrees and the blend shapes by their ARKit names.
-
 use std::collections::HashMap;
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// One reading of the face.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame {
-    /// Head turn in degrees: yaw (left and right), pitch (up and down), roll (tilt).
+
     pub head: Option<[f32; 3]>,
-    /// Head place in centimetres (x right, y up, z towards the camera).
+
     pub pos: Option<[f32; 3]>,
-    /// Blend shapes 0 to 1 by their ARKit names with a small first letter ("eyeBlinkLeft", "jawOpen"...); a model's own names are kept as sent.
+
     pub blend: HashMap<String, f32>,
-    /// Where the eyes look, in degrees: (left eye yaw, left eye pitch, right eye yaw, right eye pitch).
+
     pub eyes: Option<[f32; 4]>,
-    /// The body and the hands from the camera program (`/Seviath/Body name value`): arm angles in degrees, the tilt of the shoulders,
-    /// how open each hand and finger is (0 to 1).
+
     pub body: HashMap<String, f32>,
 }
 
@@ -33,7 +25,6 @@ impl Frame {
     }
 }
 
-/// The first letter small: "EyeBlinkLeft" and "eyeBlinkLeft" are the same shape.
 pub fn norm_name(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
@@ -42,7 +33,6 @@ pub fn norm_name(s: &str) -> String {
     }
 }
 
-/// A quaternion (x, y, z, w) as the turn of a head in degrees (yaw, pitch, roll).
 pub fn quat_to_euler(q: [f32; 4]) -> [f32; 3] {
     let (x, y, z, w) = (q[0], q[1], q[2], q[3]);
     let sinr = 2.0 * (w * x + y * z);
@@ -53,11 +43,9 @@ pub fn quat_to_euler(q: [f32; 4]) -> [f32; 3] {
     let siny = 2.0 * (w * z + x * y);
     let cosy = 1.0 - 2.0 * (y * y + z * z);
     let roll = siny.atan2(cosy);
-    // the head faces +Z in a VMC model: turning it about the up axis (y) is the yaw, about x the pitch, about z the roll
+
     [yaw.to_degrees(), pitch.to_degrees(), roll.to_degrees()]
 }
-
-// ---- OSC (for VMC) ----
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Arg {
@@ -75,7 +63,6 @@ fn osc_str(d: &[u8], at: usize) -> Option<(String, usize)> {
     Some((String::from_utf8_lossy(&d[at..end]).to_string(), pad4(end + 1 - at) + at))
 }
 
-/// The messages in an OSC packet (a message, or a bundle of them): (address, arguments).
 pub fn parse_osc(d: &[u8]) -> Vec<(String, Vec<Arg>)> {
     let mut out = Vec::new();
     parse_osc_into(d, &mut out, 0);
@@ -137,7 +124,6 @@ fn arg_f(a: &Arg) -> Option<f32> {
     }
 }
 
-/// The face in a VMC packet: the blend shapes sent (`/VMC/Ext/Blend/Val name value`) and the head bone (`/VMC/Ext/Bone/Pos Head ...`).
 pub fn parse_vmc(d: &[u8]) -> Option<Frame> {
     let mut f = Frame::default();
     let mut any = false;
@@ -169,7 +155,7 @@ pub fn parse_vmc(d: &[u8]) -> Option<Frame> {
                     }
                 }
             }
-            // the camera program of this app sends the turn of the head in degrees and its place in centimetres
+
             "/Seviath/Head" if args.len() >= 3 => {
                 let v: Vec<f32> = args.iter().filter_map(arg_f).collect();
                 if v.len() >= 3 {
@@ -203,9 +189,6 @@ pub fn parse_vmc(d: &[u8]) -> Option<Frame> {
     any.then_some(f)
 }
 
-// ---- iFacialMocap ----
-
-/// The packet of the phone app: `name&value|name&value|=head#rx,ry,rz,tx,ty,tz|rightEye#x,y,z|leftEye#x,y,z`.
 pub fn parse_ifacial(text: &str) -> Option<Frame> {
     let mut f = Frame::default();
     let mut any = false;
@@ -213,14 +196,14 @@ pub fn parse_ifacial(text: &str) -> Option<Frame> {
         let part = part.trim();
         if let Some((n, v)) = part.split_once('&') {
             if let Ok(v) = v.trim().parse::<f32>() {
-                // the app sends values from 0 to 100
+
                 f.blend.insert(norm_name(&n.replace('_', "")), (if v > 1.0 { v / 100.0 } else { v }).clamp(0.0, 1.0));
                 any = true;
             }
         } else if let Some(rest) = part.strip_prefix("=head#") {
             let v: Vec<f32> = rest.split(',').filter_map(|x| x.trim().parse().ok()).collect();
             if v.len() >= 3 {
-                // rx pitch, ry yaw, rz roll, in degrees
+
                 f.head = Some([v[1], v[0], v[2]]);
                 if v.len() >= 6 {
                     f.pos = Some([v[3], v[4], v[5]]);
@@ -236,7 +219,7 @@ pub fn parse_ifacial(text: &str) -> Option<Frame> {
             }
         }
     }
-    // the phone names its shapes with an underscore for the side: mouthSmile_L; ARKit says mouthSmileLeft
+
     let renames: Vec<(String, f32)> = f
         .blend
         .iter()
@@ -251,12 +234,8 @@ pub fn parse_ifacial(text: &str) -> Option<Frame> {
     any.then_some(f)
 }
 
-// ---- OpenSeeFace ----
-
-/// The packet of OpenSeeFace's facetracker (one face): the head turn in degrees, how open the eyes are, and the mouth.
 pub fn parse_osf(d: &[u8]) -> Option<Frame> {
-    // 8 time, 4 id, 4 width, 4 height, 4 right eye, 4 left eye, 1 success, 4 pnp error, 16 quaternion, 12 euler, 12 translation,
-    // 66 confidences, 66*2 landmarks, 70*3 3d points, 14 features
+
     let fl = |at: usize| d.get(at..at + 4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     if d.len() < 8 + 4 + 8 + 8 + 1 + 4 + 16 + 12 + 12 {
         return None;
@@ -275,7 +254,7 @@ pub fn parse_osf(d: &[u8]) -> Option<Frame> {
     let mut f = Frame { head: Some([euler[1], euler[0], euler[2]]), pos: Some(trans), ..Default::default() };
     f.blend.insert("eyeBlinkRight".into(), (1.0 - right_eye).clamp(0.0, 1.0));
     f.blend.insert("eyeBlinkLeft".into(), (1.0 - left_eye).clamp(0.0, 1.0));
-    // the features come after the confidences, landmarks and 3d points
+
     let features_at = at + 66 * 4 + 66 * 2 * 4 + 70 * 3 * 4;
     if let (Some(open), Some(wide)) = (fl(features_at + 12 * 4), fl(features_at + 13 * 4)) {
         f.blend.insert("jawOpen".into(), open.clamp(0.0, 1.0));
@@ -284,8 +263,6 @@ pub fn parse_osf(d: &[u8]) -> Option<Frame> {
     }
     Some(f)
 }
-
-// ---- receiving ----
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Protocol {
@@ -320,13 +297,12 @@ impl Protocol {
     }
 }
 
-/// What a receiver has heard.
 #[derive(Default)]
 pub struct Heard {
     pub last: Option<Frame>,
     pub at: Option<Instant>,
     pub packets: u64,
-    /// Packets a second, over the last second or so.
+
     pub rate: f32,
     window: Vec<Instant>,
 }
@@ -337,7 +313,6 @@ impl Heard {
     }
 }
 
-/// Listens on a UDP port in a thread of its own until it is dropped.
 pub struct Receiver {
     pub protocol: Protocol,
     pub port: u16,
@@ -362,7 +337,7 @@ impl Receiver {
                 };
                 if let Some(frame) = protocol.parse(&buf[..n]) {
                     let mut h = h2.lock().unwrap();
-                    // a VMC sender sends the blend shapes and the bones in separate packets: keep what the last packets said
+
                     let merged = match (&h.last, protocol) {
                         (Some(old), Protocol::Vmc) => {
                             let mut m = old.clone();
@@ -387,7 +362,6 @@ impl Receiver {
         Ok(Receiver { protocol, port, heard, stop, thread: Some(thread) })
     }
 
-    /// The newest reading if it is not older than `within`.
     pub fn latest(&self, within: Duration) -> Option<Frame> {
         let h = self.heard.lock().unwrap();
         if h.fresh(within) { h.last.clone() } else { None }
@@ -453,11 +427,11 @@ pub(crate) mod tests {
         assert_eq!(f.get("jawOpen"), Some(0.4));
         let h = f.head.unwrap();
         assert!((h[0] - 15.0).abs() < 0.1 && h[1].abs() < 0.1 && h[2].abs() < 0.1, "yaw 15: {h:?}");
-        // nothing useful: no frame
+
         assert!(parse_vmc(&osc_message("/VMC/Ext/OK", &[Arg::Int(1)])).is_none());
         assert!(parse_vmc(b"garbage").is_none());
         assert!(parse_vmc(&[]).is_none());
-        // a message with too few bytes for its arguments does not panic
+
         let mut cut = osc_message("/VMC/Ext/Blend/Val", &[Arg::Str("A".into()), Arg::Float(1.0)]);
         cut.truncate(cut.len() - 2);
         let _ = parse_vmc(&cut);
@@ -467,7 +441,7 @@ pub(crate) mod tests {
     fn the_body_numbers_of_the_camera_program_are_read_as_inputs() {
         let mut d = osc_message("/Seviath/Body", &[Arg::Str("ArmLeftAngle".into()), Arg::Float(90.0)]);
         d.extend(osc_message("/Seviath/Body", &[Arg::Str("HandRightOpen".into()), Arg::Float(0.25)]));
-        // one message at a time (a bundle is made of them)
+
         let f = parse_vmc(&osc_message("/Seviath/Body", &[Arg::Str("ArmLeftAngle".into()), Arg::Float(90.0)])).unwrap();
         assert_eq!(f.body.get("ArmLeftAngle"), Some(&90.0));
         let ch = crate::track::channels(&f);
@@ -476,7 +450,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_packet_made_by_the_camera_program_of_the_app_is_read() {
-        // made by tools/ai/track.py: two blend shapes and the head turn
+
         let hex = "2362756e646c65000000000000000000000000242f564d432f4578742f426c656e642f56616c00002c7366006a61774f70656e003f0000000000002c2f564d432f4578742f426c656e642f56616c00002c736600657965426c696e6b4c656674000000003e800000000000242f536576696174682f486561640000002c6666660000000041200000c0a0000040000000";
         let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
         let f = parse_vmc(&bytes).unwrap();
@@ -537,13 +511,13 @@ pub(crate) mod tests {
     #[test]
     fn an_openseeface_packet_gives_the_head_the_eyes_and_the_mouth() {
         let f = parse_osf(&osf_packet([10.0, -20.0, 5.0], 0.25, 1.0, 0.6, 0.4, true)).unwrap();
-        // the packet says pitch, yaw, roll: the frame says yaw, pitch, roll
+
         assert_eq!(f.head, Some([-20.0, 10.0, 5.0]));
         assert_eq!(f.get("eyeBlinkRight"), Some(0.75));
         assert_eq!(f.get("eyeBlinkLeft"), Some(0.0));
         assert!((f.get("jawOpen").unwrap() - 0.6).abs() < 1e-5);
         assert!(f.get("mouthSmileLeft").unwrap() > 0.1);
-        // no face found, or a cut packet: nothing
+
         assert!(parse_osf(&osf_packet([0.0; 3], 1.0, 1.0, 0.0, 0.0, false)).is_none());
         assert!(parse_osf(&[0u8; 20]).is_none());
         assert!(norm_name("EyeBlinkLeft") == "eyeBlinkLeft" && norm_name("") == "");
@@ -552,7 +526,7 @@ pub(crate) mod tests {
     #[test]
     fn a_receiver_listens_on_a_port_and_keeps_the_newest_face() {
         let rx = Receiver::start(Protocol::Vmc, 0).err();
-        // port 0 asks for any free port, which the receiver does not report: use a fixed one in the private range
+
         drop(rx);
         let port = 48_731;
         let rx = match Receiver::start(Protocol::Vmc, port) {
@@ -578,7 +552,7 @@ pub(crate) mod tests {
         let f = got.expect("the packets arrived and were put together");
         assert_eq!(f.get("jawOpen"), Some(0.5));
         assert!(rx.heard.lock().unwrap().packets >= 2);
-        // old readings are not given
+
         assert!(rx.latest(Duration::from_nanos(1)).is_none());
     }
 }

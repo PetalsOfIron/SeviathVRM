@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Draw tab: the gradient tool. Drag on the canvas to lay out a gradient; it stays live (drag the
-// two points, change colors, shape or blend mode) until you apply it with Enter. Also the
-// gradient map and the settings for painting with a gradient along a stroke.
-
 use eframe::egui::{
     self, Color32, CornerRadius, Mesh, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, pos2,
     vec2,
@@ -24,14 +20,14 @@ enum Drag {
 
 pub struct GradState {
     pub g: Gradient,
-    /// The two points of the gradient being laid out (canvas pixels).
+
     pub edit: Option<(Pos2, Pos2)>,
     drag: Option<Drag>,
     pub sel_stop: usize,
     preview: Option<(PreviewKey, TextureHandle)>,
-    /// Brushes take their color from the gradient along each stroke.
+
     pub brush_on: bool,
-    /// How many pixels of stroke one pass of the gradient takes.
+
     pub brush_len: f32,
 }
 
@@ -59,7 +55,6 @@ impl DrawState {
         self.grad.edit.is_some()
     }
 
-    /// The area gradients work on: the selection's box, or the whole canvas.
     fn work_bounds(&self) -> (i32, i32, i32, i32) {
         let full = (0, 0, self.doc.w as i32, self.doc.h as i32);
         match self.doc.selection.as_ref().and_then(|s| s.bounds()) {
@@ -91,7 +86,6 @@ impl DrawState {
         self.grad.drag = None;
     }
 
-    /// Gradient map: the active layer's colors become gradient colors by lightness.
     pub fn gradient_map(&mut self) {
         let li = self.active_idx();
         if !self.doc.layers[li].paintable() {
@@ -112,7 +106,6 @@ impl DrawState {
         self.label_hint = Some(format!("Gradient map · {name}"));
     }
 
-    /// Pointer for the gradient tool. Returns true: the tool always owns the pointer.
     pub(super) fn grad_input(&mut self, resp: &Response, ctx: &egui::Context) -> bool {
         let (pressed, down, shift, latest) = ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.modifiers.shift, i.pointer.latest_pos()));
         let over = resp.hovered() || resp.is_pointer_button_down_on();
@@ -139,7 +132,7 @@ impl DrawState {
             let mut d = view.screen_to_doc(sp);
             if let Some((p0, p1)) = self.grad.edit.as_mut() {
                 if shift && which == Drag::P1 {
-                    // keep the angle on 15 degree steps
+
                     let v = d - *p0;
                     let step = 15f32.to_radians();
                     let a = (v.y.atan2(v.x) / step).round() * step;
@@ -152,7 +145,7 @@ impl DrawState {
             }
             if !down {
                 self.grad.drag = None;
-                // a click without dragging is not a gradient
+
                 if let Some((p0, p1)) = self.grad.edit {
                     if (p1 - p0).length() * view.zoom < 3.0 {
                         self.grad.edit = None;
@@ -163,7 +156,6 @@ impl DrawState {
         true
     }
 
-    /// The live gradient on the canvas: preview picture, the line between the two points, stop dots.
     pub(super) fn grad_overlay(&mut self, ctx: &egui::Context, p: &egui::Painter) {
         let Some((p0, p1)) = self.grad.edit else { return };
         let bounds = self.work_bounds();
@@ -189,7 +181,7 @@ impl DrawState {
         let light = Stroke::new(1.3, Color32::WHITE);
         p.line_segment([s0, s1], dark);
         p.line_segment([s0, s1], light);
-        // the colors along the line (for linear and mirrored; the others measure from the first point)
+
         for st in self.grad.g.sorted() {
             let c = s0 + (s1 - s0) * st.pos;
             let col = Color32::from_rgb(st.color[0], st.color[1], st.color[2]);
@@ -201,8 +193,6 @@ impl DrawState {
             p.circle_stroke(pt, 7.0, Stroke::new(2.0, if name == "first" { VENOM } else { GOLD }));
         }
     }
-
-    // ---------- Options panel ----------
 
     pub(super) fn gradient_options(&mut self, ui: &mut Ui) {
         let hint = |ui: &mut Ui, t: &str| {
@@ -313,13 +303,12 @@ impl DrawState {
         ui.label(RichText::new("The gradient also colors brush strokes: see Gradient color in the brush settings.").size(11.0).color(TEXT_DIM));
     }
 
-    /// The small group in the brush settings.
     pub(super) fn gradient_brush_section(grad: &mut GradState, ui: &mut Ui) {
         ui.checkbox(&mut grad.brush_on, "Color the stroke with the gradient").help("Uses the colors set in the Gradient tool");
         if grad.brush_on {
             slider_row(ui, "One pass", &mut grad.brush_len, 50.0..=4000.0, " px");
             let sg = grad.g.clone();
-            // the bar shows what a stroke will look like
+
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::hover());
             checker(ui.painter(), r);
             let s = sg.along_stroke(grad.brush_len);
@@ -345,8 +334,6 @@ impl DrawState {
     }
 }
 
-/// The gradient as a bar with a handle for each color. Click the bar to add one, drag handles to
-/// move them, right-click a handle to remove it.
 fn stop_bar(ui: &mut Ui, g: &mut Gradient, sel: &mut usize) {
     let w = ui.available_width();
     let (bar, bresp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::click());
@@ -414,13 +401,11 @@ impl DrawState {
         &mut self.grad
     }
 
-    /// The pixel of layer `li` under a screen position, as unmultiplied RGBA.
     pub fn pixel_rgba(&self, li: usize, at: Pos2) -> [u8; 4] {
         let p = self.view.screen_to_doc(at);
         crate::files::layer_rgba(&self.doc.layers[li], p.x as i32, p.y as i32, 1, 1).get_pixel(0, 0).0
     }
 
-    /// The strongest paint within 12 canvas pixels of a screen position (strokes are soft-edged).
     pub fn max_paint_color(&self, li: usize, at: Pos2) -> [u8; 4] {
         let p = self.view.screen_to_doc(at);
         let img = crate::files::layer_rgba(&self.doc.layers[li], p.x as i32 - 12, p.y as i32 - 12, 24, 24);

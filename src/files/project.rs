@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// SeviathStudio project files (.seviath): a ZIP with project.json (canvas + layer tree),
-// one standard PNG per painted 256×256 tile, and a thumbnail. Easy to read by other tools,
-// and versionable (plan §28).
-
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -159,14 +155,11 @@ fn tile_from_png(bytes: &[u8]) -> Result<Vec<Color32>, String> {
     Ok(img.pixels().map(|p| Color32::from_rgba_unmultiplied(p.0[0], p.0[1], p.0[2], p.0[3])).collect())
 }
 
-/// Save a project. Writes a temporary file first and swaps it in, so a crash never leaves a
-/// half-written project behind.
 #[cfg(test)]
 pub fn save(w: u32, h: u32, paper: Color32, layers: &[Layer], presets: &[Preset], meta: &ProjectMeta, path: &Path) -> Result<(), String> {
     save_full(w, h, paper, layers, presets, meta, &crate::processlog::ProcessLog::default(), &crate::rig::Rig::default(), path)
 }
 
-/// Like `save`, with the process log of the picture.
 #[allow(clippy::too_many_arguments)]
 pub fn save_full(w: u32, h: u32, paper: Color32, layers: &[Layer], presets: &[Preset], meta: &ProjectMeta, log: &crate::processlog::ProcessLog, rig: &crate::rig::Rig, path: &Path) -> Result<(), String> {
     let json = ProjectJson {
@@ -215,7 +208,7 @@ pub fn save_full(w: u32, h: u32, paper: Color32, layers: &[Layer], presets: &[Pr
             .collect(),
         meta: meta.clone(),
     };
-    // encode every tile in parallel
+
     let jobs: Vec<(String, &TileData)> =
         layers.iter().flat_map(|l| l.tiles.iter().map(move |(k, t)| (format!("tiles/{}/{}_{}.png", l.id, k.0, k.1), t))).collect();
     let pngs: Vec<(String, Vec<u8>)> = jobs.into_par_iter().map(|(name, t)| (name, tile_png(t))).collect();
@@ -247,7 +240,7 @@ pub fn save_full(w: u32, h: u32, paper: Color32, layers: &[Layer], presets: &[Pr
             put("process_log.json", serde_json::to_string(log).map_err(|e| e.to_string())?.as_bytes(), deflated)?;
         }
         for (name, bytes) in &pngs {
-            put(name, bytes, stored)?; // PNGs are already compressed
+            put(name, bytes, stored)?;
         }
         let w = zip.finish().map_err(|e| e.to_string())?;
         w.into_inner().map_err(|e| e.to_string())?.sync_all().map_err(|e| e.to_string())
@@ -292,12 +285,12 @@ pub fn load(path: &Path) -> Result<Document, String> {
     }
     let tiles_x = (json.width as usize).div_ceil(TILE) as i32;
     let tiles_y = (json.height as usize).div_ceil(TILE) as i32;
-    // read tile bytes (zip is sequential), decode in parallel
+
     let mut raw: Vec<(u64, TileKey, Vec<u8>)> = Vec::new();
     for l in &json.layers {
         for [tx, ty] in &l.tiles {
             if *tx < 0 || *ty < 0 || *tx >= tiles_x || *ty >= tiles_y {
-                continue; // outside the canvas: ignore
+                continue;
             }
             let bytes = read_entry(&mut zip, &format!("tiles/{}/{}_{}.png", l.id, tx, ty), 4 << 20)?;
             raw.push((l.id, (*tx, *ty), bytes));
@@ -368,7 +361,6 @@ pub fn load(path: &Path) -> Result<Document, String> {
     Ok(doc)
 }
 
-/// What the project manager shows without opening the whole project.
 #[derive(Clone)]
 pub struct Info {
     pub w: u32,
@@ -384,7 +376,6 @@ struct InfoJson {
     meta: ProjectMeta,
 }
 
-/// Size, DPI, notes and tags of a project file (reads only `project.json`).
 pub fn read_info(path: &Path) -> Option<Info> {
     let f = std::fs::File::open(path).ok()?;
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(f)).ok()?;
@@ -398,7 +389,6 @@ pub fn read_info(path: &Path) -> Option<Info> {
     Some(Info { w: j.width, h: j.height, meta: j.meta.sanitized() })
 }
 
-/// Every document needs at least one pixel layer to paint on.
 pub fn ensure_usable(doc: &mut Document) {
     if !doc.layers.iter().any(|l| l.kind == LayerKind::Raster) {
         let l = doc.new_layer("Layer 1", LayerKind::Raster);
@@ -406,7 +396,6 @@ pub fn ensure_usable(doc: &mut Document) {
     }
 }
 
-/// The project's thumbnail (for the project manager), without loading the whole project.
 pub fn read_thumbnail(path: &Path) -> Option<image::RgbaImage> {
     let mut zip = open(path).ok()?;
     let bytes = read_entry(&mut zip, "thumbnail.png", 8 << 20).ok()?;
@@ -436,11 +425,11 @@ mod tests {
         let back = load(&path).unwrap();
         assert_eq!(back.log.entries.len(), 2);
         assert_eq!(back.log.verify(), Ok(()));
-        // a project without a log opens with an empty one
+
         let plain = dir.join("plain.seviath");
         save(d.w, d.h, d.paper, &d.layers, &[], &d.meta, &plain).unwrap();
         assert!(load(&plain).unwrap().log.entries.is_empty());
-        // someone edits the log inside the file: the check fails
+
         let mut edited = log.clone();
         edited.entries[0].secs = 999.0;
         let tampered = dir.join("tampered.seviath");
@@ -475,7 +464,7 @@ mod tests {
         assert!(back.layers[1].vector.is_none());
         assert_eq!((back.w, back.h, back.paper), (d.w, d.h, d.paper));
         assert_eq!(testdoc::shape(&back), testdoc::shape(&d));
-        // pixels identical after a save/load cycle (premultiplied → PNG → premultiplied is exact)
+
         for (a, b) in d.layers.iter().zip(&back.layers) {
             assert_eq!(a.tiles.len(), b.tiles.len(), "{}", a.name);
             for (k, t) in &a.tiles {
@@ -485,7 +474,7 @@ mod tests {
         assert!(read_thumbnail(&path).is_some());
         let info = read_info(&path).unwrap();
         assert_eq!((info.w, info.h, info.meta.dpi, info.meta.tags.clone()), (d.w, d.h, 300, vec!["hair".to_string(), "wip".to_string()]));
-        // saving again over it works and leaves no temporary file
+
         save(back.w, back.h, back.paper, &back.layers, &back.filter_presets, &back.meta, &path).unwrap();
         assert!(!path.with_extension("seviath.saving").exists());
         let _ = std::fs::remove_dir_all(&dir);

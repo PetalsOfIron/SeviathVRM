@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Parameter physics the way Live2D does it: a hanging chain of weights (a pendulum) is pushed by some sliders (the inputs: how far
-// the head is turned, how open an eye is...) and swings; where its weights end up drives other sliders (the outputs: the angle of a
-// strand of hair, the sway of a skirt). The numbers of a model's `.physics3.json` are used as they are, so a model that comes from
-// Live2D swings the way it was set up. This is next to the chains of the Physics tab (which move Line changers): these move sliders.
-
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-/// What the chain reads: a slider, how much of it counts, and what it does to the chain (move it across, up and down, or turn it).
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct PhysInput {
     pub id: String,
@@ -17,7 +11,6 @@ pub struct PhysInput {
     pub reflect: bool,
 }
 
-/// What the chain gives: a weight of the chain (by number), a slider, how much, and how it is read from the weight.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct PhysOutput {
     pub id: String,
@@ -35,8 +28,6 @@ pub enum Kind {
     Angle,
 }
 
-/// One weight of the chain: where it rests, how freely it moves (0 to 1), how slowly it follows (delay), how strongly gravity pulls
-/// it, and how far it hangs from the one before it.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct PhysVertex {
     pub pos: [f32; 2],
@@ -46,7 +37,6 @@ pub struct PhysVertex {
     pub radius: f32,
 }
 
-/// How the sliders are scaled into the chain: the range a slider is stretched to.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Range {
     pub min: f32,
@@ -71,7 +61,7 @@ pub struct ParamPhysics {
     pub gravity: [f32; 2],
     pub wind: [f32; 2],
     pub fps: f32,
-    /// How much of the swing is used (1 is as the model was set up).
+
     pub strength: f32,
     pub on: bool,
 }
@@ -90,16 +80,14 @@ struct Particle {
     last_gravity: [f32; 2],
 }
 
-/// The state of the swinging (not saved): where every weight of every chain is, and the time not yet used.
 #[derive(Clone, Debug, Default)]
 pub struct PhysState {
     chains: Vec<Vec<Particle>>,
     remain: f32,
 }
 
-/// A way to read and set the sliders by their Live2D id.
 pub trait Sliders {
-    /// (value, min, max, default) of the slider, or None when there is none with this id.
+
     fn get(&self, id: &str) -> Option<(f32, f32, f32, f32)>;
     fn set(&mut self, id: &str, value: f32);
 }
@@ -161,7 +149,6 @@ impl ParamPhysics {
         self.settings.is_empty()
     }
 
-    /// A state with every chain at rest.
     pub fn rest(&self) -> PhysState {
         PhysState {
             chains: self
@@ -173,7 +160,6 @@ impl ParamPhysics {
         }
     }
 
-    /// Let `dt` seconds go by: the chains are pushed by the sliders as they are now and swing, and the outputs are set on the sliders.
     pub fn step(&self, state: &mut PhysState, sliders: &mut dyn Sliders, dt: f32) {
         if !self.on || self.settings.is_empty() || dt <= 0.0 {
             return;
@@ -181,7 +167,7 @@ impl ParamPhysics {
         if state.chains.len() != self.settings.len() || state.chains.iter().zip(&self.settings).any(|(c, s)| c.len() != s.vertices.len()) {
             *state = self.rest();
         }
-        // fixed small steps, so the swing does not depend on how fast the frames come
+
         let h = 1.0 / self.fps.max(1.0);
         state.remain = (state.remain + dt).min(0.25);
         let mut stepped = false;
@@ -195,7 +181,7 @@ impl ParamPhysics {
         if !stepped {
             return;
         }
-        // the outputs, from where the chains are now
+
         for (i, s) in self.settings.iter().enumerate() {
             let parts = &state.chains[i];
             for o in &s.outputs {
@@ -227,7 +213,7 @@ impl ParamPhysics {
         if parts.is_empty() {
             return;
         }
-        // what the sliders push: a move across and up, and a turn
+
         let (mut angle, mut tx, mut ty) = (0.0f32, 0.0f32, 0.0f32);
         for inp in &s.inputs {
             let Some((v, lo, hi, def)) = sliders.get(&inp.id) else { continue };
@@ -307,7 +293,7 @@ mod tests {
             p.step(&mut st, &mut s, 1.0 / 60.0);
         }
         assert!(s["ParamHair"].0.abs() < 0.02, "nothing pushes: {}", s["ParamHair"].0);
-        // the head turns quickly: the hair swings away
+
         let mut peak = 0.0f32;
         s.get_mut("ParamAngleX").unwrap().0 = 30.0;
         for _ in 0..30 {
@@ -315,7 +301,7 @@ mod tests {
             peak = peak.max(s["ParamHair"].0.abs());
         }
         assert!(peak > 0.05, "the hair swung: {peak}");
-        // the head comes back: the swing dies down
+
         s.get_mut("ParamAngleX").unwrap().0 = 0.0;
         for _ in 0..600 {
             p.step(&mut st, &mut s, 1.0 / 60.0);
@@ -350,12 +336,12 @@ mod tests {
     #[test]
     fn the_slider_values_are_stretched_into_the_range_of_the_chain() {
         let n = Range { min: -10.0, default: 0.0, max: 10.0 };
-        // half way to the top of a -30..30 slider is 5 in the chain (and turned round: the chain is pushed the other way)
+
         assert!((normalize(15.0, -30.0, 30.0, 0.0, n, true) - 5.0).abs() < 1e-5);
         assert!((normalize(15.0, -30.0, 30.0, 0.0, n, false) + 5.0).abs() < 1e-5);
         assert!((normalize(-30.0, -30.0, 30.0, 0.0, n, true) + 10.0).abs() < 1e-5);
         assert_eq!(normalize(0.0, -30.0, 30.0, 0.0, n, true), 0.0);
-        // beyond the slider's ends it is held at the end
+
         assert!((normalize(90.0, -30.0, 30.0, 0.0, n, true) - 10.0).abs() < 1e-5);
     }
 }

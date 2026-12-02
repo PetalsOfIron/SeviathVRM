@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The window: type words, press Generate, look at the character (drag to turn it), press Generate again for another one, and press
-// Download when you like it. Nothing is written to disk until Download.
-
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 
@@ -30,13 +27,12 @@ pub struct PromptApp {
     show_picture: bool,
     pose: bool,
     last_picture: Option<std::path::PathBuf>,
-    /// The step the worker is on (1 to 5) and when it began, for the progress bar.
+
     template: String,
     stage: usize,
     stage_start: std::time::Instant,
 }
 
-/// About how long each step takes in seconds: the picture, the 3D shape, the skeleton, the skin weights, the build.
 const STEP_SECONDS: [f32; 4] = [70.0, 14.0, 20.0, 12.0];
 
 fn progress(stage: usize, since: f32) -> f32 {
@@ -73,7 +69,7 @@ impl PromptApp {
     fn start(&mut self) {
         let (tx, rx) = channel();
         let seed = self.seed_text.trim().parse().ok();
-        // "Same picture again" re-makes the 3D from the picture just drawn
+
         let picture = if self.keep_picture { self.last_picture.clone() } else { None };
         let job = Job { prompt: self.prompt.clone(), name: self.name.clone(), out_dir: std::env::temp_dir(), seed, picture, model: anime_model(), shape: None, template: self.template.clone() };
         if let Some(b) = &self.built {

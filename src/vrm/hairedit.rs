@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Editing the hair of a character on an AI shape. The hair is made of strands: every strand is a chain of joints from the scalp down
-// (a bone for each joint, swung by a spring bone in a game or a VRM app). The app makes strands by itself from the hair it finds
-// on the drawing; the user can then drag their joints, add a strand by clicking its joints, delete a strand, change how stiff it
-// is, and correct which parts of the picture are hair with a brush that adds to the hair or takes away from it.
-
 use serde::{Deserialize, Serialize};
 
-/// One strand: its joints on the picture from the scalp down (page pixels), how far to the front (1) or the back (-1) of the head
-/// it hangs, and how it swings.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HairChain {
@@ -24,7 +17,6 @@ impl Default for HairChain {
     }
 }
 
-/// One dab of the hair brush on the picture: adds to the hair or takes away from it.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct HairDab {
     pub at: [f32; 2],
@@ -35,9 +27,9 @@ pub struct HairDab {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HairEdit {
-    /// The strands the user has made or changed. Empty: the app makes them by itself.
+
     pub chains: Vec<HairChain>,
-    /// Corrections of where the hair is, applied in order over what the app found.
+
     pub dabs: Vec<HairDab>,
 }
 

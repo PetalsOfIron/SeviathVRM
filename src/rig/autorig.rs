@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Auto-rig: from the Parts tags, "Rig face" builds a whole face rig in one go: head turn (X and Y, with parallax so the
-// nose moves more than the cheek) and tilt (Z), blinking eyes, brows, and a mouth that opens and makes A, I, U, E and O.
-// It is a rule-based first version: meshes, changers, sliders and keyforms made by the same pieces you can edit by hand.
-
 use serde::{Deserialize, Serialize};
 
 use super::{AutoGroup, AutoRig, Form, Id, Kind, Rig, mesh};
@@ -10,7 +6,6 @@ use crate::doc::{Layer, LayerId};
 use crate::files::layer_bounds;
 use crate::parts::Part;
 
-/// Note what a run made as one group (keeping the locked leftovers of an earlier run of the same group).
 fn record(rig: &mut Rig, group: &str, changers: Vec<Id>, params: Vec<Id>) {
     let mut a = rig.auto.take().unwrap_or_default();
     match a.groups.iter_mut().find(|g| g.name == group) {
@@ -26,14 +21,14 @@ fn record(rig: &mut Rig, group: &str, changers: Vec<Id>, params: Vec<Id>) {
 
 #[derive(Clone, Copy, Debug)]
 pub struct FaceOptions {
-    /// How strong the head turn is (1 = normal).
+
     pub turn: f32,
-    /// One slider for both eyes (off: one each, for a face that is not symmetrical).
+
     pub together_eyes: bool,
     pub together_brows: bool,
-    /// A, I, U, E, O for the mouth.
+
     pub vowels: bool,
-    /// How fine the meshes are, 0..1.
+
     pub detail: f32,
 }
 
@@ -51,7 +46,6 @@ pub struct Report {
     pub notes: Vec<String>,
 }
 
-/// How far in front of the face a part sits: the nearer it is, the more it moves when the head turns.
 fn depth(p: Part) -> f32 {
     match p {
         Part::HairBack => 0.1,
@@ -82,7 +76,6 @@ fn grow(r: [f32; 4], by: f32) -> [f32; 4] {
     [r[0] - by, r[1] - by, r[2] + by, r[3] + by]
 }
 
-/// Remove what an earlier run of this group made (except what is locked).
 pub fn clear_generated(rig: &mut Rig, group: &str) {
     let Some(mut auto) = rig.auto.take() else { return };
     let Some(gi) = auto.groups.iter().position(|g| g.name == group) else {
@@ -103,7 +96,7 @@ pub fn clear_generated(rig: &mut Rig, group: &str) {
             m.parent = None;
         }
     }
-    // a slider goes when nothing uses it any more
+
     let used: Vec<Id> = rig.bindings.iter().flat_map(|b| b.params.clone()).chain(rig.iks.iter().flat_map(|k| [k.px, k.py])).collect();
     let dead: Vec<Id> = auto.groups[gi].params.iter().copied().filter(|p| !used.contains(p)).collect();
     rig.params.retain(|p| !dead.contains(&p.id));
@@ -132,13 +125,11 @@ impl Maker<'_> {
         id
     }
 
-    /// A box that only slides: all four corners move by the same amount.
     fn slide(&mut self, changer: Id, param: Id, at: f32, d: [f32; 2]) {
         self.rig.set_keyform(changer, param, at, Form::Warp { offsets: vec![d; 4] });
     }
 }
 
-/// Build the face rig from the tagged layers. Returns what was made, or why nothing could be.
 pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &FaceOptions) -> Result<Report, String> {
     let items: Vec<(&Layer, Part, [f32; 4])> = layers
         .iter()
@@ -156,8 +147,7 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
     let rect_of = |parts: &[Part]| -> Option<[f32; 4]> { items.iter().filter(|i| parts.contains(&i.1)).map(|i| i.2).reduce(union) };
     let head = rect_of(&[Part::Face]).or_else(|| rect_of(&[Part::EyeL, Part::EyeR, Part::Nose, Part::Mouth, Part::BrowL, Part::BrowR])).unwrap_or([0.0, 0.0, doc_w as f32, doc_h as f32]);
     let (mut hw, mut hh) = ((head[2] - head[0]).max(10.0), (head[3] - head[1]).max(10.0));
-    // a face layer that is wider than a face (braids and hair tufts tagged as face) must not make the head turn too big: a face is about
-    // two and a half eye distances wide and three high
+
     if let (Some(l), Some(r)) = (rect_of(&[Part::EyeL]), rect_of(&[Part::EyeR])) {
         let dist = ((l[0] + l[2]) / 2.0 - (r[0] + r[2]) / 2.0).abs();
         if dist > 10.0 {
@@ -168,7 +158,7 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
     let mut report = Report::default();
 
     clear_generated(rig, "face");
-    // meshes for every face layer
+
     let ids: Vec<LayerId> = items.iter().map(|i| i.0.id).collect();
     for (l, _, _) in &items {
         if let Some((verts, tris)) = mesh::generate(l, doc_w, doc_h, o.detail) {
@@ -182,7 +172,6 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
     }
     let mut mk = Maker { rig, changers: Vec::new(), params: Vec::new() };
 
-    // head turn and tilt
     let mut pads: Vec<(String, Id, Id)> = Vec::new();
     let ax = mk.param("Angle X", -30.0, 30.0, 0.0);
     let ay = mk.param("Angle Y", -30.0, 30.0, 0.0);
@@ -191,22 +180,21 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
     let pivot = [(head[0] + head[2]) / 2.0, head[3] - 0.08 * hh];
     let tilt = mk.changer("Head tilt", Kind::Rotation { pivot }, None);
     mk.rig.bind_rotation(tilt, az, 15.0 * o.turn);
-    // every kind of part slides a little, by how near it is
+
     let mut parallax: Vec<(Part, Id)> = Vec::new();
     for part in crate::parts::Part::ALL.iter().copied().filter(|p| is_face_part(*p) && has(*p)) {
         let Some(r) = rect_of(&[part]) else { continue };
         let c = mk.changer(&format!("Turn {}", part.label()), Kind::Warp { rect: grow(r, 4.0), cols: 1, rows: 1 }, Some(tilt));
         let d = depth(part);
         let (dx, dy) = (d * 0.14 * hw * o.turn, d * 0.10 * hh * o.turn);
-        // an eye on the side the nose turns towards is seen from the side: it gets narrower (its outer edge stays, the edge by the nose comes
-        // over) and is pushed a little away from the nose, so it does not crowd it. That is what makes the turn look 3D.
+
         let eye_x = matches!(part, Part::EyeL | Part::EyeR).then(|| (r[0] + r[2]) / 2.0);
         match eye_x {
             Some(cx) => {
                 let w = r[2] - r[0];
                 let (away, squeeze) = (0.12 * w * o.turn, 0.08 * w * o.turn);
                 let right_side = cx > (head[0] + head[2]) / 2.0;
-                // corners: top left, top right, bottom left, bottom right
+
                 let (plus, minus) = if right_side {
                     ([dx + away + squeeze, dx + away - squeeze, dx + away + squeeze, dx + away - squeeze], [-dx, -dx, -dx, -dx])
                 } else {
@@ -232,7 +220,6 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
         }
     };
 
-    // eyes: closing, and smiling (the lower lid comes up)
     let eye_param_all = if o.together_eyes && (has(Part::EyeL) || has(Part::EyeR)) { Some(mk.param("Eyes open", 0.0, 1.0, 1.0)) } else { None };
     let smile_all = if o.together_eyes && (has(Part::EyeL) || has(Part::EyeR)) { Some(mk.param("Eyes smile", 0.0, 1.0, 0.0)) } else { None };
     for (part, name) in [(Part::EyeL, "Eye L open"), (Part::EyeR, "Eye R open")] {
@@ -243,9 +230,9 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
             };
             let c = mk.changer(&format!("{} blink", part.label()), Kind::Warp { rect: grow(r, 2.0), cols: 1, rows: 1 }, Some(p));
             let h = (r[3] - r[1]) + 4.0;
-            // closed: the top edge comes down to the bottom, leaving a line
+
             mk.rig.set_keyform(c, prm, 0.0, Form::Warp { offsets: vec![[0.0, 0.9 * h], [0.0, 0.9 * h], [0.0, 0.0], [0.0, 0.0]] });
-            // smiling: the lower edge comes up in a happy curve
+
             let sm = match smile_all {
                 Some(a) => a,
                 None => mk.param(&format!("{} smile", part.label()), 0.0, 1.0, 0.0),
@@ -254,7 +241,7 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
             set_parent(&mut parent_of, part, c);
         }
     }
-    // eyeballs: look left-right and up-down (one pair of sliders for both, or one pair each)
+
     let ball_all = if o.together_eyes && (has(Part::EyeballL) || has(Part::EyeballR)) {
         let (x, y) = (mk.param("Eyeball X", -1.0, 1.0, 0.0), mk.param("Eyeball Y", -1.0, 1.0, 0.0));
         pads.push(("Eyeballs".into(), x, y));
@@ -272,10 +259,10 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
                     (x, y)
                 }
             };
-            // how far it can look: a share of the eye it sits in
+
             let e = rect_of(&[eye]).unwrap_or_else(|| grow(r, (r[2] - r[0]) * 0.5));
             let (ew, eh) = ((e[2] - e[0]).max(1.0), (e[3] - e[1]).max(1.0));
-            // the eyeball closes with the eye it is in (it hangs in the blink of that eye), so it does not stay open on a closed lid
+
             let in_eye = parent_of.iter().find(|e| e.0 == eye).and_then(|e| e.1).unwrap_or(p);
             let c = mk.changer(&format!("{} look", part.label()), Kind::Warp { rect: grow(r, 2.0), cols: 1, rows: 1 }, Some(in_eye));
             let (dx, dy) = (0.22 * ew, 0.30 * eh);
@@ -286,7 +273,7 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
             set_parent(&mut parent_of, part, c);
         }
     }
-    // brows: up and down
+
     let brow_all = if o.together_brows && (has(Part::BrowL) || has(Part::BrowR)) { Some(mk.param("Brows", 0.0, 1.0, 0.0)) } else { None };
     for (part, name) in [(Part::BrowL, "Brow L"), (Part::BrowR, "Brow R")] {
         if let (Some(r), Some(p)) = (rect_of(&[part]), par(part)) {
@@ -296,12 +283,12 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
             };
             let c = mk.changer(&format!("{} raise", part.label()), Kind::Warp { rect: grow(r, 2.0), cols: 1, rows: 1 }, Some(p));
             let up = 0.5 * (r[3] - r[1]) + 0.03 * hh;
-            // two key points: the normal place (left end) and raised (right end)
+
             mk.slide(c, prm, 1.0, [0.0, -up]);
             set_parent(&mut parent_of, part, c);
         }
     }
-    // mouth: open, and the five vowels
+
     if let Some(mr) = rect_of(&[Part::Mouth, Part::MouthInside]) {
         let open = mk.param("Mouth open", 0.0, 1.0, 0.0);
         let form = mk.param("Mouth form", -1.0, 1.0, 0.0);
@@ -312,7 +299,7 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
             Vec::new()
         };
         let (mw, mh) = (mr[2] - mr[0], mr[3] - mr[1]);
-        // the 3 x 3 control points: rows top to bottom, columns left to right
+
         let shape = |corner: f32, bottom: f32, top: f32| -> Vec<[f32; 2]> {
             let mut v = Vec::new();
             for r in 0..3 {
@@ -337,7 +324,7 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
             let (Some(_), Some(p)) = (rect_of(&[part]), par(part)) else { continue };
             let c = mk.changer(&format!("{} shape", part.label()), Kind::Warp { rect: grow(mr, 2.0), cols: 2, rows: 2 }, Some(p));
             mk.rig.set_keyform(c, open, 1.0, Form::Warp { offsets: shape(0.0, 0.8, 0.0) });
-            // mouth form has three key points: sad, the original drawing in the middle, smiling
+
             let curve = |k: f32| -> Vec<[f32; 2]> {
                 let mut v = Vec::new();
                 for r in 0..3 {
@@ -366,7 +353,7 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
             report.notes.push("The mouth has no inside (teeth and tongue): tag one to see the mouth open.".into());
         }
     }
-    // every mesh goes into the last changer of its part's chain
+
     let (changers, params) = (mk.changers, mk.params);
     let rig = mk.rig;
     for (l, part, _) in &items {
@@ -377,7 +364,7 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
     }
     report.changers = changers.len();
     report.params = params.len();
-    // pads: earlier ones that point at sliders that are gone are dropped, then the new ones are added
+
     let alive: Vec<Id> = rig.params.iter().map(|p| p.id).collect();
     rig.pads.retain(|p| alive.contains(&p.x) && alive.contains(&p.y));
     for (name, x, y) in pads {
@@ -388,15 +375,13 @@ pub fn rig_face(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Fac
     Ok(report)
 }
 
-// ---------- body, arms, legs and hair ----------
-
 #[derive(Clone, Copy, Debug)]
 pub struct BodyOptions {
-    /// Arms and legs swing from their top end.
+
     pub limbs: bool,
-    /// Hand sliders that bring the hand to a place (two-bone IK) instead of turning each part by hand.
+
     pub ik: bool,
-    /// Breathing and a slight tilt of the torso.
+
     pub torso: bool,
     pub detail: f32,
 }
@@ -411,7 +396,6 @@ fn is_body_part(p: Part) -> bool {
     matches!(p, Part::Neck | Part::Torso | Part::ArmL | Part::ArmR | Part::HandL | Part::HandR | Part::LegL | Part::LegR | Part::Clothing)
 }
 
-/// The two ends of a box along its long side (top and bottom middle for a tall box, left and right middle for a wide one).
 fn ends(r: [f32; 4]) -> [[f32; 2]; 2] {
     let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
     if r[3] - r[1] >= r[2] - r[0] {
@@ -421,20 +405,16 @@ fn ends(r: [f32; 4]) -> [[f32; 2]; 2] {
     }
 }
 
-/// Of a limb's two ends, the one farthest from `from` (the hand, the foot).
 fn far_end(r: [f32; 4], from: [f32; 2]) -> [f32; 2] {
     let e = ends(r);
     if (e[0][0] - from[0]).hypot(e[0][1] - from[1]) >= (e[1][0] - from[0]).hypot(e[1][1] - from[1]) { e[0] } else { e[1] }
 }
 
-/// Of a limb's two ends, the one nearest to `to` (where it joins the body).
 fn near_end(r: [f32; 4], to: [f32; 2]) -> [f32; 2] {
     let e = ends(r);
     if (e[0][0] - to[0]).hypot(e[0][1] - to[1]) <= (e[1][0] - to[0]).hypot(e[1][1] - to[1]) { e[0] } else { e[1] }
 }
 
-/// Build the body rig from the tags: torso tilt and breathing, arms and legs that swing, and hands that can be brought
-/// to a place (IK). Run the face first: the head then goes with the body.
 pub fn rig_body(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &BodyOptions) -> Result<Report, String> {
     let items: Vec<(&Layer, Part, [f32; 4])> = layers
         .iter()
@@ -465,13 +445,13 @@ pub fn rig_body(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Bod
         }
     }
     let mut mk = Maker { rig, changers: Vec::new(), params: Vec::new() };
-    // the whole body leans around its feet
+
     let lean_param = mk.param("Body tilt", -10.0, 10.0, 0.0);
     let body = mk.changer("Body tilt", Kind::Rotation { pivot: [centre[0], torso[3]] }, None);
     if o.torso {
         mk.rig.bind_rotation(body, lean_param, 6.0);
     }
-    // breathing: the chest swells a little
+
     let breath_param = mk.param("Breath", 0.0, 1.0, 0.0);
     let breath = mk.changer("Breath", Kind::Soft { center: [centre[0], torso[1] + th * 0.3], radius: tw.max(th * 0.5) * 0.8 }, Some(body));
     if o.torso {
@@ -515,7 +495,7 @@ pub fn rig_body(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Bod
             parent_for(leg, Some(c));
         }
     }
-    // the head goes with the body
+
     let head_tilt = mk.rig.changers.iter().find(|c| c.name == "Head tilt").map(|c| c.id);
     if let Some(h) = head_tilt {
         if let Some(c) = mk.rig.changers.iter_mut().find(|c| c.id == h) {
@@ -538,7 +518,6 @@ pub fn rig_body(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32, o: &Bod
     Ok(report)
 }
 
-/// Hair that sways: a curve down each hair part (root at the top, tip at the bottom) and one slider.
 pub fn rig_hair(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32) -> Result<Report, String> {
     let items: Vec<(&Layer, Part, [f32; 4])> = layers
         .iter()
@@ -557,7 +536,7 @@ pub fn rig_hair(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32) -> Resu
     let mut mk = Maker { rig, changers: Vec::new(), params: Vec::new() };
     let sway = mk.param("Hair sway", -1.0, 1.0, 0.0);
     for (l, part, r) in &items {
-        // a mesh if there is none yet
+
         if mk.rig.mesh_of(l.id).is_none() {
             if let Some((verts, tris)) = mesh::generate(l, doc_w, doc_h, 0.4) {
                 let mid = mk.rig.fresh_id();
@@ -572,7 +551,7 @@ pub fn rig_hair(rig: &mut Rig, layers: &[Layer], doc_w: u32, doc_h: u32) -> Resu
         let pts: Vec<[f32; 2]> = (0..5).map(|i| [x, r[1] + h * i as f32 / 4.0]).collect();
         let existing = mk.rig.mesh_of(l.id).and_then(|m| m.parent);
         let line = mk.changer(&format!("{} sway", part.label()), Kind::Line { pts, width: (w * 0.6).max(20.0) }, existing);
-        // the tip swings most; the sides of the hair swing opposite ways
+
         let dir = if matches!(part, Part::HairSideL) { 1.0 } else if matches!(part, Part::HairSideR) { -1.0 } else { 1.0 };
         let amp = 0.22 * w * dir;
         let offsets: Vec<[f32; 2]> = (0..5).map(|i| [amp * (i as f32 / 4.0).powi(2), 0.0]).collect();
@@ -617,7 +596,6 @@ mod tests {
         d.layers.insert(0, l);
     }
 
-    /// A face on a 1000 x 1000 page.
     fn face() -> Document {
         let mut d = Document::new(1000, 1000);
         add(&mut d, "Hair back", Some(Part::HairBack), (250, 80, 750, 700));
@@ -659,13 +637,13 @@ mod tests {
             param(&r, n);
         }
         assert_eq!(rep.params, 13);
-        // two sliders are joined into a pad for the head and for the mouth
+
         let pad = |name: &str| r.pads.iter().find(|p| p.name == name).unwrap_or_else(|| panic!("a pad {name}")).clone();
         assert_eq!((pad("Head").x, pad("Head").y), (param(&r, "Angle X"), param(&r, "Angle Y")));
         assert_eq!((pad("Mouth").x, pad("Mouth").y), (param(&r, "Mouth form"), param(&r, "Mouth open")));
         assert!(rep.changers >= 10, "{}", rep.changers);
         assert!(r.mesh_of(d.layers.iter().find(|l| l.name == "Mouth").unwrap().id).unwrap().parent.is_some());
-        // it all survives cleaning
+
         let cleaned = r.clone().sanitized();
         assert_eq!(cleaned.changers.len(), r.changers.len());
         assert_eq!(cleaned.bindings.len(), r.bindings.len());
@@ -691,7 +669,7 @@ mod tests {
         let left = r.pose(&v);
         let m = mesh_of(&d, &r, "Nose");
         assert!(r.deformed(m, &left)[0][0] < m.verts[0][0], "the other way");
-        // Angle Y moves things up and down
+
         let ay = param(&r, "Angle Y");
         let mut w = Values::default();
         w.set(ay, 30.0);
@@ -720,18 +698,18 @@ mod tests {
         assert!((closed_h(&v, "Eye L") - rest_height("Eye L")).abs() < 0.5, "open at rest");
         v.set(open, 0.0);
         assert!(closed_h(&v, "Eye L") < rest_height("Eye L") * 0.25 && closed_h(&v, "Eye R") < rest_height("Eye R") * 0.25, "both eyes close together");
-        // brows go up
+
         let mut b = Values::default();
         b.set(brows, 1.0);
         let m = mesh_of(&d, &r, "Brow L");
         assert!(r.deformed(m, &r.pose(&b))[0][1] < m.verts[0][1] - 10.0);
-        // A opens the mouth wide and the inside follows
+
         let mut va = Values::default();
         va.set(a, 1.0);
         for name in ["Mouth", "Mouth inside"] {
             assert!(closed_h(&va, name) > rest_height(name) + 20.0, "{name} opens");
         }
-        // I is wide but not open: the corners go out
+
         let mut vi = Values::default();
         vi.set(i, 1.0);
         let m = mesh_of(&d, &r, "Mouth");
@@ -763,11 +741,11 @@ mod tests {
         }
         assert!(r.params.iter().all(|p| !p.name.starts_with("Mouth A")), "no vowels");
         let first_changers = r.changers.len();
-        // run again: no duplicates
+
         rig_face(&mut r, &d.layers, d.w, d.h, &FaceOptions { together_eyes: false, together_brows: false, vowels: false, ..FaceOptions::default() }).unwrap();
         assert_eq!(r.changers.len(), first_changers);
         assert_eq!(r.meshes.len(), 10);
-        // lock the head tilt: it stays (and so does the slider it uses) when the rig is made again
+
         let tilt = r.changers.iter().find(|c| c.name == "Head tilt").unwrap().id;
         r.auto.as_mut().unwrap().locked.push(tilt);
         rig_face(&mut r, &d.layers, d.w, d.h, &FaceOptions::default()).unwrap();
@@ -775,7 +753,7 @@ mod tests {
         assert!(r.auto.as_ref().unwrap().locked.contains(&tilt));
         let z_sliders = r.params.iter().filter(|p| p.name == "Angle Z").count();
         assert!(z_sliders >= 1);
-        // nothing tagged: a clear reason
+
         let mut empty = Rig::default();
         let mut e = Document::new(100, 100);
         add(&mut e, "Layer", None, (10, 10, 50, 50));
@@ -801,7 +779,6 @@ mod tests {
         assert!(shift(&strong) > shift(&weak) * 3.0, "{} vs {}", shift(&strong), shift(&weak));
     }
 
-    /// A body on a 1000 x 1000 page: torso, two arms with hands, two legs, and hair.
     fn body() -> Document {
         let mut d = face();
         add(&mut d, "Torso", Some(Part::Torso), (380, 700, 620, 900));
@@ -826,10 +803,10 @@ mod tests {
             param(&r, n);
         }
         assert_eq!(r.iks.len(), 2, "one arm each");
-        // the head goes with the body now
+
         let body_tilt = r.changers.iter().find(|c| c.name == "Body tilt").unwrap().id;
         assert_eq!(r.changer(head_tilt).unwrap().parent, Some(body_tilt));
-        // the arm swings from its top (the shoulder), the leg from its top
+
         let swing = param(&r, "Arm L");
         let mut v = Values::default();
         v.set(swing, 45.0);
@@ -849,7 +826,7 @@ mod tests {
             ((now[bi][0] - m.verts[bi][0]).hypot(now[bi][1] - m.verts[bi][1]), (now[ti][0] - m.verts[ti][0]).hypot(now[ti][1] - m.verts[ti][1]))
         };
         assert!(bottom_move > 3.0 * top_move.max(1.0), "the hand end swings, the shoulder end hardly: {bottom_move} vs {top_move}");
-        // the right arm swings the other way for the same kind of slider
+
         let rs = param(&r, "Arm R");
         let mut w = Values::default();
         w.set(rs, 45.0);
@@ -857,7 +834,7 @@ mod tests {
         let dx_l = r.deformed(m, &pose).iter().zip(&m.verts).map(|(a, b)| a[0] - b[0]).sum::<f32>();
         let dx_r = r.deformed(mr, &r.pose(&w)).iter().zip(&mr.verts).map(|(a, b)| a[0] - b[0]).sum::<f32>();
         assert!(dx_l * dx_r < 0.0, "mirrored: {dx_l} {dx_r}");
-        // the hand follows an IK slider: moving the target right moves the hand
+
         let (rx, ry) = (param(&r, "Hand L reach X"), param(&r, "Hand L reach Y"));
         let mut u = Values::default();
         u.set(rx, 40.0);
@@ -865,18 +842,18 @@ mod tests {
         let hand = mesh_of(&d, &r, "Hand L");
         let moved = r.deformed(hand, &r.pose(&u)).iter().zip(&hand.verts).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0.0, f32::max);
         assert!(moved > 10.0, "{moved}");
-        // without IK there are no reach sliders
+
         let mut plain = Rig::default();
         rig_body(&mut plain, &d.layers, d.w, d.h, &BodyOptions { ik: false, ..BodyOptions::default() }).unwrap();
         assert!(plain.iks.is_empty() && !plain.params.iter().any(|p| p.name.contains("reach")));
-        // running it again replaces the body and keeps the face
+
         let n = r.changers.len();
         rig_body(&mut r, &d.layers, d.w, d.h, &BodyOptions::default()).unwrap();
         assert_eq!(r.changers.len(), n);
         assert_eq!(r.auto.as_ref().unwrap().groups.len(), 2);
-        // and cleaning keeps it all
+
         assert_eq!(r.clone().sanitized().iks.len(), 2);
-        // nothing tagged: a clear reason
+
         let mut e = Rig::default();
         assert!(rig_body(&mut e, &face().layers, 1000, 1000, &BodyOptions::default()).unwrap_err().contains("Tag the body"));
     }
@@ -905,9 +882,9 @@ mod tests {
         assert!(shift("Hair front", false).abs() > 3.0 * shift("Hair front", true).abs().max(0.5), "the tip swings more than the root");
         let (l, rt) = (shift("Hair side L", false), shift("Hair side R", false));
         assert!(l * rt < 0.0, "the sides swing apart: {l} {rt}");
-        // the hair keeps the head turn: the face rig is still there
+
         assert!(r.params.iter().any(|p| p.name == "Angle X"));
-        // no hair tagged: a reason
+
         let mut e = Rig::default();
         let mut only = Document::new(100, 100);
         add(&mut only, "x", None, (10, 10, 50, 50));
@@ -920,16 +897,16 @@ mod tests {
         let mut r = Rig::default();
         rig_face(&mut r, &d.layers, d.w, d.h, &FaceOptions::default()).unwrap();
         let keys = |n: &str| r.key_points(param(&r, n));
-        // three key points: left, the original drawing in the middle, right
+
         assert_eq!(keys("Angle X"), [-30.0, 0.0, 30.0]);
         assert_eq!(keys("Mouth form"), [-1.0, 0.0, 1.0]);
-        // two key points: the original drawing at the left (closed mouth, brows in their place)
+
         assert_eq!(keys("Mouth open"), [0.0, 1.0]);
         assert_eq!(keys("Brows"), [0.0, 1.0]);
-        // eyes: open is the original drawing, at the right end
+
         assert_eq!(keys("Eyes open"), [0.0, 1.0]);
         assert_eq!(keys("Eyes smile"), [0.0, 1.0], "two key points, the original drawing at the left");
-        // what is drawn on a slider: the ends and the original too, and which points have a saved shape
+
         let ax = param(&r, "Angle X");
         assert_eq!(r.display_points(ax), [-30.0, 0.0, 30.0]);
         assert!(r.key_is_set(ax, 30.0) && r.key_is_set(ax, -30.0) && !r.key_is_set(ax, 0.0), "the original drawing is never 'set'");
@@ -948,7 +925,7 @@ mod tests {
         rig_face(&mut r, &d.layers, d.w, d.h, &FaceOptions::default()).unwrap();
         let ax = param(&r, "Angle X");
         let nose = r.changers.iter().find(|c| c.name == "Turn Nose").unwrap().id;
-        // edit the middle key: the nose is moved at the middle of the slider
+
         r.set_keyform(nose, ax, 0.0, Form::Warp { offsets: vec![[20.0, 0.0]; 4] });
         let first = mesh_of(&d, &r, "Nose").verts[0][0];
         let shift = |r: &Rig| {
@@ -957,11 +934,11 @@ mod tests {
         };
         let at_mid = shift(&r);
         assert!((at_mid - 20.0).abs() < 0.5, "the middle key is editable: {at_mid}");
-        // put it back to the original drawing
+
         r.reset_key(ax, 0.0);
         let back = shift(&r);
         assert!(back.abs() < 0.01, "{back}");
-        // the ends can be removed, the middle one stays (it is the original drawing)
+
         r.remove_key(ax, 30.0);
         assert_eq!(r.key_points(ax), [-30.0, 0.0], "a key point belongs to the slider: it goes for every changer");
         r.remove_key(ax, 0.0);
@@ -988,18 +965,18 @@ mod tests {
         assert!((r.deformed(eye, &r.pose(&v))[0][0] - eye.verts[0][0]).abs() < 1.0, "the eye itself stays");
         v.set(by, 1.0);
         assert!(r.deformed(ball, &r.pose(&v))[0][1] < ball.verts[0][1], "up looks up");
-        // one eyeball slider pair per eye when the eyes are separate
+
         let mut sep = Rig::default();
         rig_face(&mut sep, &d.layers, d.w, d.h, &FaceOptions { together_eyes: false, ..FaceOptions::default() }).unwrap();
         assert!(sep.params.iter().any(|p| p.name == "Eyeball L X") && sep.params.iter().any(|p| p.name == "Eyeball R Y"));
         assert!(sep.pads.iter().any(|p| p.name == "Eyeball L") && sep.pads.iter().any(|p| p.name == "Eyeball R"));
-        // making the rig again does not pile up pads
+
         let n = r.pads.len();
         rig_face(&mut r, &d.layers, d.w, d.h, &FaceOptions::default()).unwrap();
         assert_eq!(r.pads.len(), n);
-        // and cleaning keeps them
+
         assert_eq!(r.clone().sanitized().pads.len(), n);
-        // a pad that points at a slider that is gone is dropped
+
         let mut bad = r.clone();
         bad.pads.push(crate::rig::Pad { name: "x".into(), x: 9999, y: bx });
         assert_eq!(bad.sanitized().pads.len(), n);
@@ -1012,7 +989,7 @@ mod tests {
         rig_face(&mut r, &d.layers, d.w, d.h, &FaceOptions::default()).unwrap();
         let form = param(&r, "Mouth form");
         let m = mesh_of(&d, &r, "Mouth");
-        // the leftmost vertices are the corners of the mouth
+
         let corner = (0..m.verts.len()).min_by(|a, b| m.verts[*a][0].total_cmp(&m.verts[*b][0])).unwrap();
         let mut v = Values::default();
         v.set(form, 1.0);

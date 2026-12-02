@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The New project dialog (templates, print size and DPI, background, guides, rig-ready folders,
-// your own templates) and the Project info window (DPI, notes, tags, guides, autosave).
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Align2, RichText, vec2};
 
@@ -14,7 +11,6 @@ use crate::meta::{Guide, GuidePreset, ProjectMeta, Unit, parse_tags, real_size};
 use crate::theme::*;
 use crate::widgets::{self, section_title};
 
-/// Editing copy for the Project info window.
 pub struct Draft {
     meta: ProjectMeta,
     tags: String,
@@ -35,7 +31,7 @@ pub struct NewState {
 }
 
 fn unit_range(unit: Unit) -> (f32, f32, f32) {
-    // (speed, min, max)
+
     match unit {
         Unit::Px => (10.0, 16.0, files::MAX_SIDE as f32),
         Unit::Mm => (1.0, 1.0, 5000.0),
@@ -289,8 +285,6 @@ impl SeviathApp {
         }
         self.files.new_open = open;
     }
-
-    // ---------- Project info ----------
 
     pub(super) fn open_project_info(&mut self) {
         let m = self.draw.doc.meta.clone();

@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Per-project information saved in the .seviath file: print size (DPI), notes, tags, guide lines
-// and an optional autosave override. It is part of undo, so changing it counts as a change.
-
 use serde::{Deserialize, Serialize};
 
-/// A guide line across the whole canvas.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Guide {
-    /// true = a vertical line at x = `pos`; false = a horizontal line at y = `pos`
+
     pub vertical: bool,
     pub pos: f32,
 }
@@ -15,26 +11,26 @@ pub struct Guide {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectMeta {
-    /// Dots per inch: sets the real-world size and is written into exported files.
+
     pub dpi: u32,
     pub notes: String,
     pub tags: Vec<String>,
     pub autosave_minutes: Option<f32>,
     pub recovery_copies: Option<usize>,
     pub guides: Vec<Guide>,
-    /// How the RGB numbers are meant to look (see colorprofiles.rs).
+
     pub rgb_profile: String,
-    /// The press used for the print preview.
+
     pub cmyk_profile: String,
-    /// How colors that can't be printed are brought in.
+
     pub intent: String,
-    /// Turn the profile into plain sRGB pixels on export instead of embedding it.
+
     pub export_bake: bool,
-    /// The Parts tab says the drawing is tagged and ready for rigging.
+
     pub parts_ready: bool,
-    /// Font files kept inside the project (for text layers).
+
     pub fonts: Vec<crate::fonts::ProjectFont>,
-    /// Sign every export (see signature.rs).
+
     pub auto_sign: crate::signature::AutoSign,
 }
 
@@ -45,7 +41,7 @@ impl Default for ProjectMeta {
 }
 
 impl ProjectMeta {
-    /// Keep every value in a sane range (project files come from outside).
+
     pub fn sanitized(mut self) -> Self {
         self.dpi = self.dpi.clamp(1, 2400);
         self.notes = self.notes.chars().take(4000).collect();
@@ -68,7 +64,6 @@ impl ProjectMeta {
     }
 }
 
-/// Tags typed as "hair, rig, commission" → trimmed, no empties, no repeats, at most 12.
 pub fn parse_tags(text: &str) -> Vec<String> {
     clean_tags(text.split(','))
 }
@@ -97,7 +92,6 @@ pub enum Unit {
 impl Unit {
     pub const ALL: [(Unit, &'static str); 3] = [(Unit::Px, "px"), (Unit::Mm, "mm"), (Unit::Inch, "inch")];
 
-    /// How many of this unit make `px` pixels at `dpi`.
     pub fn from_px(self, px: f32, dpi: u32) -> f32 {
         let d = dpi.max(1) as f32;
         match self {
@@ -117,7 +111,6 @@ impl Unit {
     }
 }
 
-/// "21.0 × 29.7 cm (8.27 × 11.69 in)" for a canvas at some DPI.
 pub fn real_size(w: u32, h: u32, dpi: u32) -> String {
     let (iw, ih) = (Unit::Inch.from_px(w as f32, dpi), Unit::Inch.from_px(h as f32, dpi));
     let (cw, ch) = (iw * 2.54, ih * 2.54);
@@ -175,7 +168,7 @@ mod tests {
 
     #[test]
     fn units_convert_both_ways() {
-        // A4 at 300 dpi is 2480 x 3508 px
+
         assert_eq!(Unit::Mm.to_px(210.0, 300).round(), 2480.0);
         assert_eq!(Unit::Mm.to_px(297.0, 300).round(), 3508.0);
         assert!((Unit::Inch.from_px(3000.0, 300) - 10.0).abs() < 1e-4);

@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Layer effects and adjustment layers: both are non-destructive. Effects (drop shadow, glow,
-// outline, color overlay, gradient overlay) are kept on the layer and drawn when the picture is put
-// together, so the paint underneath is never touched. An adjustment layer applies one of the
-// color filters (hue / saturation, brightness, levels, curves, invert, posterize, threshold) to
-// everything below it in the same folder.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -14,8 +8,6 @@ use crate::doc::Blend;
 use crate::filters::{self, Params};
 use crate::gradient::{Gradient, Stop};
 
-/// The farthest an effect may reach from the paint (pixels). Smaller than a tile, so a tile only
-/// ever needs its eight neighbours.
 pub const MAX_REACH: usize = 200;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -55,7 +47,6 @@ impl Effect {
         }
     }
 
-    /// The effects you can add, with their starting values.
     pub fn presets() -> Vec<Effect> {
         let e = |kind| Effect { on: true, kind };
         vec![
@@ -68,12 +59,10 @@ impl Effect {
     }
 }
 
-/// True when something is switched on.
 pub fn any_on(fx: &[Effect]) -> bool {
     fx.iter().any(|e| e.on)
 }
 
-/// How far (pixels) the effects reach beyond the paint.
 pub fn reach(fx: &[Effect]) -> usize {
     fx.iter()
         .filter(|e| e.on)
@@ -104,7 +93,6 @@ fn under(out: &mut [Px], plane: &[f32], color: [u8; 3], opacity: f32) {
     }
 }
 
-/// Squared distance transform of one line (Felzenszwalb).
 fn edt_line(f: &[f32], d: &mut [f32], v: &mut [usize], z: &mut [f32]) {
     const INF: f32 = 1e9;
     let n = f.len();
@@ -137,7 +125,6 @@ fn edt_line(f: &[f32], d: &mut [f32], v: &mut [usize], z: &mut [f32]) {
     }
 }
 
-/// Distance (pixels) from every pixel to the nearest pixel where `feature` is true.
 pub(crate) fn distance_to(feature: &[bool], n: usize) -> Vec<f32> {
     const INF: f32 = 1e9;
     let mut g: Vec<f32> = feature.iter().map(|&b| if b { 0.0 } else { INF }).collect();
@@ -190,14 +177,11 @@ fn soft(plane: Vec<f32>, n: usize, blur: f32, spread: f32) -> Vec<f32> {
     p
 }
 
-/// How much of a pixel the outline covers: `band` = width, `outside` = the band lies outside the paint.
 fn band(alpha: &[f32], n: usize, width: f32, outside: bool) -> Vec<f32> {
     let feature: Vec<bool> = alpha.iter().map(|&a| if outside { a >= 0.5 } else { a < 0.5 }).collect();
     distance_to(&feature, n).into_iter().map(|d| (width - d + 1.0).clamp(0.0, 1.0)).collect()
 }
 
-/// Draw the effects of one layer. `src` is the layer's own pixels in an `n`×`n` square whose top left
-/// is at document pixel `origin`; the result has the same size.
 pub fn render(fx: &[Effect], src: &[Px], n: usize, origin: (i32, i32), doc: (u32, u32)) -> Vec<Px> {
     let alpha: Vec<f32> = src.iter().map(|p| p[3]).collect();
     let mut out = vec![CLEAR; n * n];
@@ -227,7 +211,7 @@ pub fn render(fx: &[Effect], src: &[Px], n: usize, origin: (i32, i32), doc: (u32
             FxKind::Color { .. } | FxKind::Gradient { .. } => over_layer.push((&e.kind, Vec::new())),
         }
     }
-    // overlays and inside outlines change the paint itself
+
     for (kind, cover) in over_layer {
         match kind {
             FxKind::Color { color, opacity } => tint(&mut layer, color_of(*color), *opacity, |_| 1.0),
@@ -270,7 +254,6 @@ fn color_of(c: [u8; 3]) -> [f32; 3] {
     [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0]
 }
 
-/// Mix a color into the paint (only where there is paint), `cover(i)` = how much of pixel `i`.
 fn tint(layer: &mut [Px], color: [f32; 3], opacity: f32, cover: impl Fn(usize) -> f32) {
     for (i, p) in layer.iter_mut().enumerate() {
         let a = p[3];
@@ -286,14 +269,12 @@ fn tint(layer: &mut [Px], color: [f32; 3], opacity: f32, cover: impl Fn(usize) -
     }
 }
 
-/// Ranges the sliders allow; loaded files are held to the same limits.
 pub const SHADOW_OFFSET: f32 = 100.0;
 pub const SHADOW_BLUR: f32 = 60.0;
 pub const GLOW_SIZE: f32 = 100.0;
 pub const OUTLINE_WIDTH: f32 = 60.0;
 pub const MAX_EFFECTS: usize = 12;
 
-/// Effects from a file with every number brought into range.
 pub fn sanitize(fx: Vec<Effect>) -> Vec<Effect> {
     let f = |v: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { lo };
     fx.into_iter()
@@ -327,9 +308,6 @@ pub fn sanitize(fx: Vec<Effect>) -> Vec<Effect> {
         .collect()
 }
 
-// ---------- adjustment layers ----------
-
-/// The color filters that look at one pixel at a time, so they work on any tile on their own.
 pub const ADJUSTMENTS: [&str; 7] = ["hsl", "brightness", "levels", "curves", "invert", "posterize", "threshold"];
 
 #[derive(Clone, PartialEq, Debug)]
@@ -385,7 +363,6 @@ impl Adjust {
         Some(a)
     }
 
-    /// Change the colors of `px` (a premultiplied tile or any run of pixels) by `opacity` (0..1).
     pub fn apply(&self, px: &mut [Px], width: usize, opacity: f32) {
         let height = px.len() / width.max(1);
         let mut img = image::RgbaImage::new(width as u32, height as u32);
@@ -459,7 +436,7 @@ mod tests {
         let row: Vec<f32> = (20..30).map(|x| o[40 * N + x][3]).collect();
         let full = row.iter().filter(|a| **a > 0.99).count();
         assert_eq!(full, 4, "a four pixel outline: {row:?}");
-        // inside: the paint keeps its size and gets a colored rim
+
         let i = render(&fx(FxKind::Outline { color: [0, 0, 255], opacity: 1.0, width: 3.0, place: Place::Inside }), &src, N, (0, 0), (96, 96));
         assert_eq!(i[40 * N + 29][3], 0.0, "nothing grows outside");
         assert!(i[40 * N + 31][2] > 0.99 && i[40 * N + 31][0] < 0.01, "blue rim inside");
@@ -507,8 +484,6 @@ mod tests {
         assert!(Adjust::from_json(&AdjustJson { id: "oil".into(), v: BTreeMap::new(), colors: BTreeMap::new(), curve: vec![] }).is_none());
     }
 
-    // ---------- in a whole document ----------
-
     use crate::doc::{Document, LayerKind, TILE};
     use eframe::egui::Color32;
 
@@ -538,7 +513,7 @@ mod tests {
         assert_eq!(px(&d, 240, 120), [1.0, 0.0, 0.0, 1.0], "the paint is still red on top");
         assert_eq!(d.layers[0].tiles.len(), 1, "no paint was added to the layer");
         assert!(d.layers[0].tiles[&(0, 0)][120 * TILE + 250 - 1] == Color32::from_rgb(255, 0, 0));
-        // changing a tile redraws its neighbours, because effects reach over the border
+
         d.mark_tile_dirty((0, 0));
         let mut keys = d.take_dirty();
         keys.sort();

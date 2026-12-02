@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Layout menu: switch workspaces, keep your own, share them as files, show or hide panels.
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, RichText, Ui};
 

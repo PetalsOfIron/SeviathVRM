@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Where the panels of the Draw tab are: docked on the left or right, floating over the canvas, in their own
-// window (for a second monitor) or hidden. A layout can be saved as a named workspace, switched with one
-// click, exported to a file and imported again.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -12,9 +8,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Docked,
-    /// A window over the canvas.
+
     Floating,
-    /// Its own window of the computer (can be moved to another screen).
+
     Window,
     Hidden,
 }
@@ -62,7 +58,7 @@ impl PanelId {
 pub struct PanelState {
     pub mode: Mode,
     pub side: Side,
-    /// Position in its column (small numbers first).
+
     pub order: i32,
     pub pos: [f32; 2],
     pub size: [f32; 2],
@@ -102,14 +98,12 @@ impl Layout {
         self.panels.entry(id).or_default().mode = mode;
     }
 
-    /// The docked panels of a side, top to bottom.
     pub fn column(&self, side: Side) -> Vec<PanelId> {
         let mut v: Vec<(i32, PanelId)> = PanelId::ALL.iter().filter(|id| self.get(**id).mode == Mode::Docked && self.get(**id).side == side).map(|id| (self.get(*id).order, *id)).collect();
         v.sort();
         v.into_iter().map(|x| x.1).collect()
     }
 
-    /// Dock a panel at the bottom of a side.
     pub fn dock(&mut self, id: PanelId, side: Side) {
         let last = self.column(side).iter().filter(|o| **o != id).map(|o| self.get(*o).order).max().map(|m| m + 1).unwrap_or(0);
         let p = self.panels.entry(id).or_default();
@@ -118,7 +112,6 @@ impl Layout {
         p.order = last;
     }
 
-    /// Move a docked panel one place up (-1) or down (+1) in its column.
     pub fn nudge(&mut self, id: PanelId, d: i32) {
         let side = self.get(id).side;
         let mut col = self.column(side);
@@ -142,7 +135,6 @@ impl Layout {
         }
     }
 
-    /// Files come from outside: keep every number sane.
     pub fn sanitized(mut self) -> Self {
         let fix = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
         self.left_w = fix(self.left_w, 200.0, 700.0, 270.0);
@@ -160,7 +152,6 @@ impl Layout {
     }
 }
 
-/// The ready-made workspaces.
 pub fn builtin() -> Vec<(&'static str, Layout)> {
     let drawing = Layout::default();
     let mut focus = Layout::default();
@@ -172,12 +163,11 @@ pub fn builtin() -> Vec<(&'static str, Layout)> {
     compact.right_w = 250.0;
     compact.left_w = 240.0;
     let mut paint = Layout::default();
-    // brush on the left, a tall sub view floating for references
+
     paint.panels.insert(PanelId::SubView, PanelState { mode: Mode::Floating, pos: [140.0, 90.0], size: [380.0, 380.0], ..PanelState::default() });
     vec![("Drawing", drawing), ("Compact", compact), ("Reference floating", paint), ("Focus", focus)]
 }
 
-/// Workspaces you saved, the working layout and which workspace it came from.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Layouts {
@@ -207,7 +197,6 @@ impl Layouts {
         builtin().iter().any(|b| b.0 == name)
     }
 
-    /// Does the working layout still match the workspace it was started from?
     pub fn changed(&self) -> bool {
         self.find(&self.active).is_none_or(|l| l != self.working)
     }
@@ -223,7 +212,6 @@ impl Layouts {
         }
     }
 
-    /// Keep the working layout under a name (it can't be the name of a ready-made one).
     pub fn save_as(&mut self, name: &str) -> Result<(), String> {
         let name: String = name.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(40).collect();
         if name.is_empty() {
@@ -266,8 +254,6 @@ impl Layouts {
     }
 }
 
-// ---------- files ----------
-
 fn store_path() -> PathBuf {
     if cfg!(test) {
         return std::env::temp_dir().join(format!("seviath_layouts_{}.json", std::process::id()));
@@ -290,7 +276,6 @@ pub fn save(l: &Layouts) {
     }
 }
 
-/// One workspace as a file you can share.
 pub fn export(path: &Path, name: &str, layout: &Layout) -> Result<(), String> {
     let file = serde_json::json!({ "format": "seviath-workspace", "name": name, "layout": layout });
     std::fs::write(path, serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?).map_err(|e| format!("Couldn't save: {e}"))
@@ -329,7 +314,7 @@ mod tests {
         assert_eq!(l.column(Side::Right), [PanelId::Color, PanelId::SubView]);
         l.nudge(PanelId::Layers, -1);
         assert_eq!(l.column(Side::Left), [PanelId::Layers, PanelId::Brush]);
-        l.nudge(PanelId::Layers, -1); // already first: nothing
+        l.nudge(PanelId::Layers, -1);
         assert_eq!(l.column(Side::Left), [PanelId::Layers, PanelId::Brush]);
         l.set_mode(PanelId::Color, Mode::Floating);
         l.set_mode(PanelId::SubView, Mode::Window);

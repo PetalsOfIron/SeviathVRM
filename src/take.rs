@@ -1,26 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// An animation made by hand: the poses of the bones are set at some frames (keys) and the frames between are worked out, a straight line from key to key.
-// A take is played in the 3D tab and saved in the game files next to the ready animations. Nothing here knows about the screen.
-
 use std::collections::BTreeMap;
 
 use crate::rig3d::{Pose, Rig3};
 
-/// An animation: what every bone and the whole figure do, at which frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Take {
     pub name: String,
     pub fps: f32,
-    /// How many frames it lasts (the last frame is `frames`, the first is 0).
+
     pub frames: usize,
     pub looping: bool,
-    /// For every bone: the turn (x, y, z in degrees) at the frames that have a key.
+
     pub keys: Vec<BTreeMap<usize, [f32; 3]>>,
-    /// The move of the whole figure (metres) at the frames that have a key.
+
     pub moves: BTreeMap<usize, [f32; 3]>,
 }
 
-/// A whole animation as poses, one for every frame: what a file is made from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Anim {
     pub name: String,
@@ -33,7 +28,6 @@ impl Take {
         Take { name: name.to_owned(), fps: 30.0, frames: 30, looping: false, keys: vec![BTreeMap::new(); bones], moves: BTreeMap::new() }
     }
 
-    /// The bones can change in number (a bone was added or taken away): the keys of the new bones are empty.
     pub fn fit(&mut self, bones: usize) {
         self.keys.resize(bones, BTreeMap::new());
     }
@@ -63,7 +57,6 @@ impl Take {
         self.keys.get(bone).is_some_and(|k| k.contains_key(&frame))
     }
 
-    /// Does any bone or the figure have a key at this frame.
     pub fn any_key_at(&self, frame: usize) -> bool {
         self.moves.contains_key(&frame) || self.keys.iter().any(|k| k.contains_key(&frame))
     }
@@ -89,18 +82,15 @@ impl Take {
         }
     }
 
-    /// The pose at a frame (a place between two frames works too). A bone with no key stands still.
     pub fn pose_at(&self, frame: f32) -> Pose {
         let frame = frame.clamp(0.0, self.frames as f32);
         Pose { rot: self.keys.iter().map(|k| Self::at(k, frame).unwrap_or([0.0; 3])).collect(), offset: Self::at(&self.moves, frame).unwrap_or([0.0; 3]) }
     }
 
-    /// Every frame as a pose, for a file.
     pub fn bake(&self) -> Anim {
         Anim { name: self.name.clone(), fps: self.fps, poses: (0..=self.frames).map(|f| self.pose_at(f as f32)).collect() }
     }
 
-    /// The bones were taken away or changed: keep the keys of the bones that are still there, by their names. `old` has the names the keys were made for.
     pub fn remap(&mut self, old: &[String], new: &Rig3) {
         let mut keys = vec![BTreeMap::new(); new.bones.len()];
         for (i, b) in new.bones.iter().enumerate() {
@@ -114,7 +104,6 @@ impl Take {
     }
 }
 
-/// The ready animations of a rig as poses (the bones need the names of a person to move).
 pub fn anims_from_clips(rig: &Rig3, clips: &[crate::motion::Clip], fps: f32) -> Vec<Anim> {
     let relative = crate::meshfile::arms_hang_down(rig);
     clips.iter().map(|c| Anim { name: c.name.clone(), fps, poses: c.frames(fps).iter().map(|f| Pose::from_frame(rig, f, relative)).collect() }).filter(|a| !a.poses.is_empty()).collect()

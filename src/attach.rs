@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Parts that are put on a base as geometry, with numbers you change (the variables of the mesh, not of the texture): horns, wings, a tail, ears. How many,
-// how big, how curled, how far apart, and where on the body. Every part is built from the same strokes as the mesh brushes (`meshbrush.rs`) along curves that
-// are worked out from the size of the base: the head is the top of it, the shoulder blades are at three quarters of its height, the back is where the body
-// ends behind. The numbers are shares of the height, so the same numbers fit a tall ogre and a small pixie.
-
 use crate::assetview::AssetMesh;
 use crate::meshbrush::{self, Brush, Built, Kind, Spot};
 
@@ -13,7 +8,7 @@ pub enum Part {
     Wings,
     Tail,
     Ears,
-    /// A plume: feathers in a fan.
+
     Feathers,
 }
 
@@ -30,7 +25,6 @@ impl Part {
         }
     }
 
-    /// Ready shapes of a part: a name and the numbers (change them afterwards like any others).
     pub fn presets(self) -> Vec<(&'static str, Params)> {
         let d = self.defaults();
         match self {
@@ -66,7 +60,6 @@ impl Part {
         }
     }
 
-    /// The first numbers of a part.
     pub fn defaults(self) -> Params {
         match self {
             Part::Horns => Params { count: 1, size: 1.0, thick: 1.0, curl: 0.5, spread: 25.0, up: 0.0, back: 0.0, apart: 1.0, middle: false },
@@ -78,33 +71,31 @@ impl Part {
     }
 }
 
-/// The numbers of a part.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
-    /// How many on each side (horns), how many feathers on each wing.
+
     pub count: usize,
-    /// The size as a multiplier of the usual size.
+
     pub size: f32,
-    /// How thick (horns, tail) or how wide (feathers, ears), as a multiplier.
+
     pub thick: f32,
-    /// How much it bends, from -1 to 1 (towards the back or the front, up or down).
+
     pub curl: f32,
-    /// The angle it stands out from the body, in degrees (horns, ears), or how far the wings are raised.
+
     pub spread: f32,
-    /// Moved up and moved back, as shares of the height.
+
     pub up: f32,
     pub back: f32,
-    /// How far from the middle, as a multiplier.
+
     pub apart: f32,
-    /// One horn in the middle (a unicorn) instead of a pair.
+
     pub middle: bool,
 }
 
-/// Where the parts go on a base, worked out from its size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Anchors {
     pub height: f32,
-    /// The middle of the body (x), the top of the head, the depth (z) of the middle of the head, and of the back at the shoulder blades and at the hips.
+
     pub cx: f32,
     pub head_top: f32,
     pub head_z: f32,
@@ -125,7 +116,7 @@ impl Anchors {
                 }
             }
         };
-        // the middle of the body in x: the legs and the trunk
+
         let (mut sx, mut n) = (0.0f64, 0u32);
         band(0.4, 0.8, &mut |v| {
             if v[0].abs() < 0.2 * h {
@@ -176,7 +167,6 @@ fn unit(a: V3) -> V3 {
     mul(a, 1.0 / l)
 }
 
-/// Turn a direction about an axis (Rodrigues).
 fn turn(d: V3, axis: V3, angle: f32) -> V3 {
     let (s, c) = angle.sin_cos();
     let k = axis;
@@ -184,7 +174,6 @@ fn turn(d: V3, axis: V3, angle: f32) -> V3 {
     add(add(mul(d, c), mul(cross(k, d), s)), mul(k, kd * (1.0 - c)))
 }
 
-/// A curve from a start, going in a direction, that bends about an axis as it goes: the spots are along it, and they all face the axis.
 fn arc(start: V3, dir: V3, length: f32, axis: V3, bend: f32, steps: usize) -> Vec<Spot> {
     let mut p = start;
     let mut out = vec![Spot { p, n: axis }];
@@ -212,7 +201,6 @@ fn join(parts: Vec<Built>) -> Built {
     out
 }
 
-/// The geometry of a part (one piece of geometry, with texture coordinates inside one cell: v from the root to the tip).
 pub fn build(part: Part, p: &Params, a: &Anchors) -> Option<Built> {
     let h = a.height;
     let mut pieces: Vec<Built> = Vec::new();
@@ -224,14 +212,14 @@ pub fn build(part: Part, p: &Params, a: &Anchors) -> Option<Built> {
             let n = p.count.clamp(1, 4);
             for s in if p.middle { vec![0.0f32] } else { side_signs.to_vec() } {
                 for i in 0..n {
-                    // the roots stand in a row on the top of the head, the outer ones lower and further out
+
                     let k = if n == 1 { 0.0 } else { i as f32 / (n - 1) as f32 };
                     let x = a.cx + s * (0.03 + 0.03 * k) * h * p.apart * if p.middle { 0.0 } else { 1.0 };
                     let start = [x, a.head_top - (0.02 + 0.03 * k) * h + p.up * h, a.head_z - 0.02 * h - p.back * h];
                     let ang = p.spread.to_radians() * (1.0 + 0.4 * k);
                     let dir = [s * ang.sin(), ang.cos(), if p.middle { 0.35 } else { -0.2 }];
                     let axis = [0.0, 0.0, 1.0f32];
-                    // bending about z makes a horn curve in or out; the sign of the side makes both curve the same way
+
                     let len = 0.12 * h * p.size * (1.0 - 0.25 * k);
                     let spots = arc(start, dir, len, [0.0, 0.0, -s * axis[2]], p.curl * 1.6, 10);
                     pieces.extend(stroke(Kind::Rope, 0.018 * h * p.thick, 1.0, &spots, [0; 3], [0; 3]));
@@ -248,7 +236,7 @@ pub fn build(part: Part, p: &Params, a: &Anchors) -> Option<Built> {
             }
         }
         Part::Feathers => {
-            // a plume on the back of the head: the feathers fan out in the plane of sideways and up-and-back
+
             let n = p.count.clamp(1, 24);
             let v = unit([0.0, 1.0, -0.5]);
             let u = [1.0f32, 0.0, 0.0];
@@ -274,13 +262,13 @@ pub fn build(part: Part, p: &Params, a: &Anchors) -> Option<Built> {
             let lift = p.spread.to_radians();
             for s in side_signs {
                 let u = [s, 0.0, 0.0];
-                // the wing stands out sideways, up and back
+
                 let v = unit([0.0, lift.sin(), -lift.cos().max(0.2)]);
                 let normal = unit(cross(u, v));
                 let root = [a.cx + s * 0.03 * h * p.apart, a.floor + 0.76 * h + p.up * h, a.back_shoulder_z - 0.01 * h - p.back * h];
                 for i in 0..n {
                     let t = i as f32 / (n - 1) as f32;
-                    // the feathers fan from straight up (the first) to straight out (the last)
+
                     let phi = std::f32::consts::FRAC_PI_2 * (0.1 + 0.9 * t);
                     let dir = add(mul(u, phi.sin()), mul(v, phi.cos()));
                     let len = 0.45 * h * p.size * (0.55 + 0.45 * (1.0 - (t - 0.55).abs() * 1.4).clamp(0.0, 1.0));
@@ -295,15 +283,12 @@ pub fn build(part: Part, p: &Params, a: &Anchors) -> Option<Built> {
     (!b.tris.is_empty()).then_some(b)
 }
 
-/// A chain of bones for a part: a name, and the joints from the root to the end.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RigChain {
     pub name: String,
     pub joints: Vec<[f32; 3]>,
 }
 
-/// The bones of a part that moves: a tail has a chain along it (it swings), a wing has a chain along its span on each side (it flaps and folds). Parts that stay
-/// still (horns, ears, feathers) have none.
 pub fn rigging(part: Part, p: &Params, a: &Anchors) -> Vec<RigChain> {
     let h = a.height;
     match part {
@@ -320,7 +305,7 @@ pub fn rigging(part: Part, p: &Params, a: &Anchors) -> Vec<RigChain> {
                 .into_iter()
                 .map(|(side, s)| {
                     let root = [a.cx + s * 0.03 * h * p.apart, a.floor + 0.76 * h + p.up * h, a.back_shoulder_z - 0.01 * h - p.back * h];
-                    // along the span: out to the side, a little up and back
+
                     let lift = p.spread.to_radians();
                     let dir = unit([s * 1.0, lift.sin() * 0.3, -lift.cos().max(0.2) * 0.25]);
                     RigChain { name: format!("wing_{side}"), joints: (0..=3).map(|k| add(root, mul(dir, span * k as f32 / 3.0))).collect() }
@@ -335,7 +320,6 @@ pub fn rigging(part: Part, p: &Params, a: &Anchors) -> Vec<RigChain> {
 mod tests {
     use super::*;
 
-    /// A person of 1.8 metres: a trunk and a head, as points and triangles.
     fn person() -> AssetMesh {
         let mut verts = Vec::new();
         for yi in 0..=36 {
@@ -364,7 +348,7 @@ mod tests {
         let one = build(Part::Horns, &Part::Horns.defaults(), &a).unwrap();
         let three = build(Part::Horns, &Params { count: 3, ..Part::Horns.defaults() }, &a).unwrap();
         assert!(three.verts.len() > one.verts.len() * 2);
-        // both sides, above the head
+
         assert!(one.verts.iter().any(|v| v[0] > 0.02) && one.verts.iter().any(|v| v[0] < -0.02));
         assert!(one.verts.iter().all(|v| v[1] > 1.6), "the horns are on the head");
         let big = build(Part::Horns, &Params { size: 2.0, ..Part::Horns.defaults() }, &a).unwrap();

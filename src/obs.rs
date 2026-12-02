@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Remote control of OBS Studio (obs-websocket 5, which is part of OBS since version 28): switch the scene, start and stop the stream
-// and the recording, from a hotkey or a button. The program talks to OBS on this computer (or another one on the network) over a
-// WebSocket; the password is the one set in OBS under Tools, WebSocket Server Settings. Nothing is sent anywhere else.
-
 use std::net::TcpStream;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -28,7 +24,7 @@ pub struct ObsState {
     pub current: Option<String>,
     pub streaming: bool,
     pub recording: bool,
-    /// OBS's virtual camera is on (the camera other programs such as Discord, Zoom or a browser can pick).
+
     pub virtualcam: bool,
 }
 
@@ -40,7 +36,7 @@ pub enum Cmd {
     ToggleStream,
     StartRecord,
     StopRecord,
-    /// Make a scene with the model (and a background colour behind it) and show it.
+
     SetupModel { url: String, width: u32, height: u32, background: [u8; 3] },
     StartVirtualCam,
     StopVirtualCam,
@@ -68,7 +64,6 @@ pub fn b64(bytes: &[u8]) -> String {
     out
 }
 
-/// The answer OBS wants to the challenge it sent: base64 of the SHA-256 of (base64 of the SHA-256 of password and salt) and the challenge.
 pub fn authentication(password: &str, salt: &str, challenge: &str) -> String {
     let secret = b64(&Sha256::digest(format!("{password}{salt}").as_bytes()));
     b64(&Sha256::digest(format!("{secret}{challenge}").as_bytes()))
@@ -84,7 +79,6 @@ fn request(ws: &mut Socket, kind: &str, id: &str, data: Value) -> Result<(), Str
     send(ws, json!({"op": 6, "d": {"requestType": kind, "requestId": id, "requestData": data}}))
 }
 
-/// Read one message; None when nothing came within the wait.
 fn read(ws: &mut Socket) -> Result<Option<Value>, String> {
     match ws.read() {
         Ok(Message::Text(t)) => Ok(serde_json::from_str(t.as_ref()).ok()),
@@ -95,13 +89,10 @@ fn read(ws: &mut Socket) -> Result<Option<Value>, String> {
     }
 }
 
-/// The name of the scene made for the model.
 pub const MODEL_SCENE: &str = "SeviathStudio";
 
-/// One batch of requests, run in order: a scene, a colour behind, the model as a browser source, then that scene is shown and the virtual
-/// camera started. A part that is there already (the scene, the sources) is only updated; one that fails does not stop the rest.
 pub fn setup_batch(url: &str, width: u32, height: u32, background: [u8; 3]) -> Value {
-    // OBS colours are 0xAABBGGRR
+
     let abgr = 0xFF00_0000u32 | (background[2] as u32) << 16 | (background[1] as u32) << 8 | background[0] as u32;
     let bg_settings = json!({ "color": abgr, "width": width, "height": height });
     let css = "body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }";
@@ -117,7 +108,6 @@ pub fn setup_batch(url: &str, width: u32, height: u32, background: [u8; 3]) -> V
     ] } })
 }
 
-/// Where OBS Studio is installed on this computer (the program file), if it is.
 pub fn find_install() -> Option<std::path::PathBuf> {
     let mut roots: Vec<std::path::PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|k| std::env::var_os(k)).map(std::path::PathBuf::from).collect();
     roots.push("C:\\Program Files".into());
@@ -128,7 +118,6 @@ pub fn find_install_in(roots: &[std::path::PathBuf]) -> Option<std::path::PathBu
     roots.iter().map(|r| r.join("obs-studio").join("bin").join("64bit").join("obs64.exe")).find(|p| p.exists())
 }
 
-/// What OBS says about its own WebSocket server: whether it is on, its port, and the password (None when it asks for none).
 #[derive(Clone, PartialEq, Debug)]
 pub struct WebsocketConfig {
     pub enabled: bool,
@@ -136,7 +125,6 @@ pub struct WebsocketConfig {
     pub password: Option<String>,
 }
 
-/// Read the settings of the WebSocket server from the folder `obs-studio` in the application data. None when there is no file.
 pub fn read_websocket_config(config_dir: &std::path::Path) -> Option<WebsocketConfig> {
     let text = std::fs::read_to_string(config_dir.join("plugin_config").join("obs-websocket").join("config.json")).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
@@ -148,12 +136,10 @@ pub fn read_websocket_config(config_dir: &std::path::Path) -> Option<WebsocketCo
     })
 }
 
-/// The folder of OBS's settings of the user (`%APPDATA%/obs-studio`).
 pub fn user_config_dir() -> Option<std::path::PathBuf> {
     std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("obs-studio"))
 }
 
-/// Looks every few seconds whether OBS is running, in a thread of its own (asking Windows takes a moment).
 pub struct Watcher {
     running: Arc<std::sync::atomic::AtomicBool>,
     stop: Arc<std::sync::atomic::AtomicBool>,
@@ -190,7 +176,6 @@ impl Drop for Watcher {
     }
 }
 
-/// Start OBS (it must be started from its own folder). Returns at once.
 pub fn launch(exe: &std::path::Path) -> Result<(), String> {
     let dir = exe.parent().ok_or("OBS has no folder?")?;
     let mut cmd = std::process::Command::new(exe);
@@ -198,13 +183,12 @@ pub fn launch(exe: &std::path::Path) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // not as a child of this program's window
+
         cmd.creation_flags(0x0000_0008);
     }
     cmd.spawn().map(|_| ()).map_err(|e| format!("Could not start OBS: {e}"))
 }
 
-/// Is OBS running now? (Its settings are only read when it starts, and written when it closes.)
 pub fn is_running() -> bool {
     let mut cmd = std::process::Command::new("tasklist");
     cmd.args(["/FI", "IMAGENAME eq obs64.exe", "/NH"]);
@@ -216,8 +200,6 @@ pub fn is_running() -> bool {
     cmd.output().map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("obs64.exe")).unwrap_or(false)
 }
 
-/// Switch the WebSocket server of OBS on with this password, by writing its settings file (`config_dir` is the folder `obs-studio` in
-/// the user's application data). The old file is kept next to it. OBS must not be running.
 pub fn enable_websocket(config_dir: &std::path::Path, password: &str) -> Result<std::path::PathBuf, String> {
     let folder = config_dir.join("plugin_config").join("obs-websocket");
     std::fs::create_dir_all(&folder).map_err(|e| format!("Could not make {}: {e}", folder.display()))?;
@@ -230,8 +212,6 @@ pub fn enable_websocket(config_dir: &std::path::Path, password: &str) -> Result<
     Ok(file)
 }
 
-/// A password for OBS (letters and numbers), made from the clock and the process, not guessable by a program on the network, and not
-/// something worth remembering: the program keeps it for this session.
 pub fn make_password() -> String {
     let mut h = Sha256::new();
     h.update(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0).to_le_bytes());
@@ -384,11 +364,10 @@ mod tests {
         assert_eq!(b64(b"fo"), "Zm8=");
         assert_eq!(b64(b"foo"), "Zm9v");
         assert_eq!(b64(b"foobar"), "Zm9vYmFy");
-        // the example of the obs-websocket protocol document
+
         assert_eq!(authentication("supersecretpassword", "lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=", "+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY="), "1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4=");
     }
 
-    /// A little OBS: says hello with a password challenge, checks the answer, lists two scenes and obeys scene changes and stream starts.
     fn fake_obs(listener: TcpListener, password: &'static str, seen: Arc<Mutex<Vec<String>>>) {
         std::thread::spawn(move || {
             let Ok((stream, _)) = listener.accept() else { return };
@@ -478,7 +457,7 @@ mod tests {
         let batch = seen.lock().unwrap().iter().find(|l| l.starts_with("batch")).cloned().expect("one batch was sent");
         assert_eq!(batch, "batch CreateScene,CreateInput,SetInputSettings,CreateInput,SetInputSettings,SetCurrentProgramScene,StartVirtualCam");
         drop(obs);
-        // what is in the batch: the browser source with the address, and the colour as OBS writes it (0xAABBGGRR)
+
         let b = setup_batch("http://localhost:8765/", 1280, 720, [0, 177, 64]);
         let reqs = b["d"]["requests"].as_array().unwrap();
         assert_eq!(reqs[3]["requestData"]["inputKind"], "browser_source");
@@ -496,7 +475,7 @@ mod tests {
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::write(&exe, b"x").unwrap();
         assert_eq!(find_install_in(&[std::path::PathBuf::from("nowhere"), dir.clone()]), Some(exe));
-        // the settings of OBS: an old file is kept, the new one has the server on and the password in it
+
         let cfg = dir.join("config");
         let folder = cfg.join("plugin_config").join("obs-websocket");
         std::fs::create_dir_all(&folder).unwrap();
@@ -505,8 +484,7 @@ mod tests {
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!((v["server_enabled"].as_bool(), v["server_password"].as_str(), v["server_port"].as_u64(), v["auth_required"].as_bool()), (Some(true), Some("pw12345"), Some(4455), Some(true)));
         assert_eq!(std::fs::read_to_string(folder.join("config.json.before-seviath")).unwrap(), "{\"server_enabled\": false}");
-        // passwords are different every time and plain letters and numbers
-        // what OBS says about its own server is read back: with a password, without one, and nothing when there is no file
+
         assert_eq!(read_websocket_config(&cfg), Some(WebsocketConfig { enabled: true, port: 4455, password: Some("pw12345".into()) }));
         std::fs::write(folder.join("config.json"), "{\"server_enabled\": true, \"server_port\": 4466, \"auth_required\": false}").unwrap();
         assert_eq!(read_websocket_config(&cfg), Some(WebsocketConfig { enabled: true, port: 4466, password: None }));
@@ -525,7 +503,7 @@ mod tests {
         let obs = Obs::connect("127.0.0.1", port, "nope");
         let s = wait(&obs, |s| matches!(s.status, Status::Failed(_)));
         assert!(matches!(&s.status, Status::Failed(m) if m.contains("password")), "{:?}", s.status);
-        // nothing listens there
+
         let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let obs = Obs::connect("127.0.0.1", free, "");
         let s = wait(&obs, |s| matches!(s.status, Status::Failed(_)));

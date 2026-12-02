@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Seviath Link: a small web address on this computer that other programs can call to make something happen here. A Stream Deck button,
-// a Touch Portal button or any program that can open a web address (or an OBS hotkey script) calls `/trigger/<name>`; a game can send
-// its state: Counter-Strike 2 posts what is going on to `/gsi` and Link turns changes into events (`cs2.kill`, `cs2.death`,
-// `cs2.round_live`, `cs2.bomb_planted`). Every call becomes an input named `Link: <name>` that a hotkey binding can use, like a key or a
-// MIDI note. Only this computer can call it (localhost), and it only makes inputs: it cannot read or change anything else.
-
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,7 +13,6 @@ const MAX_BODY: usize = 256 * 1024;
 
 const HELP: &str = "SeviathStudio Link\n\nGET or POST /trigger/<name>   an input named Link: <name> is pressed and let go\nGET or POST /press/<name>     pressed\nGET or POST /release/<name>   let go\nPOST /gsi                     Counter-Strike 2 game state (events cs2.kill, cs2.death, cs2.round_<phase>, cs2.bomb_<state>)\n";
 
-/// What CS2 told us last, to see what changed.
 #[derive(Default, Clone, PartialEq, Debug)]
 pub struct Cs2 {
     health: Option<i64>,
@@ -28,7 +21,6 @@ pub struct Cs2 {
     bomb: Option<String>,
 }
 
-/// The events a new state of CS2 makes, and the state to compare the next one with.
 pub fn cs2_events(prev: &Cs2, body: &Value) -> (Vec<String>, Cs2) {
     let now = Cs2 {
         health: body["player"]["state"]["health"].as_i64(),
@@ -60,7 +52,6 @@ pub fn cs2_events(prev: &Cs2, body: &Value) -> (Vec<String>, Cs2) {
     (out, now)
 }
 
-/// The text for the file Counter-Strike 2 reads to know where to send its state.
 pub fn cs2_config(port: u16) -> String {
     format!("\"SeviathStudio\"\n{{\n \"uri\" \"http://127.0.0.1:{port}/gsi\"\n \"timeout\" \"5.0\"\n \"buffer\" \"0.1\"\n \"throttle\" \"0.1\"\n \"heartbeat\" \"10.0\"\n \"data\"\n {{\n  \"provider\" \"1\"\n  \"map\" \"1\"\n  \"round\" \"1\"\n  \"player_id\" \"1\"\n  \"player_state\" \"1\"\n  \"player_match_stats\" \"1\"\n }}\n}}\n")
 }
@@ -69,14 +60,14 @@ pub struct LinkServer {
     pub port: u16,
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
-    /// The name of the last thing that was called (for the panel).
+
     pub last: Arc<Mutex<Option<String>>>,
 }
 
 fn name_of(path: &str, prefix: &str) -> Option<String> {
     let raw = path.strip_prefix(prefix)?;
     let raw = raw.split('?').next().unwrap_or("");
-    // %20 and friends
+
     let mut out = Vec::new();
     let b = raw.as_bytes();
     let mut i = 0;
@@ -177,7 +168,7 @@ fn respond(mut s: TcpStream, queue: &Mutex<Vec<InputEvent>>, cs2: &Mutex<Cs2>, l
 }
 
 impl LinkServer {
-    /// Start on `port` (this computer only); every call puts events in `queue`.
+
     pub fn start(port: u16, queue: Arc<Mutex<Vec<InputEvent>>>) -> Result<LinkServer, String> {
         let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("Could not open port {port}: {e}"))?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -242,7 +233,7 @@ mod tests {
         assert_eq!(events, ["cs2.kill", "cs2.kill", "cs2.round_live", "cs2.bomb_planted"]);
         let c = json!({"player": {"state": {"health": 0}, "match_stats": {"kills": 4}}, "round": {"phase": "live", "bomb": "planted"}});
         assert_eq!(cs2_events(&s2, &c).0, ["cs2.death"]);
-        // nothing changed: nothing happens
+
         assert!(cs2_events(&s2, &b).0.is_empty());
         assert!(cs2_config(39560).contains("http://127.0.0.1:39560/gsi"));
     }
@@ -273,7 +264,7 @@ mod tests {
         assert!(call(free, "POST", "/gsi", "not json").starts_with("HTTP/1.1 400"));
         assert!(call(free, "GET", "/nothing", "").starts_with("HTTP/1.1 404"));
         assert_eq!(srv.last.lock().unwrap().as_deref(), Some("cs2.kill"));
-        // a second server cannot take the same port
+
         assert!(LinkServer::start(free, queue.clone()).is_err());
     }
 }

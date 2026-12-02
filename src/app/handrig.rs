@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Rig by hand page of the 3D tab: no AI. Bones are drawn inside the mesh (or the bones of a person are put there to move into place), and the
-// weights, which bone moves which part of the mesh and how much, are made with an automatic start (the nearest bones), an envelope per bone, and a brush
-// that adds, takes away and smooths, the way a 3D program does it. A pose mode turns the bones to see how the mesh bends. The mesh is seen by a
-// small software renderer (`assetview.rs`) with a camera you turn, move and zoom; the bones are drawn over it.
-
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Ui, vec2};
 use image::RgbaImage;
 
@@ -24,46 +19,45 @@ use crate::widgets::{self, HelpExt, section_title};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Tool {
-    /// Pick bones and move them.
+
     #[default]
     Select,
-    /// Draw new bones.
+
     Draw,
-    /// Paint the weights.
+
     Weights,
-    /// Turn bones to see the mesh bend.
+
     Pose,
-    /// Turn, move and zoom the view with the left button (for a pen or a tablet).
+
     Turn,
-    /// Paint the texture of the mesh, with colours picked from the texture itself.
+
     Texture,
-    /// Paint which bone a part of the mesh belongs to (the whole part moves with that bone: rigging without weights).
+
     Parts,
-    /// Draw a loop round a part of the mesh: all of it belongs to the picked bone.
+
     Lasso,
-    /// Pick faces of the mesh with a loop or a brush, then delete, extrude, duplicate or change them.
+
     Faces,
-    /// Draw geometry on the surface with a brush: hair, ropes, strips, spikes.
+
     Mesh,
-    /// Put parts on the body with numbers: horns, wings, a tail, ears.
+
     Attach,
-    /// Push, pull, smooth and grab the mesh like the sculpt mode of Blender.
+
     Sculpt,
 }
 
-/// The brushes of sculpting.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sculpt {
-    /// Push out (or cut in), along the way the surface faces on average under the brush.
+
     Draw,
-    /// Push out along the way each point faces: the surface swells.
+
     Inflate,
     Smooth,
-    /// Take hold and move.
+
     Grab,
-    /// Press the surface flat.
+
     Flatten,
-    /// Draw the points together.
+
     Pinch,
 }
 
@@ -93,12 +87,11 @@ impl Sculpt {
     }
 }
 
-/// Which tools a page has.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ToolSet {
     Rig,
     Parts,
-    /// The Bases page: turn the view and paint.
+
     Look,
 }
 
@@ -112,8 +105,6 @@ impl ToolSet {
     }
 }
 
-/// The brush of the Draw tab, as the 3D tab paints with it: every brush, the size, the shape, the dynamics, the texture of the brush and the colour are the ones
-/// picked there.
 #[derive(Clone)]
 pub struct PaintKit {
     pub settings: BrushSettings,
@@ -121,42 +112,36 @@ pub struct PaintKit {
     pub erase: bool,
 }
 
-/// A stroke of the Draw brush on the texture: the texture is a canvas of its own (one layer), the engine paints on it as it does in the Draw tab, and the tiles
-/// that changed are put back on the texture of the mesh as the stroke goes.
 struct TexSession {
     doc: Document,
     settings: BrushSettings,
     color: egui::Color32,
     erase: bool,
-    /// How many texels the size of the brush is per pixel of the picture.
+
     texels_per_pixel: f32,
     last: Pos2,
-    /// One stroke for the pointer, one for its mirror image: the stroke, and where it was last (in texels).
+
     strokes: Vec<(Option<BrushStroke>, Option<[f32; 2]>)>,
     touched: std::collections::HashSet<(i32, i32)>,
 }
 
-/// A stroke that was drawn on the mesh (a strand of hair, a rope, a strip, a spike) or a part that was put on it: where its points are, the line it was drawn
-/// along (to change its thickness and its length), and the bones that move it when it is hair.
 #[derive(Clone, Debug)]
 pub struct Strand {
     pub name: String,
     verts: (usize, usize),
-    /// The first bone of its chain and how many bones there are, when it is hair.
+
     bones: Option<(usize, usize)>,
-    /// The line it follows, from the root to the end (empty for a part).
+
     line: Vec<[f32; 3]>,
     pub width_mul: f32,
-    /// The picture of hair it looks into (hair only).
+
     pub tex: Option<usize>,
 }
 
-/// The bones that are made with a drawn thing or a part (hair, a tail, a wing) and go where it goes.
 fn is_part_bone(name: &str) -> bool {
     name.starts_with("hair") || name.starts_with("tail") || name.starts_with("wing")
 }
 
-/// The nearest place on a line of points (and how far along the line it is, as a share of its length is not needed: the segment and the place).
 fn near_on_line(line: &[[f32; 3]], p: [f32; 3]) -> [f32; 3] {
     let mut best = (f32::MAX, line.first().copied().unwrap_or(p));
     for w in line.windows(2) {
@@ -173,8 +158,6 @@ fn near_on_line(line: &[[f32; 3]], p: [f32; 3]) -> [f32; 3] {
     best.1
 }
 
-/// A picture of hair: a rectangle of the strip of the texture (the rectangle that VRoid has for its hair: across the strand left to right, the root at the top and
-/// the end at the bottom). A line of hair covers the whole of it, and all the hair that is drawn with it looks the same.
 #[derive(Clone, Debug)]
 pub struct HairTex {
     pub name: String,
@@ -182,29 +165,25 @@ pub struct HairTex {
     ready: bool,
 }
 
-/// The width of a picture of hair, in texels.
 const HAIR_W: u32 = 64;
 
-/// The window in which the picture of the hair is drawn.
 struct HairEditor {
     doc: Document,
     stroke: Option<BrushStroke>,
     handle: Option<TextureHandle>,
-    /// Where the picture is on the texture of the mesh (x, y, width, height), and which picture of hair it is.
+
     region: (u32, u32, u32, u32),
     tex: usize,
 }
 
-/// How the faces are picked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PickMode {
-    /// Draw a loop round them.
+
     Loop,
-    /// Paint over them.
+
     Brush,
 }
 
-/// What the left button holds at the moment.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Grab {
     #[default]
@@ -212,7 +191,7 @@ enum Grab {
     Head(usize),
     Tail(usize),
     Whole(usize),
-    /// A new bone is being drawn from this place (and under this bone).
+
     Draw {
         from: [f32; 3],
         parent: Option<usize>,
@@ -227,14 +206,13 @@ enum Grab {
     Mesh,
     Sculpt,
     Faces,
-    /// Dragging a strand about, or the end of one to make it longer or shorter.
+
     StrandMove(usize),
     StrandTip(usize),
-    /// A shape is put where the pointer is (and follows it).
+
     ShapePlace,
 }
 
-/// Which part of a bone is picked.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
     Head,
@@ -249,10 +227,10 @@ pub struct HandRig {
     pub sel: Option<usize>,
     pub tool: Tool,
     pub mode: Paint,
-    /// The size of the brush in pixels and how strong it is.
+
     pub radius: f32,
     pub strength: f32,
-    /// Show the weight of the picked bone in colours on the mesh.
+
     pub heat: bool,
     pub wire: bool,
     pub yaw: f32,
@@ -260,7 +238,7 @@ pub struct HandRig {
     pub zoom: f32,
     pub pan: [f32; 2],
     pub pose: Pose,
-    /// How far from a bone (inner: all of it, outer: none of it) an envelope reaches, in metres.
+
     pub envelope: (f32, f32),
     pub with_animations: bool,
     pub message: Option<String>,
@@ -268,14 +246,13 @@ pub struct HandRig {
     draw_to: Option<Pos2>,
     near: Option<Vec<Vec<u32>>>,
     bounds: ([f32; 3], [f32; 3]),
-    /// Counts what changed the picture (bones, weights, pose).
+
     version: u64,
     view: Option<([i64; 12], TextureHandle)>,
     depth: Vec<f32>,
-    /// The triangle that is seen in every pixel (to paint on the surface).
+
     ids: Vec<u32>,
-    /// The colour painted with, the colour that was picked from the texture last, the size (pixels), the strength, how far a colour may differ to be
-    /// replaced, and the texture before each stroke.
+
     pub color: [u8; 3],
     sample: [u8; 3],
     pub tex_radius: f32,
@@ -283,14 +260,13 @@ pub struct HandRig {
     pub tolerance: f32,
     pub picking: bool,
     tex_undo: Vec<RgbaImage>,
-    /// The texture was painted (a saved .glb must be made again from the mesh).
+
     pub painted: bool,
-    /// The loop being drawn round a part (on the picture).
+
     lasso: Vec<Pos2>,
-    /// How many times the joints are softened.
+
     pub soften: usize,
-    /// The animations made by hand, the one that is shown, the names of the bones they were made for, the frame, whether it plays, whether moving a bone
-    /// keys it, and whether the page is the one of the animations.
+
     pub takes: Vec<Take>,
     pub take: usize,
     take_names: Vec<String>,
@@ -299,40 +275,39 @@ pub struct HandRig {
     pub auto_key: bool,
     pub animating: bool,
     anim_shown: bool,
-    /// The brush that draws geometry, the line being drawn, where the strip of the texture for the colours of the strokes starts (v), how many cells of it are
-    /// used, and what the strokes added (points, triangles) to take them back.
+
     pub brush: Brush,
     stroke: Vec<Pos2>,
     pub strip_v0: Option<f32>,
     strip_next: usize,
     geo_undo: Vec<(usize, usize)>,
-    /// A cut of the mesh by a plane, and the meshes from before the cuts (with their weights).
+
     pub cut: Cut,
     cut_undo: Vec<(AssetMesh, Vec<Vec<(u16, f32)>>)>,
-    /// The part that is being shaped (horns, wings...): which, its numbers, and the sizes of the mesh from before it was put on.
+
     pub attach: Option<(attach::Part, attach::Params, usize, usize)>,
     attach_label: Option<String>,
-    /// Mirror mode: what is painted or drawn on one side is done on the other side too (across the middle of the body, x = `mirror_x`).
+
     pub mirror: bool,
     pub mirror_x: f32,
-    /// Sculpting: the brush, how strong it is, the shape of the mesh before each stroke (to take it back), the way every point faces, and what a grab holds.
+
     pub sculpt: Sculpt,
     pub sculpt_strength: f32,
     sculpt_undo: Vec<Vec<[f32; 3]>>,
     sculpt_normals: Vec<[f32; 3]>,
     held: Vec<(Vec<(usize, f32)>, Vec<[f32; 3]>, f32, bool)>,
     held_from: Pos2,
-    /// The animations of the library (and when they were looked for).
+
     lib: Vec<crate::animlib::Entry>,
     lib_seen: bool,
     pub lib_message: Option<String>,
-    /// The brush of the Draw tab (set every frame by the page), the session of a stroke, and how big the brush is on the mesh as a multiplier.
+
     pub kit: Option<PaintKit>,
     tex_session: Option<TexSession>,
     pub tex_size_mul: f32,
-    /// The colour was changed here: the Draw tab takes it.
+
     pub color_dirty: bool,
-    /// The picked points of the mesh, how they are picked, whether the back is picked too, and the numbers of what is done with them.
+
     pub selected: Vec<bool>,
     pub pick_mode: PickMode,
     pub through: bool,
@@ -340,8 +315,7 @@ pub struct HandRig {
     pub push_dist: f32,
     pub scale_by: f32,
     pub smooth_passes: usize,
-    /// Hair: the strokes of the mesh brush are rigged as hair (a chain of bones along the line), how many strands there are, where the bones of the last strokes
-    /// began (to take them back), how the hair behaves, and the state of its motion.
+
     pub hair: bool,
     hair_count: usize,
     hair_marks: Vec<(usize, usize)>,
@@ -349,22 +323,20 @@ pub struct HandRig {
     pub hair_params: crate::hairsim::HairParams,
     hair_sim: Option<crate::hairsim::HairSim>,
     hair_sig: usize,
-    /// The strokes and parts that were drawn, which one is picked, and whether dragging moves it (and not draw a new one).
+
     pub strands: Vec<Strand>,
     pub strand_sel: Option<usize>,
     pub strand_move: bool,
-    /// The picture of the hair has been put on the texture, and the window for drawing it.
-    /// The pictures of hair that were made, and the one the hair brush draws with.
+
     pub hair_textures: Vec<HairTex>,
     pub hair_cur: usize,
     hair_editor: Option<HairEditor>,
-    /// A shape (ball, disc...) that is being made: which, its numbers, where it is, and the sizes of the mesh from before it was put on.
+
     pub shape_pending: Option<(meshops::Shape, meshops::ShapeParams, [f32; 3], usize, usize)>,
-    /// A shape goes where the mesh is clicked (and dragged) instead of the middle of the body.
+
     pub shape_place: bool,
     pub brush_window: bool,
-    /// What fixing and fitting does: the biggest hole that is closed (in edges), how near to a joint the faces are cut smaller, how many times, and whether the
-    /// files get quads.
+
     pub hole_edges: usize,
     pub joint_radius: f32,
     pub joint_levels: usize,
@@ -477,7 +449,6 @@ impl Default for HandRig {
     }
 }
 
-/// What a click on the page asks the app to do (it needs the whole app).
 #[derive(Clone, Copy, PartialEq)]
 enum Ask {
     None,
@@ -494,7 +465,6 @@ fn dist_to_segment(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     (a + ab * t - p).length()
 }
 
-/// Blue where a bone does not move a point, to red where it moves it all.
 fn heat(w: f32) -> [u8; 3] {
     let w = w.clamp(0.0, 1.0);
     let (r, g, b) = if w < 0.5 {
@@ -507,7 +477,6 @@ fn heat(w: f32) -> [u8; 3] {
     [(r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8]
 }
 
-/// The colour of the part of a bone (the same bone, the same colour); the part of the picked bone is lighter, and a point no bone moves is grey.
 fn part_color(bone: Option<usize>, picked: Option<usize>) -> [u8; 3] {
     let Some(b) = bone else { return [90, 90, 96] };
     let h = (b as f32 * 0.618_034).fract();
@@ -527,14 +496,13 @@ fn part_color(bone: Option<usize>, picked: Option<usize>) -> [u8; 3] {
 }
 
 impl HandRig {
-    /// A mesh arrived: no bones yet, the view fits it.
+
     pub fn start_for(&mut self, mesh: &AssetMesh) {
         let bounds = mesh.bounds();
         let mirror_x = attach::Anchors::of(mesh).cx;
         *self = HandRig { rig: Rig3::new(mesh.verts.len()), bounds, mirror_x, cut: Cut { axis: 2, limit: (bounds.0[2] + bounds.1[2]) / 2.0, above: false }, ..HandRig::default() };
     }
 
-    /// The mesh and its bones are moved by a function of the place (turned, scaled): the picture fits it again.
     pub fn transform(&mut self, mesh: &mut AssetMesh, f: impl Fn([f32; 3]) -> [f32; 3]) {
         for v in &mut mesh.verts {
             *v = f(*v);
@@ -550,7 +518,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// Every texel of the picture (not the strip for strokes) is this colour.
     pub fn fill_color(&mut self, mesh: &mut AssetMesh, color: [u8; 3]) -> bool {
         if mesh.texture.is_none() {
             return false;
@@ -570,7 +537,6 @@ impl HandRig {
         true
     }
 
-    /// A rig that came with a file (it must be of this mesh).
     pub fn use_rig(&mut self, rig: Rig3) {
         self.rig = rig;
         self.sel = None;
@@ -588,7 +554,6 @@ impl HandRig {
         self.redo.clear();
     }
 
-    /// The texture was changed from outside (the looks were baked again): the picture is made again.
     pub fn texture_changed(&mut self) {
         self.version += 1;
     }
@@ -625,14 +590,12 @@ impl HandRig {
         c
     }
 
-    /// The mesh in a pose, as a picture from a side (what the Animations page shows).
     pub fn render_pose(&self, mesh: &AssetMesh, pose: &Pose, yaw: f32, w: u32, h: u32) -> RgbaImage {
         let verts = self.rig.skin(&mesh.verts, pose);
         let cam = Camera::fit(self.bounds, yaw, 6.0, w, h);
         mesh.render_cam(&verts, &cam, false, crate::assetview::View::Textured, None).0
     }
 
-    /// Where the bones are drawn: at rest, or in the pose.
     fn shown(&self) -> Vec<([f32; 3], [f32; 3])> {
         if self.posed() { self.rig.posed_bones(&self.pose) } else { self.rig.bones.iter().map(|b| (b.head, b.tail)).collect() }
     }
@@ -643,7 +606,7 @@ impl HandRig {
             let q = cam.project(p);
             Pos2::new(q[0], q[1])
         };
-        // the handles first (the picked bone's before the others), then the bodies
+
         let order: Vec<usize> = self.sel.into_iter().chain((0..shown.len()).filter(|i| Some(*i) != self.sel)).collect();
         for &i in &order {
             if (s(shown[i].0) - at).length() < 9.0 {
@@ -659,8 +622,6 @@ impl HandRig {
         }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| (i, Part::Body))
     }
 
-    /// The place of the picture that shows the mirror image of what is under a pixel: the point of the surface is turned across the middle of the body and
-    /// looked for on the picture (so it works in any view where both sides can be seen).
     fn mirror_pixel(&self, mesh: &AssetMesh, cam: &Camera, at: Pos2) -> Option<Pos2> {
         let (px, py) = (at.x as i32, at.y as i32);
         if px < 0 || py < 0 || px >= cam.w as i32 || py >= cam.h as i32 {
@@ -675,7 +636,6 @@ impl HandRig {
         Some(Pos2::new(q[0], q[1]))
     }
 
-    /// The bone on the other side (Left and Right, .L and .R...), or the same bone when it is in the middle. None when the other side has no bone.
     fn mirror_bone(&self, bone: usize) -> Option<usize> {
         let name = &self.rig.bones.get(bone)?.name;
         let other = crate::rig3d::mirrored_name(name);
@@ -685,7 +645,6 @@ impl HandRig {
         self.rig.bones.iter().position(|b| b.name == other)
     }
 
-    /// Mirror mode for the weights: the bone on the other side gets the mirror image of the stroke.
     fn mirror_weights(&mut self, mesh: &AssetMesh, cam: &Camera, at: Pos2, mode: Paint) {
         if !self.mirror {
             return;
@@ -704,7 +663,6 @@ impl HandRig {
         self.mirror_part(mesh, cam, at, bone);
     }
 
-    /// Mirror mode for the parts: the mirror image of the stroke belongs to the bone on the other side.
     fn mirror_part(&mut self, mesh: &AssetMesh, cam: &Camera, at: Pos2, bone: usize) {
         if !self.mirror {
             return;
@@ -714,8 +672,6 @@ impl HandRig {
         self.rig.assign_part(&points, b);
     }
 
-    /// A free strip of the texture for the colours of the strokes and of parts is made when the mesh has none (a mesh that was made from a text, a picture or a
-    /// drawing has its texture all used).
     pub fn ensure_strip(&mut self, mesh: &mut AssetMesh) -> bool {
         if self.strip_v0.is_some() && mesh.texture.is_some() {
             return true;
@@ -730,12 +686,10 @@ impl HandRig {
         }
     }
 
-    /// The strength of a touch of sculpting in metres: as much as the brush is wide, times the strength.
     fn sculpt_reach(&self, cam: &Camera) -> f32 {
         self.radius / cam.scale() * self.sculpt_strength * 0.25
     }
 
-    /// One touch of a sculpting brush at a place of the picture (the mirror image of it is another touch).
     fn sculpt_dab(&mut self, mesh: &mut AssetMesh, cam: &Camera, at: Pos2, opposite: bool) {
         let under = self.verts_under(mesh, cam, at, self.radius);
         if under.is_empty() || self.sculpt_normals.len() != mesh.verts.len() {
@@ -832,7 +786,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// Take hold of the points under a circle of the picture (and, in mirror mode, of the ones on the other side) to drag them.
     fn sculpt_hold(&mut self, mesh: &AssetMesh, cam: &Camera, at: Pos2) {
         self.held.clear();
         self.held_from = at;
@@ -853,15 +806,14 @@ impl HandRig {
         }
     }
 
-    /// Drag what is held to the place of the pointer.
     fn sculpt_drag(&mut self, mesh: &mut AssetMesh, cam: &Camera, now: Pos2) {
         let held = std::mem::take(&mut self.held);
         for (under, start, depth, mirrored) in &held {
-            // where the pointer started and is now, in space, at the depth of what is held
+
             let (a, b) = (cam.unproject([self.held_from.x, self.held_from.y, *depth]), cam.unproject([now.x, now.y, *depth]));
             let mut d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
             if *mirrored {
-                // the other side is held where the mirror image of the start was, and moves as its mirror image
+
                 d[0] = -d[0];
                 let m = cam.unproject([self.held_from.x, self.held_from.y, *depth]);
                 let _ = m;
@@ -877,7 +829,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// Take the last stroke of sculpting back.
     fn undo_sculpt(&mut self, mesh: &mut AssetMesh) {
         if let Some(v) = self.sculpt_undo.pop() {
             if v.len() == mesh.verts.len() {
@@ -888,7 +839,6 @@ impl HandRig {
         }
     }
 
-    /// The points that are seen under a circle of the picture, each with how near the middle it is (1 in the middle, 0 at the edge).
     fn verts_under(&self, mesh: &AssetMesh, cam: &Camera, at: Pos2, r: f32) -> Vec<(usize, f32)> {
         let w = cam.w as i32;
         let mut out = Vec::new();
@@ -911,12 +861,11 @@ impl HandRig {
         out
     }
 
-    /// The loop is closed: every point that is seen inside it belongs to the picked bone.
     fn finish_lasso(&mut self, mesh: &AssetMesh, cam: &Camera) {
         let poly = std::mem::take(&mut self.lasso);
         let Some(bone) = self.sel else { return };
         if self.mirror {
-            // the loop on the other side belongs to the bone on the other side
+
             let other: Vec<Pos2> = poly.iter().filter_map(|p| self.mirror_pixel(mesh, cam, *p)).collect();
             if let (Some(b), true) = (self.mirror_bone(bone), other.len() == poly.len()) {
                 self.lasso_into(mesh, cam, &other, b);
@@ -925,7 +874,6 @@ impl HandRig {
         self.lasso_into(mesh, cam, &poly, bone);
     }
 
-    /// Every point that is seen inside a loop belongs to a bone.
     fn lasso_into(&mut self, mesh: &AssetMesh, cam: &Camera, poly: &[Pos2], bone: usize) {
         if poly.len() < 3 || self.rig.weights.len() != mesh.verts.len() {
             return;
@@ -959,7 +907,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// The stroke is let go: the places under it become a stroke of geometry with the brush, and its colours go in a cell of the strip of the texture.
     fn finish_stroke(&mut self, mesh: &mut AssetMesh, cam: &Camera) {
         let pts = std::mem::take(&mut self.stroke);
         let Some(v0) = self.strip_v0 else { return };
@@ -987,22 +934,21 @@ impl HandRig {
             return;
         }
         if self.mirror {
-            // the mirror image: the same places turned across the middle of the body, with the triangles turned the other way round so they face out
+
             let image: Vec<Spot> = spots.iter().map(|s| Spot { p: [2.0 * self.mirror_x - s.p[0], s.p[1], s.p[2]], n: [-s.n[0], s.n[1], s.n[2]] }).collect();
             if self.place_stroke(mesh, &image, from, true) {
-                // one step takes both strokes back
+
                 self.geo_undo.pop();
                 let keep = self.geo_undo.len();
                 self.hair_marks.retain(|m| m.0 < keep);
             }
         }
-        // what the first stroke started from is what is taken back
+
         if let Some(last) = self.geo_undo.last_mut() {
             *last = start;
         }
     }
 
-    /// One stroke of geometry from places of the surface.
     fn place_stroke(&mut self, mesh: &mut AssetMesh, spots: &[Spot], from: Option<usize>, mirrored: bool) -> bool {
         let Some(mut built) = meshbrush::build(&self.brush, spots) else {
             self.message = Some("Draw the stroke over the mesh: it has to touch the surface and go somewhere.".into());
@@ -1023,7 +969,7 @@ impl HandRig {
         if self.hair {
             self.rig_hair(mesh, spots, &built, old.0, from, mirrored, bones_before);
         }
-        // it is a stroke that can be picked, made thicker or thinner, longer or shorter, and moved
+
         let n = self.strands.len() + 1;
         let (kind, side) = (if self.hair { "Hair" } else { self.brush.kind.label() }, if mirrored { " (other side)" } else { "" });
         let bones = if self.hair && self.rig.bones.len() > bones_before { Some((bones_before, self.rig.bones.len() - bones_before)) } else { None };
@@ -1033,8 +979,6 @@ impl HandRig {
         true
     }
 
-    /// A line of hair is rigged: a chain of bones along it (hanging from the bone that moves what is under its start), and the strand is skinned to the chain, so
-    /// it bends along its length. The bones are called `hair_...`, which is how the hair is found when it is made to move.
     #[allow(clippy::too_many_arguments)]
     fn rig_hair(&mut self, mesh: &AssetMesh, spots: &[Spot], built: &meshbrush::Built, v0: usize, from: Option<usize>, mirrored: bool, bones_before: usize) {
         let pieces = ((meshbrush::length(spots) / 0.05).round() as usize).clamp(3, 8);
@@ -1053,7 +997,7 @@ impl HandRig {
             let up = if i == 0 { parent } else { Some(first + i - 1) };
             self.rig.add_bone(&name, up, joints[i], joints[i + 1]);
         }
-        // the strand follows the bones of its chain: along it, each bone moves the stretch it hangs over, and two share a joint
+
         if self.rig.weights.len() == mesh.verts.len() {
             for (j, uv) in built.uvs.iter().enumerate() {
                 let u = uv[1].clamp(0.0, 1.0) * pieces as f32;
@@ -1069,14 +1013,12 @@ impl HandRig {
         self.hair_sim = None;
     }
 
-    /// The geometry is put on the mesh: its colours (root to end) are painted in a cell of the strip of the texture (hair looks into a picture of hair instead), its
-    /// texture coordinates look into that, and its points move with what the point `from` of the mesh moves with.
     fn append_built(&mut self, mesh: &mut AssetMesh, built: &meshbrush::Built, k: usize, from: Option<usize>) -> Option<bool> {
         let v0 = self.strip_v0?;
         let (size, high) = mesh.texture.as_ref().map(|t| (t.width(), t.height()))?;
         let y_start = (v0 * high as f32).ceil() as u32;
         let slots = Self::hair_slots(size, high, y_start);
-        // hair: all the lines of hair look into the picture of hair that is picked; the other strokes have a cell of their own
+
         let hair_uv = self.hair && !slots.is_empty();
         let (cx, cy, cw, ch, used_cell) = if hair_uv {
             let idx = self.ensure_hair_texture(mesh)?;
@@ -1112,8 +1054,6 @@ impl HandRig {
         Some(used_cell)
     }
 
-    /// The places for pictures of hair: rectangles (`HAIR_W` texels wide, as tall as the strip lets them be, up to 256) at the right end of the strip, in the half of it
-    /// that the cells of the strokes leave free. Empty when the strip is too small.
     fn hair_slots(size: u32, high: u32, y_start: u32) -> Vec<(u32, u32, u32, u32)> {
         let rows = high.saturating_sub(y_start);
         let h = ((rows / 32) * 32).min(256);
@@ -1126,13 +1066,11 @@ impl HandRig {
         (0..rows_n).flat_map(|r| (0..cols).map(move |c| (x0 + c * HAIR_W, y_start + r * h, HAIR_W, h))).collect()
     }
 
-    /// The block of the strip that all the places for hair take (the cells of the strokes keep out of it).
     fn hair_block(slots: &[(u32, u32, u32, u32)]) -> Option<(u32, u32, u32, u32)> {
         let (first, last) = (slots.first()?, slots.last()?);
         Some((first.0, first.1, last.0 + last.2 - first.0, last.1 + last.3 - first.1))
     }
 
-    /// The origins of the cells of the strip (32 texels square), not the ones that are under the block of the hair.
     fn strip_cells(size: u32, high: u32, y_start: u32, block: Option<(u32, u32, u32, u32)>) -> Vec<(u32, u32)> {
         let (cols, rows) = ((size / 32) as usize, (high.saturating_sub(y_start) / 32) as usize);
         let mut out = Vec::with_capacity(cols * rows);
@@ -1148,7 +1086,6 @@ impl HandRig {
         out
     }
 
-    /// The rectangle of a picture of hair on the texture of the mesh.
     fn hair_rect(&self, mesh: &AssetMesh, idx: usize) -> Option<(u32, u32, u32, u32)> {
         let tex = mesh.texture.as_ref()?;
         let y_start = (self.strip_v0? * tex.height() as f32).ceil() as u32;
@@ -1156,7 +1093,6 @@ impl HandRig {
         Self::hair_slots(tex.width(), tex.height(), y_start).get(slot).copied()
     }
 
-    /// There is always a picture of hair to draw with (the first one is made when it is needed).
     fn ensure_hair_texture(&mut self, mesh: &AssetMesh) -> Option<usize> {
         let tex = mesh.texture.as_ref()?;
         let y_start = (self.strip_v0? * tex.height() as f32).ceil() as u32;
@@ -1170,7 +1106,6 @@ impl HandRig {
         Some(self.hair_cur)
     }
 
-    /// A picture of hair that has not got its colours yet gets a smooth colour from the root to the end (the colours of the brush).
     fn paint_hair_default(&mut self, mesh: &mut AssetMesh, idx: usize) {
         if self.hair_textures.get(idx).is_none_or(|h| h.ready) {
             return;
@@ -1183,7 +1118,6 @@ impl HandRig {
         }
     }
 
-    /// Another picture of hair, made of the colours of the brush: it is the one the hair brush draws with from now on.
     pub fn new_hair_texture(&mut self, mesh: &mut AssetMesh) {
         if !self.ensure_strip(mesh) || self.ensure_hair_texture(mesh).is_none() {
             self.message = Some("This mesh has no room for a picture of hair: it needs a texture (unwrap it first) that is big enough.".into());
@@ -1201,7 +1135,6 @@ impl HandRig {
         self.hair_editor = None;
     }
 
-    /// A picture from a file becomes a picture of hair (it is made as big as the place for it) and the one the hair brush draws with.
     pub fn import_hair_texture(&mut self, mesh: &mut AssetMesh, path: &std::path::Path) {
         let img = match image::open(path) {
             Ok(i) => i.to_rgba8(),
@@ -1228,7 +1161,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// A line of hair looks into another picture of hair: its texture coordinates move from the rectangle it had to the new one.
     pub fn strand_set_hair_texture(&mut self, mesh: &mut AssetMesh, i: usize, tex: usize) {
         let Some(s) = self.strands.get(i) else { return };
         let Some(old) = s.tex else { return };
@@ -1245,7 +1177,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// Open a picture of hair to draw it: the whole rectangle every line of hair that looks into it covers, with the brush of the Draw tab.
     pub fn open_hair_editor(&mut self, mesh: &mut AssetMesh) {
         if !self.ensure_strip(mesh) {
             self.message = Some("This mesh has no texture, so the hair has no picture. Unwrap it first (the Redraw and sculpt page).".into());
@@ -1264,7 +1195,6 @@ impl HandRig {
         self.hair_editor = Some(HairEditor { doc, stroke: None, handle: None, region: (rx, ry, rw, rh), tex: idx });
     }
 
-    /// The window for drawing the picture of hair.
     pub fn hair_editor_ui(&mut self, ctx: &egui::Context, mesh: &mut AssetMesh) {
         let Some(mut ed) = self.hair_editor.take() else { return };
         let mut open = true;
@@ -1297,7 +1227,7 @@ impl HandRig {
                     }
                 }
             }
-            // the picture, as it is now
+
             let mut img = RgbaImage::new(rw, rh);
             for ty in 0..=((rh as usize - 1) / TILE) {
                 for tx in 0..=((rw as usize - 1) / TILE) {
@@ -1308,7 +1238,7 @@ impl HandRig {
             let tex = ui.ctx().load_texture("hair_picture", color, TextureOptions::NEAREST);
             ui.painter().image(tex.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
             ed.handle = Some(tex);
-            // it goes on the texture of the mesh as it is drawn
+
             if let Some(t) = mesh.texture.as_mut() {
                 image::imageops::replace(t, &img, ed.region.0 as i64, ed.region.1 as i64);
             }
@@ -1331,7 +1261,6 @@ impl HandRig {
         ctx.request_repaint();
     }
 
-    /// The part that is being shaped is built (again) on the mesh: what it was before is taken away first.
     pub fn attach_apply(&mut self, mesh: &mut AssetMesh) {
         let Some((part, params, v0, t0)) = self.attach else { return };
         mesh.verts.truncate(v0);
@@ -1340,7 +1269,7 @@ impl HandRig {
         self.rig.weights.truncate(v0);
         let anchors = attach::Anchors::of(mesh);
         let Some(built) = attach::build(part, &params, &anchors) else { return };
-        // it moves with the point of the mesh nearest to its first point
+
         let first = built.verts[0];
         let from = mesh.verts.iter().enumerate().min_by(|a, b| {
             let d = |p: &[f32; 3]| (p[0] - first[0]).powi(2) + (p[1] - first[1]).powi(2) + (p[2] - first[2]).powi(2);
@@ -1349,7 +1278,6 @@ impl HandRig {
         let _ = self.append_built(mesh, &built, self.strip_next, from);
     }
 
-    /// Start a part (or change to another one): it is put on the mesh with its first numbers.
     pub fn attach_start(&mut self, mesh: &mut AssetMesh, part: attach::Part) {
         if !self.ensure_strip(mesh) {
             self.message = Some("This mesh has no texture, so the colours of a part have no place. Unwrap it first (the Edit page).".into());
@@ -1364,7 +1292,6 @@ impl HandRig {
         self.attach_apply(mesh);
     }
 
-    /// Keep the part: it is a part of the mesh now (it can be taken back like a stroke).
     pub fn attach_keep(&mut self, mesh: &AssetMesh) {
         if let Some((part, params, v0, t0)) = self.attach.take() {
             if mesh.verts.len() > v0 {
@@ -1382,8 +1309,6 @@ impl HandRig {
         }
     }
 
-    /// The bones of a part that moves (a tail, wings): chains along it, hanging from the bone that moves what is under their root, and the points of the part follow
-    /// the bones of the chain they are nearest to, along its length.
     fn rig_part(&mut self, mesh: &AssetMesh, v0: usize, chains: &[attach::RigChain]) -> Option<(usize, usize)> {
         if chains.is_empty() || self.rig.weights.len() != mesh.verts.len() {
             return None;
@@ -1406,7 +1331,7 @@ impl HandRig {
             }
             ranges.push((start, c.joints.len() - 1));
         }
-        // every point of the part follows the chain that is nearest to it, along the chain
+
         for j in v0..mesh.verts.len() {
             let p = mesh.verts[j];
             let mut best = (f32::MAX, 0usize, 0.0f32);
@@ -1436,7 +1361,6 @@ impl HandRig {
         Some((first, self.rig.bones.len() - first))
     }
 
-    /// Take the part that is being shaped away.
     pub fn attach_drop(&mut self, mesh: &mut AssetMesh) {
         if let Some((_, _, v0, t0)) = self.attach.take() {
             mesh.verts.truncate(v0);
@@ -1447,7 +1371,6 @@ impl HandRig {
         }
     }
 
-    /// A strand is moved: its points, its line and its bones.
     pub fn strand_translate(&mut self, mesh: &mut AssetMesh, i: usize, d: [f32; 3]) {
         let Some(s) = self.strands.get_mut(i) else { return };
         for v in mesh.verts.iter_mut().take(s.verts.1).skip(s.verts.0) {
@@ -1470,7 +1393,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// A strand is made thicker or thinner (as a multiplier of how thick it was drawn): every point moves nearer to or further from the line it follows.
     pub fn strand_thickness(&mut self, mesh: &mut AssetMesh, i: usize, mul: f32) {
         let Some(s) = self.strands.get_mut(i) else { return };
         if s.line.len() < 2 {
@@ -1486,7 +1408,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// The end of a line is dragged to a place: the strand gets longer or shorter along the way it goes (its root stays, its thickness stays), and so do its bones.
     pub fn strand_set_tip(&mut self, mesh: &mut AssetMesh, i: usize, tip: [f32; 3]) {
         let Some(s) = self.strands.get_mut(i) else { return };
         let (Some(root), Some(old)) = (s.line.first().copied(), s.line.last().copied()) else { return };
@@ -1518,7 +1439,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// A drawn object is turned about its root (the start of its line, or the middle of a part): its points, its line and its bones.
     pub fn strand_rotate(&mut self, mesh: &mut AssetMesh, i: usize, axis: usize, degrees: f32) {
         let Some(s) = self.strands.get_mut(i) else { return };
         let pivot = s.line.first().copied().unwrap_or_else(|| {
@@ -1560,7 +1480,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// A drawn object is made bigger or smaller about its root (all of it, the thickness too).
     pub fn strand_scale(&mut self, mesh: &mut AssetMesh, i: usize, k: f32) {
         let Some(s) = self.strands.get_mut(i) else { return };
         let pivot = s.line.first().copied().unwrap_or_else(|| {
@@ -1593,7 +1512,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// An object becomes a part of the mesh (it is not in the list any more: it cannot be moved on its own any more). It stays where it is and keeps its bones.
     pub fn strand_merge(&mut self, i: usize) {
         if i < self.strands.len() {
             self.strands.remove(i);
@@ -1601,7 +1519,6 @@ impl HandRig {
         }
     }
 
-    /// The strand under a pixel of the picture (the triangle that is seen there belongs to it).
     fn strand_at(&self, mesh: &AssetMesh, cam: &Camera, at: Pos2) -> Option<usize> {
         let (px, py) = (at.x as i32, at.y as i32);
         if px < 0 || py < 0 || px >= cam.w as i32 || py >= cam.h as i32 {
@@ -1612,7 +1529,6 @@ impl HandRig {
         self.strands.iter().position(|s| (s.verts.0..s.verts.1).contains(&v))
     }
 
-    /// The handle at the end of a line that is near a pixel of the picture.
     fn tip_at(&self, cam: &Camera, at: Pos2) -> Option<usize> {
         self.strands.iter().position(|s| {
             s.line.last().is_some_and(|t| {
@@ -1622,7 +1538,6 @@ impl HandRig {
         })
     }
 
-    /// A shape is made (or made again with other numbers): it takes the place of the shape that was being made.
     pub fn shape_apply(&mut self, mesh: &mut AssetMesh) {
         let Some((shape, params, at, v0, t0)) = self.shape_pending else { return };
         mesh.verts.truncate(v0);
@@ -1635,13 +1550,12 @@ impl HandRig {
             let d = |p: &[f32; 3]| (p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2) + (p[2] - at[2]).powi(2);
             d(a.1).total_cmp(&d(b.1))
         }).map(|x| x.0);
-        // a shape is not hair: its colours are in a cell of their own
+
         let hair = std::mem::replace(&mut self.hair, false);
         let _ = self.append_built(mesh, &built, self.strip_next, from);
         self.hair = hair;
     }
 
-    /// The shape that is being made goes where the pointer is on the surface (a little out of it, so it sits on it).
     fn place_shape_at(&mut self, mesh: &mut AssetMesh, cam: &Camera, at: Pos2) {
         let Some((shape, params, _, v0, t0)) = self.shape_pending else { return };
         let (px, py) = (at.x as i32, at.y as i32);
@@ -1652,7 +1566,7 @@ impl HandRig {
         if id == u32::MAX {
             return;
         }
-        // the ids are of the mesh as it was drawn: a triangle of the shape itself is not a place to put it on
+
         if id as usize >= t0 {
             return;
         }
@@ -1662,7 +1576,6 @@ impl HandRig {
         self.shape_apply(mesh);
     }
 
-    /// Start a shape (or change to another): it is put in the middle of the body, to be moved where it is wanted.
     pub fn shape_start(&mut self, mesh: &mut AssetMesh, shape: meshops::Shape) {
         if !self.ensure_strip(mesh) {
             self.message = Some("This mesh has no texture, so the colours of a shape have no place. Unwrap it first (the Redraw and sculpt page).".into());
@@ -1682,7 +1595,6 @@ impl HandRig {
         self.shape_apply(mesh);
     }
 
-    /// Keep the shape: it is an object of the mesh now (it can be moved, turned and made bigger on its own, and taken back).
     pub fn shape_keep(&mut self, mesh: &AssetMesh) {
         if let Some((shape, _, _, v0, t0)) = self.shape_pending.take() {
             if mesh.verts.len() > v0 {
@@ -1704,8 +1616,6 @@ impl HandRig {
         }
     }
 
-    /// The mesh is made another mesh with more points: the old one is kept to take it back, and a new point (the middle of two points) moves with the mean of what
-    /// moves the two.
     fn apply_subdivided(&mut self, mesh: &mut AssetMesh, new: AssetMesh, parents: &[(u32, u32)]) {
         let before = (mesh.clone(), self.rig.weights.clone());
         let old = mesh.verts.len();
@@ -1739,7 +1649,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// The faces are cut smaller: the picked ones, or all of them when nothing is picked.
     pub fn subdivide_picked(&mut self, mesh: &mut AssetMesh) {
         let faces = if self.selected.len() == mesh.verts.len() && self.selected.iter().any(|s| *s) { meshedit::selected_tris(mesh, &self.selected) } else { vec![true; mesh.tris.len()] };
         if let Some((new, parents)) = meshops::subdivide(mesh, &faces) {
@@ -1749,7 +1658,6 @@ impl HandRig {
         }
     }
 
-    /// More points where the body bends: the faces near the joints of the bones are cut smaller (a few times), so the mesh bends well there.
     pub fn fit_joints(&mut self, mesh: &mut AssetMesh) {
         if self.rig.bones.len() < 2 {
             self.geometry_message = Some("Put the bones in first (the Bones and weights page): the joints are where the bones meet.".into());
@@ -1764,7 +1672,6 @@ impl HandRig {
         self.geometry_message = Some(format!("{} points added near the joints.", mesh.verts.len() - start));
     }
 
-    /// The holes of the mesh are closed (up to the size asked for).
     pub fn fix_holes(&mut self, mesh: &mut AssetMesh) {
         let max = self.hole_edges;
         let mut found = 0;
@@ -1782,15 +1689,13 @@ impl HandRig {
         self.geometry_message = Some(if found == 0 { "No holes to close (or they are bigger than the size set).".into() } else { format!("{found} holes closed.") });
     }
 
-    /// The faces for a file with quads (when the option is on): the triangles that pair up, as quads.
     pub fn quads_for_export(&self, mesh: &AssetMesh) -> Option<(Vec<[u32; 4]>, Vec<[u32; 3]>)> {
         self.quads.then(|| meshops::pair_quads(mesh, self.quad_angle))
     }
 
-    /// Take the last stroke of the mesh brush back.
     fn undo_stroke(&mut self, mesh: &mut AssetMesh) {
         if let Some((v, t)) = self.geo_undo.pop() {
-            // the bones of a strand of hair that was drawn go with it
+
             let at = self.geo_undo.len();
             if let Some(b) = self.hair_marks.iter().filter(|m| m.0 == at).map(|m| m.1).min() {
                 self.rig.bones.truncate(b);
@@ -1810,7 +1715,6 @@ impl HandRig {
         }
     }
 
-    /// Cut a side of the mesh away (what is left floating in pieces stays; `keep_biggest` takes it).
     fn cut_mesh(&mut self, mesh: &mut AssetMesh, keep_biggest: bool) {
         self.cut_undo.push((mesh.clone(), self.rig.weights.clone()));
         if self.cut_undo.len() > 3 {
@@ -1847,7 +1751,6 @@ impl HandRig {
         }
     }
 
-    /// A bone was turned or the figure moved: when moving a bone keys it, the pose is kept as a key at this frame.
     fn pose_edited(&mut self, bone: usize) {
         if !(self.animating && self.auto_key) {
             return;
@@ -1860,7 +1763,6 @@ impl HandRig {
         t.set_key(bone, frame, rot);
     }
 
-    /// The hair swings: the chains of bones that hang from the head are run by the simulation, and their turns are put in the pose that is shown.
     pub fn apply_hair(&mut self, mesh: &AssetMesh, dt: f32) {
         if !self.hair_physics {
             return;
@@ -1882,8 +1784,6 @@ impl HandRig {
         }
     }
 
-    /// How wide the body is round the bones that the hair must not go through (the head, the neck, the chest, the shoulders and the upper arms): the mean
-    /// distance of the points that each moves from the bone, a little less.
     pub fn hair_colliders(&self, mesh: &AssetMesh) -> Vec<crate::hairsim::Collider> {
         let wanted = ["head", "neck", "chest", "upperchest", "spine", "leftshoulder", "rightshoulder", "leftupperarm", "rightupperarm"];
         let mut sum = vec![(0.0f32, 0u32); self.rig.bones.len()];
@@ -1902,7 +1802,6 @@ impl HandRig {
         sum.iter().enumerate().filter(|(_, s)| s.1 > 20).map(|(b, s)| (b, 0.9 * s.0 / s.1 as f32)).collect()
     }
 
-    /// Is there hair that moves (bones of strands that were drawn)?
     pub fn has_hair(&self) -> bool {
         self.rig.bones.iter().any(|b| {
             let n = b.name.to_lowercase();
@@ -1910,7 +1809,6 @@ impl HandRig {
         })
     }
 
-    /// The animations get the motion of the hair, when it is on: the files carry it as keys.
     pub fn with_hair(&self, mut anims: Vec<crate::take::Anim>, mesh: &AssetMesh) -> Vec<crate::take::Anim> {
         if self.hair_physics && self.has_hair() {
             crate::hairsim::bake(&self.rig, &mut anims, &self.hair_params, &self.hair_colliders(mesh));
@@ -1918,7 +1816,6 @@ impl HandRig {
         anims
     }
 
-    /// The take that is shown (there is always one).
     pub fn current_take(&mut self) -> &mut Take {
         if self.takes.is_empty() {
             self.takes.push(Take::new("Take 1", self.rig.bones.len()));
@@ -1927,7 +1824,6 @@ impl HandRig {
         &mut self.takes[self.take]
     }
 
-    /// The pose of the take at the frame is the pose that is shown.
     fn show_frame(&mut self) {
         let f = self.frame;
         let bones = self.rig.bones.len();
@@ -1940,7 +1836,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// The bones changed (added, taken away, renamed): the keys of the takes follow the bones by their names.
     fn sync_takes(&mut self) {
         let names: Vec<String> = self.rig.bones.iter().map(|b| b.name.clone()).collect();
         if names != self.take_names {
@@ -1956,12 +1851,10 @@ impl HandRig {
         }
     }
 
-    /// Every take that has a key, as poses for a file.
     pub fn take_anims(&self) -> Vec<crate::take::Anim> {
         self.takes.iter().filter(|t| t.key_count() > 0).map(|t| t.bake()).collect()
     }
 
-    /// The brush at a place of the picture: the points under it that are seen change.
     fn paint_at(&mut self, mesh: &AssetMesh, cam: &Camera, at: Pos2, mode: Paint) {
         let Some(bone) = self.sel else { return };
         if self.rig.weights.len() != mesh.verts.len() {
@@ -1996,7 +1889,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// How many texels there are in a metre of the surface (the textures of the pieces have the same density, so this is for all of the mesh).
     fn texels_per_metre(mesh: &AssetMesh) -> f32 {
         let Some(tex) = mesh.texture.as_ref() else { return 500.0 };
         let (w, h) = (tex.width() as f32, tex.height() as f32);
@@ -2012,7 +1904,6 @@ impl HandRig {
         if world < 1e-12 { 500.0 } else { (uv_area / world).sqrt() as f32 }
     }
 
-    /// The texel of a pixel of the picture, as a place on the canvas of the texture.
     fn uv_pixel(&self, mesh: &AssetMesh, cam: &Camera, at: Pos2, w: f32, h: f32) -> Option<[f32; 2]> {
         let (px, py) = (at.x as i32, at.y as i32);
         if px < 0 || py < 0 || px >= cam.w as i32 || py >= cam.h as i32 {
@@ -2026,7 +1917,6 @@ impl HandRig {
         Some([uv[0].rem_euclid(1.0) * w, uv[1].rem_euclid(1.0) * h])
     }
 
-    /// The points that are picked or let go by a loop or a brush are worked out when the pointer is let go (the loop), or as the brush goes.
     fn pick_points(&mut self, mesh: &AssetMesh, cam: &Camera, points: &[usize], how: u8) {
         if self.selected.len() != mesh.verts.len() {
             self.selected = vec![false; mesh.verts.len()];
@@ -2040,7 +1930,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// The loop is closed: the points inside it are picked (shift adds to what is picked, ctrl takes away, and without them it starts again).
     fn finish_faces(&mut self, mesh: &AssetMesh, cam: &Camera, mods: egui::Modifiers) {
         if self.pick_mode != PickMode::Loop {
             self.lasso.clear();
@@ -2073,7 +1962,7 @@ impl HandRig {
             if px < 0 || py < 0 || px >= w || py >= cam.h as i32 || !inside(p[0], p[1]) {
                 continue;
             }
-            // the points on the back are not picked unless that is asked for
+
             if !self.through && self.depth.get(py as usize * w as usize + px as usize).is_some_and(|d| p[2] > *d + 8.0) {
                 continue;
             }
@@ -2082,12 +1971,11 @@ impl HandRig {
         self.pick_points(mesh, cam, &points, if mods.command { 2 } else { 1 });
     }
 
-    /// Something is done to the mesh that makes it another mesh: the old one is kept to take it back, and what belongs to the points follows.
     fn edit_mesh(&mut self, mesh: &mut AssetMesh, f: impl FnOnce(&mut Self, &mut AssetMesh) -> Option<(Vec<Option<u32>>, Vec<u32>, Vec<bool>)>) {
         let before = (mesh.clone(), self.rig.weights.clone());
         let old = mesh.verts.len();
         let Some((map, copy_of, selection)) = f(self, mesh) else { return };
-        // the weights: the points that stay keep theirs, the new ones take the weights of the points they are copies of
+
         let mut weights = vec![Vec::new(); mesh.verts.len()];
         if before.1.len() == old {
             for (o, to) in map.iter().enumerate() {
@@ -2118,7 +2006,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// A stroke of the Draw brush starts on the surface.
     fn tex_begin(&mut self, mesh: &mut AssetMesh, cam: &Camera, at: Pos2) -> bool {
         let (Some(kit), Some(tex)) = (self.kit.clone(), mesh.texture.as_ref()) else { return false };
         let (w, h) = tex.dimensions();
@@ -2138,7 +2025,6 @@ impl HandRig {
         true
     }
 
-    /// The pointer moved: the brush goes along the surface (a stroke is cut where the surface is cut: at the seams of the texture).
     fn tex_move(&mut self, mesh: &mut AssetMesh, cam: &Camera, now: Pos2) {
         let Some(mut s) = self.tex_session.take() else { return };
         let Some(tex_dims) = mesh.texture.as_ref().map(|t| t.dimensions()) else {
@@ -2146,7 +2032,7 @@ impl HandRig {
             return;
         };
         let (w, h) = (tex_dims.0 as f32, tex_dims.1 as f32);
-        // the points between where the pointer was and where it is
+
         let d = now - s.last;
         let steps = (d.length() / 2.0).ceil().max(1.0) as usize;
         let none = |_: i32, _: i32| -> Option<egui::Color32> { None };
@@ -2160,7 +2046,7 @@ impl HandRig {
             for (k, spot) in spots.into_iter().enumerate() {
                 let Some(uv) = spot else { continue };
                 let smp = BrushSample { x: uv[0], y: uv[1], p: 1.0 };
-                // a jump across the texture (a seam, or another piece of the surface): the stroke is ended and another one starts
+
                 let far = s.strokes[k].1.is_some_and(|l| ((l[0] - uv[0]).powi(2) + (l[1] - uv[1]).powi(2)).sqrt() > jump);
                 if far {
                     if !batches[k].is_empty() {
@@ -2188,7 +2074,7 @@ impl HandRig {
             }
         }
         s.last = now;
-        // the tiles that were touched go back on the texture of the mesh
+
         let reach = s.settings.size * 1.5 + 8.0;
         let mut keys = std::collections::HashSet::new();
         for (k, st) in s.strokes.iter().enumerate() {
@@ -2202,7 +2088,7 @@ impl HandRig {
                 }
             }
         }
-        // the whole stretch of this move: the tiles round the points that were just painted
+
         for b in batches.iter().chain(starts.iter().map(|s| s.iter().cloned().collect::<Vec<_>>()).collect::<Vec<_>>().iter()) {
             for p in b {
                 let (x0, x1, y0, y1) = (((p.x - reach).max(0.0) as usize) / TILE, ((p.x + reach).min(w - 1.0).max(0.0) as usize) / TILE, ((p.y - reach).max(0.0) as usize) / TILE, ((p.y + reach).min(h - 1.0).max(0.0) as usize) / TILE);
@@ -2224,7 +2110,6 @@ impl HandRig {
         self.tex_session = Some(s);
     }
 
-    /// The pixels of a tile of the canvas go on the picture.
     fn put_tile(tex: &mut RgbaImage, doc: &Document, key: (i32, i32)) {
         let px = doc.flatten_tile(key);
         for j in 0..TILE {
@@ -2243,7 +2128,6 @@ impl HandRig {
         }
     }
 
-    /// The pointer is let go: the strokes are finished (the engine puts on its last touches) and the tiles go on the texture once more.
     fn tex_end(&mut self, mesh: &mut AssetMesh) {
         let Some(mut s) = self.tex_session.take() else { return };
         let none = |_: i32, _: i32| -> Option<egui::Color32> { None };
@@ -2261,7 +2145,6 @@ impl HandRig {
         self.version += 1;
     }
 
-    /// The texel under a pixel of the picture.
     fn texel_at(&self, mesh: &AssetMesh, cam: &Camera, at: Pos2) -> Option<(u32, u32)> {
         let tex = mesh.texture.as_ref()?;
         let (px, py) = (at.x as i32, at.y as i32);
@@ -2276,7 +2159,6 @@ impl HandRig {
         Some((((uv[0].rem_euclid(1.0)) * (tex.width() - 1) as f32) as u32, ((uv[1].rem_euclid(1.0)) * (tex.height() - 1) as f32) as u32))
     }
 
-    /// Take the colour of the texture under the pixel.
     fn pick_color(&mut self, mesh: &AssetMesh, cam: &Camera, at: Pos2) {
         if let (Some((x, y)), Some(tex)) = (self.texel_at(mesh, cam, at), mesh.texture.as_ref()) {
             let c = tex.get_pixel(x, y).0;
@@ -2286,7 +2168,6 @@ impl HandRig {
         }
     }
 
-    /// One touch of the brush on the surface: the texels under the circle move towards the colour.
     fn paint_texture(&mut self, mesh: &mut AssetMesh, cam: &Camera, at: Pos2) {
         let Some(mut tex) = mesh.texture.take() else { return };
         let r = self.tex_radius;
@@ -2332,7 +2213,6 @@ impl HandRig {
         }
     }
 
-    /// The picture of the mesh and the bones, and what the mouse does in it.
     fn viewport(&mut self, ui: &mut Ui, mesh: &mut AssetMesh) {
         let avail = ui.available_size();
         let (w, h) = ((avail.x.max(240.0) as u32) / 2 * 2, (avail.y.max(240.0) as u32) / 2 * 2);
@@ -2342,7 +2222,6 @@ impl HandRig {
         let hover = resp.hover_pos().map(local);
         let mods = ui.input(|i| i.modifiers);
 
-        // zoom with the wheel, round the place under the pointer
         if let (true, Some(at)) = (resp.hovered(), hover) {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0.0 {
@@ -2358,7 +2237,6 @@ impl HandRig {
         }
         let cam = self.camera(w, h);
 
-        // what the buttons do
         let primary_start = resp.drag_started_by(egui::PointerButton::Primary);
         if resp.drag_started_by(egui::PointerButton::Secondary) {
             self.grab = Grab::Turn;
@@ -2573,7 +2451,6 @@ impl HandRig {
             }
         }
 
-        // the picture of the mesh
         let tinting = self.tool == Tool::Weights && self.heat && self.sel.is_some();
         let parts_tint = matches!(self.tool, Tool::Parts | Tool::Lasso);
         let key = [
@@ -2612,7 +2489,6 @@ impl HandRig {
             painter.image(tex.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         }
 
-        // the bones, over the mesh
         let shown = self.shown();
         let screen = |p: [f32; 3]| {
             let q = cam.project(p);
@@ -2630,7 +2506,7 @@ impl HandRig {
                 painter.text(pb + vec2(8.0, -8.0), egui::Align2::LEFT_BOTTOM, &self.rig.bones[i].name, egui::FontId::proportional(12.0), Color32::WHITE);
             }
         }
-        // the picked points as orange dots (the ones that are seen; a few of them when there are very many)
+
         if self.tool == Tool::Faces && self.selected.len() == mesh.verts.len() {
             let picked: Vec<usize> = (0..mesh.verts.len()).filter(|i| self.selected[*i]).collect();
             let step = (picked.len() / 6000).max(1);
@@ -2646,7 +2522,7 @@ impl HandRig {
                 painter.circle_filled(to_screen(p[0], p[1]), 2.0, Color32::from_rgb(255, 150, 30));
             }
         }
-        // the handle at the end of every line: drag it to make the line longer or shorter
+
         if self.tool == Tool::Mesh {
             for (i, s) in self.strands.iter().enumerate() {
                 if let Some(t) = s.line.last() {
@@ -2690,7 +2566,6 @@ impl HandRig {
         });
     }
 
-    /// What the left button starts to do at a place of the picture.
     fn start_grab(&mut self, mesh: &mut AssetMesh, cam: &Camera, at: Pos2, mods: egui::Modifiers) -> Grab {
         match self.tool {
             Tool::Turn => {
@@ -2721,7 +2596,7 @@ impl HandRig {
                 if let Some(i) = (0..shown.len()).find(|i| near(shown[*i].0)) {
                     return Grab::Draw { from: self.rig.bones[i].head, parent: self.rig.bones[i].parent };
                 }
-                // in the middle of the mesh, in the plane of the picture
+
                 let (lo, hi) = (self.bounds.0, self.bounds.1);
                 let centre = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
                 let d = cam.project(centre)[2];
@@ -2838,8 +2713,6 @@ impl HandRig {
             },
         }
     }
-
-    // ------------------------------------------------------------------ the panels
 
     fn tools_ui(&mut self, ui: &mut Ui, mesh: &mut AssetMesh, set: ToolSet) {
         section_title(ui, "Tool");
@@ -3181,7 +3054,7 @@ impl HandRig {
                 if self.hair {
                     ui.label(RichText::new("Kind of hair").size(12.0).color(TEXT_DIM));
                     ui.horizontal_wrapped(|ui| {
-                        // every kind is one line with its bones inside: the bones are along the line you draw, the curl is on the strand
+
                         for (name, tip, kind, width, taper, curl, size, turn) in [
                             ("Straight", "A flat strand of straight hair", BrushKind::Card, 0.02, 0.75, Curl::None, 0.0, 0.05),
                             ("Wavy", "A strand that waves to the side as it goes", BrushKind::Card, 0.02, 0.7, Curl::Wave, 0.012, 0.09),
@@ -3464,7 +3337,6 @@ impl HandRig {
         }
     }
 
-    /// The left panel of the Animate page: the takes, playing, keys, the pose of the picked bone and the move of the figure.
     fn animate_ui(&mut self, ui: &mut Ui) {
         self.pose.rot.resize(self.rig.bones.len(), [0.0; 3]);
         self.current_take();
@@ -3610,7 +3482,6 @@ impl HandRig {
         ui.label(RichText::new("Every animation that has keys is saved in the files (.glb and .fbx) with the ready animations.").size(11.0).color(TEXT_DIM));
     }
 
-    /// The library of animations: the ones that were saved, and the ones that came with the app. They fit any character with bones of the same names.
     fn library_ui(&mut self, ui: &mut Ui) {
         if !self.lib_seen {
             self.lib = crate::animlib::all();
@@ -3686,7 +3557,6 @@ impl HandRig {
         ui.add_space(6.0);
     }
 
-    /// The strip under the picture: the frames, the keys of the picked bone (gold) and of the others (grey), and the playhead. Click or drag to go to a frame.
     fn timeline_ui(&mut self, ui: &mut Ui) {
         self.current_take();
         let (frames, keys_of): (usize, Vec<bool>) = {
@@ -3726,7 +3596,6 @@ impl HandRig {
         ui.label(RichText::new(format!("Frame {} of {}", self.frame.round() as usize, frames)).size(11.5).color(TEXT_DIM));
     }
 
-    /// The time goes on while it plays.
     fn advance(&mut self, dt: f32) {
         if !self.playing {
             return;
@@ -3747,7 +3616,6 @@ impl HandRig {
         self.show_frame();
     }
 
-    /// The strokes that were drawn: pick one, make it thicker or thinner, move it, and drag the handle at the end of its line to make it longer or shorter.
     fn strands_ui(&mut self, ui: &mut Ui, mesh: &mut AssetMesh) {
         if self.strands.is_empty() {
             return;
@@ -3831,7 +3699,7 @@ impl HandRig {
         if self.rig.bones.is_empty() {
             ui.label(RichText::new("No bones yet. Use Draw bones, or Add the bones of a person.").size(11.5).color(TEXT_DIM));
         }
-        // the tree, parents before children
+
         let mut order: Vec<(usize, usize)> = Vec::new();
         let mut stack: Vec<(usize, usize)> = (0..self.rig.bones.len()).rev().filter(|i| self.rig.bones[*i].parent.is_none()).map(|i| (i, 0)).collect();
         while let Some((i, depth)) = stack.pop() {
@@ -3962,7 +3830,7 @@ impl SeviathApp {
         }
         let mut ask = Ask::None;
         let page = self.m3.page;
-        // the brush of the Draw tab is the brush of the texture here, and the colour goes both ways
+
         if self.m3.hand.color_dirty {
             let c = self.m3.hand.color;
             self.draw.primary = Color32::from_rgb(c[0], c[1], c[2]);
@@ -4061,7 +3929,6 @@ impl SeviathApp {
         }
     }
 
-    /// The mesh with its texture, without bones.
     fn mesh_save_plain(&mut self) {
         let Some(mesh) = &self.m3.mesh else { return };
         let name = self.m3.file_name();
@@ -4073,7 +3940,6 @@ impl SeviathApp {
         });
     }
 
-    /// The animations that go in a saved file: the ready ones that were added, and the ones made by hand that have keys.
     pub(super) fn mesh_all_anims(&self, with_takes: bool) -> Vec<crate::take::Anim> {
         let mut all = crate::take::anims_from_clips(&self.m3.hand.rig, &self.m3.anim.added, self.m3.anim.fps as f32);
         if with_takes {
@@ -4085,7 +3951,6 @@ impl SeviathApp {
         }
     }
 
-    /// A .glb is opened as the mesh (with its rig, when it has one).
     fn mesh_open_glb(&mut self) {
         let Some(p) = rfd::FileDialog::new().set_title("A mesh").set_directory(self.settings.projects_folder()).add_filter("glTF binary", &["glb"]).pick_file() else { return };
         match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| AssetMesh::from_glb(&b).map(|m| (m, b))) {
@@ -4102,7 +3967,6 @@ impl SeviathApp {
         }
     }
 
-    /// The rigged mesh is saved as an .fbx for Unreal, with the animations when asked, and its texture next to it.
     fn mesh_save_fbx(&mut self) {
         let Some(mesh) = &self.m3.mesh else { return };
         let name = self.m3.file_name();
@@ -4122,7 +3986,6 @@ impl SeviathApp {
         });
     }
 
-    /// The rigged mesh is saved as a .glb, with the animations when asked.
     fn mesh_save_rigged(&mut self) {
         let Some(mesh) = &self.m3.mesh else { return };
         let name = self.m3.file_name();
@@ -4160,12 +4023,12 @@ mod tests {
         hand.paint_texture(&mut mesh, &cam, at);
         assert!(hand.painted);
         assert_ne!(&before, mesh.texture.as_ref().unwrap(), "the texture changed");
-        // the middle of the brush is the new colour; the same place picked gives it back
+
         hand.color = [0; 3];
         hand.pick_color(&mesh, &cam, at);
         let c = hand.color;
         assert!(c[1] > 150 && c[0] < 80, "{c:?}");
-        // nothing is painted where there is no mesh
+
         let mut other = mesh.clone();
         hand.paint_texture(&mut other, &cam, Pos2::new(2.0, 2.0));
         assert_eq!(other.texture, mesh.texture);
@@ -4174,7 +4037,7 @@ mod tests {
     #[test]
     fn a_stroke_over_the_surface_becomes_geometry_with_its_colours_in_the_strip_and_can_be_taken_back() {
         let (mut mesh, _) = crate::meshfile::tests_figure();
-        // a texture whose bottom eighth is the strip, and uvs that stay above it
+
         mesh.texture = Some(RgbaImage::from_pixel(256, 256, image::Rgba([200, 160, 140, 255])));
         for uv in &mut mesh.uvs {
             uv[1] *= 0.8;
@@ -4195,7 +4058,7 @@ mod tests {
         assert!(mesh.verts.len() > v0 && mesh.tris.len() > t0, "geometry was added");
         assert_eq!(mesh.uvs.len(), mesh.verts.len());
         assert_eq!(hand.rig.weights.len(), mesh.verts.len(), "the new points have weights");
-        // the new points look into the strip, and the strip has the colours of the brush from the root to the end
+
         let new_v: Vec<f32> = mesh.uvs[v0..].iter().map(|q| q[1]).collect();
         assert!(new_v.iter().all(|v| *v >= 0.875 && *v <= 1.0), "{new_v:?}");
         let tex = mesh.texture.as_ref().unwrap();
@@ -4237,7 +4100,7 @@ mod tests {
         let one = mesh.verts.len();
         assert!(one > v0 && mesh.tris.len() > t0);
         assert_eq!(hand.rig.weights.len(), mesh.verts.len());
-        // other numbers: the part is built again, not added again
+
         let (part, mut p, a, b) = hand.attach.unwrap();
         p.count = 3;
         hand.attach = Some((part, p, a, b));
@@ -4245,7 +4108,7 @@ mod tests {
         assert!(mesh.verts.len() > one * 2 && mesh.verts.len() < one * 4, "{} {}", mesh.verts.len(), one);
         hand.attach_keep(&mesh);
         assert!(hand.attach.is_none() && hand.geo_undo.len() == 1);
-        // wings on top of the horns, then thrown away
+
         let kept = mesh.verts.len();
         hand.attach_start(&mut mesh, attach::Part::Wings);
         assert!(mesh.verts.len() > kept);
@@ -4255,7 +4118,6 @@ mod tests {
         assert_eq!((mesh.verts.len(), mesh.tris.len()), (v0, t0));
     }
 
-    /// A figure with a texture and a strip, seen from the front, with the picture of ids made.
     fn mirror_setup() -> (AssetMesh, HandRig, Camera) {
         let (mut mesh, _) = crate::meshfile::tests_figure();
         mesh.texture = Some(RgbaImage::from_pixel(256, 256, image::Rgba([200, 160, 140, 255])));
@@ -4276,7 +4138,7 @@ mod tests {
     #[test]
     fn a_stroke_of_paint_is_done_on_the_other_side_too() {
         let (mut mesh, mut hand, cam) = mirror_setup();
-        // the middle of the body is at x = 0: a point to the left of the middle
+
         let left = {
             let p = cam.project([-0.07, 1.0, 0.1]);
             Pos2::new(p[0], p[1])
@@ -4309,13 +4171,13 @@ mod tests {
         assert_eq!(hand.mirror_bone(left_arm), Some(right_arm));
         let hips = hand.rig.bones.iter().position(|b| b.name == "hips").unwrap();
         assert_eq!(hand.mirror_bone(hips), Some(hips), "a bone in the middle is its own mirror image");
-        // painting the left arm part on the left of the body gives the right arm part on the right
+
         let p = cam.project([-0.09, 1.2, 0.1]);
         hand.radius = 14.0;
         hand.mirror_part_test(&mesh, &cam, Pos2::new(p[0], p[1]), left_arm);
         let right_points = (0..mesh.verts.len()).filter(|i| hand.rig.main_bone(*i) == Some(right_arm) && mesh.verts[*i][0] > 0.0).count();
         assert!(right_points > 0, "the other side got its part");
-        // a stroke: the mirror image is one step, and takes both back
+
         let v0 = mesh.verts.len();
         hand.brush = hand.brush.with_kind(BrushKind::Card);
         hand.stroke = (0..16).map(|i| Pos2::new(cam.project([-0.09, 0.0, 0.1])[0] + i as f32, 90.0 + i as f32 * 6.0)).collect();
@@ -4328,7 +4190,6 @@ mod tests {
         assert_eq!(mesh.verts.len(), v0, "one step takes both back");
     }
 
-    /// A flat grid facing +z, seen from the front.
     fn sculpt_setup() -> (AssetMesh, HandRig, Camera) {
         let mut verts = Vec::new();
         for y in 0..=20 {
@@ -4368,27 +4229,27 @@ mod tests {
         let z0: Vec<f32> = mesh.verts.iter().map(|v| v[2]).collect();
         hand.sculpt_undo.push(mesh.verts.clone());
         hand.sculpt_normals = crate::meshfile::vertex_normals(&mesh.verts, &mesh.tris);
-        // draw: the middle comes out of the surface (towards the viewer, +z or -z by the winding), the far corner does not move
+
         hand.sculpt = Sculpt::Draw;
         hand.sculpt_dab(&mut mesh, &cam, centre_px(&cam), false);
         assert!(mesh.verts[mid][2].abs() > 0.005, "{}", mesh.verts[mid][2]);
         assert_eq!(mesh.verts[0][2], z0[0]);
-        // the other way
+
         let up = mesh.verts[mid][2];
         hand.sculpt_dab(&mut mesh, &cam, centre_px(&cam), true);
         assert!(mesh.verts[mid][2].abs() < up.abs(), "ctrl cuts in");
-        // smooth: a spike gets lower
+
         mesh.verts[mid][2] = 0.1;
         hand.sculpt = Sculpt::Smooth;
         hand.sculpt_dab(&mut mesh, &cam, centre_px(&cam), false);
         assert!(mesh.verts[mid][2] < 0.07, "{}", mesh.verts[mid][2]);
-        // grab: hold, drag to the right, the middle follows
+
         hand.sculpt = Sculpt::Grab;
         let x0 = mesh.verts[mid][0];
         hand.sculpt_hold(&mesh, &cam, centre_px(&cam));
         hand.sculpt_drag(&mut mesh, &cam, Pos2::new(centre_px(&cam).x + 30.0, centre_px(&cam).y));
         assert!(mesh.verts[mid][0] > x0 + 0.02, "{} {}", mesh.verts[mid][0], x0);
-        // back
+
         hand.undo_sculpt(&mut mesh);
         assert_eq!(mesh.verts.iter().map(|v| v[2]).collect::<Vec<_>>(), z0);
     }
@@ -4423,7 +4284,7 @@ mod tests {
         let v0 = hand.strip_v0.unwrap();
         assert!(v0 < 0.9 && v0 > 0.85, "{v0}");
         assert!(mesh.uvs.iter().all(|q| q[1] <= v0 + 1e-4));
-        // a part can be put on it now
+
         hand.attach_start(&mut mesh, attach::Part::Horns);
         assert!(hand.attach.is_some() && mesh.verts.len() > 44);
         let high = mesh.texture.as_ref().unwrap().height() as f32;
@@ -4453,7 +4314,7 @@ mod tests {
         let green = after.pixels().filter(|p| p.0[1] > 180 && p.0[0] < 80).count();
         assert!(green > 30, "the engine painted {green} green texels");
         assert_ne!(&before, after);
-        // a stroke can be taken back like the others
+
         hand.texture_undo(&mut mesh);
         assert_eq!(mesh.texture.as_ref().unwrap(), &before);
     }
@@ -4463,18 +4324,18 @@ mod tests {
         let (mut mesh, mut hand, cam) = sculpt_setup();
         hand.rig.add_bone("a", None, [0.0; 3], [0.0, 1.0, 0.0]);
         hand.rig.assign_nearest_parts(&mesh.verts);
-        // a loop round the middle of the grid
+
         let c = centre_px(&cam);
         hand.lasso = vec![Pos2::new(c.x - 30.0, c.y - 30.0), Pos2::new(c.x + 30.0, c.y - 30.0), Pos2::new(c.x + 30.0, c.y + 30.0), Pos2::new(c.x - 30.0, c.y + 30.0)];
         hand.finish_faces(&mesh, &cam, egui::Modifiers::NONE);
         let picked = hand.selected.iter().filter(|s| **s).count();
         assert!(picked > 5 && picked < mesh.verts.len(), "{picked}");
-        // shift adds a second loop, ctrl takes it away
+
         hand.lasso = vec![Pos2::new(c.x - 30.0, c.y - 30.0), Pos2::new(c.x + 30.0, c.y - 30.0), Pos2::new(c.x + 30.0, c.y + 30.0), Pos2::new(c.x - 30.0, c.y + 30.0)];
         hand.finish_faces(&mesh, &cam, egui::Modifiers { command: true, ..Default::default() });
         assert_eq!(hand.selected.iter().filter(|s| **s).count(), 0, "the same loop with ctrl takes it all away");
         hand.selected = vec![true; mesh.verts.len()];
-        // extrude everything: the weights of the new points are those of the old ones
+
         let (v0, sel) = (mesh.verts.len(), hand.selected.clone());
         hand.edit_mesh(&mut mesh, |_, m| {
             let made = meshedit::extrude(m, &sel, 0.05)?;
@@ -4486,7 +4347,7 @@ mod tests {
         assert_eq!(hand.rig.weights.len(), mesh.verts.len());
         assert!(hand.rig.weights.iter().all(|w| !w.is_empty()), "every point, new or old, has its bone");
         assert_eq!(hand.selected.len(), mesh.verts.len());
-        // delete what is picked: only what is not picked is left
+
         let sel = hand.selected.clone();
         let before = mesh.verts.len();
         hand.edit_mesh(&mut mesh, |_, m| {
@@ -4500,10 +4361,9 @@ mod tests {
         assert_eq!(mesh.verts.len(), before);
     }
 
-    /// A hair stroke drawn on the figure with the bones of a person in it.
     fn hair_figure() -> (AssetMesh, HandRig, Camera) {
         let (mut mesh, mut hand, cam) = mirror_setup();
-        // a texture that is big enough for the pictures of hair (rectangles in the strip)
+
         mesh.texture = Some(RgbaImage::from_pixel(1024, 1024, image::Rgba([200, 160, 140, 255])));
         hand.mirror = false;
         let (lo, hi) = mesh.bounds();
@@ -4526,7 +4386,7 @@ mod tests {
         assert!(hand.rig.bones[hair[0]].parent.is_some(), "it hangs from a bone of the body");
         assert_eq!(hand.rig.bones[hair[1]].parent, Some(hair[0]));
         assert_eq!(hand.strands.len(), 1);
-        // the points of the strand are moved by the chain and by nothing else
+
         let (v0, v1) = (hand.strands[0].verts.0, hand.strands[0].verts.1);
         assert!(v1 > v0);
         for i in v0..v1 {
@@ -4534,10 +4394,10 @@ mod tests {
             let sum: f32 = hand.rig.weights[i].iter().map(|w| w.1).sum();
             assert!((sum - 1.0).abs() < 1e-4);
         }
-        // the root follows the first bone and the end follows the last
+
         assert!(hand.rig.weights[v0].iter().any(|w| w.0 as usize == hair[0]));
         assert!(hand.rig.weights[v1 - 1].iter().any(|w| w.0 as usize == *hair.last().unwrap()));
-        // a stroke drawn again is another strand, and one step takes the last back with its bones
+
         let bones = hand.rig.bones.len();
         hand.undo_stroke(&mut mesh);
         assert!(hand.rig.bones.len() < bones && hand.strands.is_empty());
@@ -4552,7 +4412,7 @@ mod tests {
         let (p0, b0) = (mesh.verts[v0], hand.rig.bones[first].head);
         hand.strand_translate(&mut mesh, 0, [0.0, 0.05, 0.1]);
         assert!((mesh.verts[v0][2] - p0[2] - 0.1).abs() < 1e-5 && (hand.rig.bones[first].head[2] - b0[2] - 0.1).abs() < 1e-5, "the points and the bones move together");
-        // thicker: the points are further from the line
+
         let spread = |m: &AssetMesh, h: &HandRig| {
             let line = &h.strands[0].line;
             (v0..v1).map(|i| { let q = near_on_line(line, m.verts[i]); ((m.verts[i][0] - q[0]).powi(2) + (m.verts[i][1] - q[1]).powi(2) + (m.verts[i][2] - q[2]).powi(2)).sqrt() }).fold(0.0f32, f32::max)
@@ -4560,7 +4420,7 @@ mod tests {
         let thin = spread(&mesh, &hand);
         hand.strand_thickness(&mut mesh, 0, 2.0);
         assert!((spread(&mesh, &hand) / thin - 2.0).abs() < 0.05, "{} {}", spread(&mesh, &hand), thin);
-        // longer: the end of the line goes further from the root, the thickness stays
+
         let (root, tip) = (hand.strands[0].line[0], *hand.strands[0].line.last().unwrap());
         let len = |a: [f32; 3], b: [f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
         let before = len(root, tip);
@@ -4584,7 +4444,7 @@ mod tests {
         assert!(slots.len() >= 2, "{} places for pictures of hair", slots.len());
         let (rx, ry, rw, rh) = slots[0];
         assert!(rh > rw, "a tall rectangle, like the hair texture of VRoid: {rw} x {rh}");
-        // the points of the line look into the rectangle, and the rectangle is covered from the top to the bottom
+
         let (v0, v1) = (hand.strands[0].verts.0, hand.strands[0].verts.1);
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
         for i in v0..v1 {
@@ -4596,7 +4456,7 @@ mod tests {
         assert!(lo < ry as f32 + rh as f32 * 0.1 && hi > ry as f32 + rh as f32 * 0.9, "the whole length of the line covers the whole rectangle: {lo} {hi}");
         assert_eq!(hand.strip_next, 0, "no cell was used");
         assert_eq!(hand.strands[0].tex, Some(0));
-        // another texture: the next line of hair looks into it, and the first line can be changed to it
+
         hand.new_hair_texture(&mut mesh);
         assert_eq!((hand.hair_textures.len(), hand.hair_cur), (2, 1));
         let x = cam.project([0.0, 1.9, 0.1])[0];
@@ -4613,7 +4473,7 @@ mod tests {
             let x = mesh.uvs[i][0] * size as f32;
             assert!(x >= r2x as f32 && x <= (r2x + rw) as f32, "the line moved to the second rectangle: {x}");
         }
-        // a picture from a file is a texture of its own, as big as the place for it
+
         let dir = std::env::temp_dir().join("sevi_hair_tex");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("curls.png");
@@ -4623,13 +4483,13 @@ mod tests {
         let (ix, iy, ..) = HandRig::hair_slots(size, high, y_start)[2];
         let px = mesh.texture.as_ref().unwrap().get_pixel(ix + 30, iy + 100).0;
         assert!(px[1] > 200 && px[0] < 60, "{px:?}");
-        // the cells of the strokes keep out of the block of the pictures
+
         let block = HandRig::hair_block(&slots);
         let cells = HandRig::strip_cells(size, high, y_start, block);
         let (bx, by, bw, bh) = block.unwrap();
         assert!(cells.iter().all(|(cx, cy)| !(cx + 32 > bx && *cx < bx + bw && cy + 32 > by && *cy < by + bh)));
         assert!(!cells.is_empty());
-        // opened, it has the pixels of the texture
+
         hand.hair_cur = 0;
         hand.open_hair_editor(&mut mesh);
         let ed = hand.hair_editor.as_ref().expect("the editor is open");
@@ -4645,7 +4505,7 @@ mod tests {
         hand.shape_start(&mut mesh, meshops::Shape::Ball);
         let before = hand.shape_pending.unwrap().2;
         let p = cam.project([0.1, 1.5, 0.1]);
-        // the ids are of the mesh as it was last drawn: made again here
+
         let (_, depth, ids) = mesh.render_full(&mesh.verts, &cam, false, crate::assetview::View::Textured, None);
         hand.depth = depth;
         hand.ids = ids;
@@ -4661,7 +4521,7 @@ mod tests {
         hand.hair = false;
         let strands = hand.strands.len();
         let bones0 = hand.rig.bones.len();
-        // a tail: a preset, kept
+
         hand.attach_start(&mut mesh, attach::Part::Tail);
         let (part, params) = (attach::Part::Tail, attach::Part::Tail.presets().into_iter().find(|p| p.0 == "Fox").unwrap().1);
         let (_, _, v0, t0) = hand.attach.unwrap();
@@ -4678,17 +4538,17 @@ mod tests {
         for j in v0..v_end {
             assert!(hand.rig.weights[j].iter().all(|w| tail.contains(&(w.0 as usize))), "point {j}: {:?}", hand.rig.weights[j]);
         }
-        // it goes with the strand record: moved, its bones move too
+
         let b0 = hand.rig.bones[tail[0]].head;
         let idx = hand.strands.len() - 1;
         hand.strand_translate(&mut mesh, idx, [0.0, 0.0, -0.1]);
         assert!((hand.rig.bones[tail[0]].head[2] - b0[2] + 0.1).abs() < 1e-5);
-        // wings: a chain on each side
+
         hand.attach_start(&mut mesh, attach::Part::Wings);
         hand.attach_keep(&mesh);
         let names: Vec<&str> = hand.rig.bones.iter().map(|b| b.name.as_str()).filter(|n| n.starts_with("wing_")).collect();
         assert!(names.iter().any(|n| n.starts_with("wing_L")) && names.iter().any(|n| n.starts_with("wing_R")), "{names:?}");
-        // taking them back takes the bones
+
         hand.undo_stroke(&mut mesh);
         assert!(!hand.rig.bones.iter().any(|b| b.name.starts_with("wing_")));
         hand.undo_stroke(&mut mesh);

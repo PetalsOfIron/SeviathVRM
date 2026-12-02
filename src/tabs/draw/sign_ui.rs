@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Putting a signature on the picture: stamped (a vector layer you can still move and scale)
-// or written live, with your own timing and pressure.
-
 use std::sync::Arc;
 
 use eframe::egui;
@@ -11,7 +8,6 @@ use crate::doc::{LayerId, LayerKind};
 use crate::signature::{AutoSign, Signature};
 use crate::vector::{self, VecData};
 
-/// A signature being written onto a new layer.
 pub struct SignReplay {
     layer: LayerId,
     sig: Signature,
@@ -20,7 +16,7 @@ pub struct SignReplay {
 }
 
 impl DrawState {
-    /// Stamp: a new vector layer on top with the whole signature.
+
     pub fn stamp_signature(&mut self, sig: &Signature, rule: &AutoSign) {
         if sig.is_empty() {
             return;
@@ -31,7 +27,6 @@ impl DrawState {
         });
     }
 
-    /// Live: a new empty layer on top that the signature is written onto over its own duration.
     pub fn start_sign_replay(&mut self, sig: Signature, rule: &AutoSign) {
         if sig.is_empty() || self.sign_replay.is_some() {
             return;
@@ -52,7 +47,6 @@ impl DrawState {
         self.sign_replay.is_some()
     }
 
-    /// Every frame while a signature is being written.
     pub(super) fn sign_replay_step(&mut self, ctx: &egui::Context) {
         let Some(r) = self.sign_replay.as_mut() else { return };
         let now = ctx.input(|i| i.time);

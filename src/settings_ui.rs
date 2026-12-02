@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Settings window pages. Every setting here is saved and takes effect right away.
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Align2, Color32, CornerRadius, Event, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -40,7 +38,6 @@ impl Page {
     ];
 }
 
-/// Watches pen input (Windows Ink pressure) for the Pen & tablet page.
 #[derive(Default)]
 pub struct PenMonitor {
     pub raw: f32,
@@ -173,7 +170,7 @@ pub fn page(ui: &mut Ui, page: Page, s: &mut Settings, pen: &mut PenMonitor) {
             });
             hint(ui, "The checkerboard shows where the picture is transparent (hide the paper to see it).");
             if reset_button(ui) {
-                // only this page's values go back to default
+
                 let keep = s.clone();
                 *s = pick_canvas(&keep, &d);
             }
@@ -326,7 +323,6 @@ pub fn page(ui: &mut Ui, page: Page, s: &mut Settings, pen: &mut PenMonitor) {
     }
 }
 
-/// The canvas page's values from `d`, everything else from `keep`.
 fn pick_canvas(keep: &Settings, d: &Settings) -> Settings {
     Settings {
         wheel: d.wheel,
@@ -384,7 +380,7 @@ fn pen_page(ui: &mut Ui, s: &mut Settings, pen: &mut PenMonitor, d: &Settings) {
         ui.painter().circle_filled(r.center(), 5.0, dot);
         ui.label(RichText::new(text).color(TEXT));
     });
-    // live pressure bars
+
     for (label, v) in [("Raw", pen.raw), ("Used", s.pressure(pen.raw))] {
         ui.horizontal(|ui| {
             ui.label(RichText::new(label).size(12.0).color(TEXT_DIM));
@@ -511,14 +507,13 @@ pub fn open_folder(dir: &std::path::Path) {
     let _ = std::process::Command::new(cmd).arg(dir).spawn();
 }
 
-/// The keyboard page: every action of the action table with its key. Click a key, press the new one.
 fn shortcuts(ui: &mut Ui, s: &mut Settings) {
     use crate::actions::{self, ACTIONS, Shortcut};
     type Capture = (String, Option<Shortcut>);
     let cap_id = egui::Id::new("shortcut_capture");
     let mut cap: Option<Capture> = ui.data(|d| d.get_temp::<Option<Capture>>(cap_id)).flatten();
     let mut note = String::new();
-    // the key that was pressed while listening
+
     if let Some((id, pending)) = cap.clone() {
         let pressed = ui.input(|i| {
             i.events.iter().find_map(|e| match e {
@@ -608,7 +603,6 @@ fn shortcuts(ui: &mut Ui, s: &mut Settings) {
     ui.data_mut(|d| d.insert_temp(cap_id, cap));
 }
 
-/// Graphics adapter name and backend, set once at startup (shown on the Info page for support).
 pub static GPU_INFO: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 const REPO: &str = "https://github.com/PetalsOfIron/seviathstudio";
@@ -621,7 +615,7 @@ fn link_row(ui: &mut Ui, label: &str, text: &str, url: &str) {
 }
 
 fn info(ui: &mut Ui) {
-    // App
+
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
         snake::logo(ui.painter(), r.center(), 64.0);
@@ -633,7 +627,6 @@ fn info(ui: &mut Ui) {
     });
     ui.add_space(6.0);
 
-    // Creator
     section_title(ui, "Creator");
     ui.label(RichText::new("Created by Seviath").size(16.0).strong().color(VENOM));
     ui.horizontal(|ui| {
@@ -644,27 +637,23 @@ fn info(ui: &mut Ui) {
     });
     ui.add_space(6.0);
 
-    // License
     section_title(ui, "License");
     ui.label("Free software under the GNU GPL v3 or later: anyone may run, study, change and share it,");
     ui.label("and shared changes must stay open under the same license. Brushes and art keep their own licenses.");
     link_row(ui, "Full text:", "gnu.org/licenses/gpl-3.0", "https://www.gnu.org/licenses/gpl-3.0.html");
     ui.add_space(6.0);
 
-    // Links
     section_title(ui, "Links");
     link_row(ui, "Source code:", "GitHub", REPO);
     link_row(ui, "Report a problem:", "Issues", &format!("{REPO}/issues"));
     link_row(ui, "What changed:", "Commits", &format!("{REPO}/commits/main"));
     ui.add_space(6.0);
 
-    // Privacy
     section_title(ui, "Privacy");
     ui.label("Your projects, brushes and settings stay on this computer. SeviathStudio sends nothing anywhere:");
     ui.label("no tracking, no account needed. Accounts, the library and the shop come later and will be optional.");
     ui.add_space(6.0);
 
-    // Credits
     section_title(ui, "Built with");
     for (name, lic) in [
         ("egui / eframe — user interface", "MIT or Apache-2.0"),
@@ -688,7 +677,6 @@ fn info(ui: &mut Ui) {
     }
     ui.add_space(6.0);
 
-    // Debug
     section_title(ui, "For support");
     let gpu = GPU_INFO.get().map(String::as_str).unwrap_or("unknown");
     let report = format!(
@@ -704,7 +692,6 @@ fn info(ui: &mut Ui) {
     }
 }
 
-/// Settings window frame size helper (used by the app).
 pub fn window_rect(ctx: &egui::Context) -> Rect {
     Rect::from_center_size(ctx.content_rect().center(), vec2(760.0, 560.0))
 }

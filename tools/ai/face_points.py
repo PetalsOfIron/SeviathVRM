@@ -1,19 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Finds the eyes and the mouth in a picture of a face, for the face blend shapes of SeviathStudio. It is run by the app as
-# a helper program, one picture at a time, and prints one line of JSON: the points in pixels of the full picture, or
-# {"error": "..."}. Two finders are used:
-#   mediapipe  Google's face landmarks (pip install mediapipe), good for realistic faces
-#   dino       Grounding DINO with the words "eye" and "mouth" (pip install transformers torch pillow), for drawings
-#   auto       mediapipe first, then dino if no face was found or mediapipe is not installed
 import argparse
 import json
 import sys
 
-
 def fail(message):
     print(json.dumps({"error": message}))
     sys.exit(1)
-
 
 def load(path, crop):
     try:
@@ -28,7 +20,6 @@ def load(path, crop):
         img = img.crop((x, y, min(img.width, x + w), min(img.height, y + h)))
         ox, oy = x, y
     return img, ox, oy
-
 
 def with_mediapipe(img):
     try:
@@ -51,13 +42,11 @@ def with_mediapipe(img):
         ps = [pt(i) for i in ids]
         return (sum(p[0] for p in ps) / len(ps), sum(p[1] for p in ps) / len(ps))
 
-    # the corners and the lids of each eye, and the corners and inner lips of the mouth
     a, b = mean([33, 133, 159, 145]), mean([362, 263, 386, 374])
-    eyes = sorted([a, b], key=lambda p: -p[0])  # the character's left is the larger x
+    eyes = sorted([a, b], key=lambda p: -p[0])
     width = (abs(pt(133)[0] - pt(33)[0]) + abs(pt(263)[0] - pt(362)[0])) / 2
     mouth = mean([61, 291, 13, 14])
     return {"eye_l": eyes[0], "eye_r": eyes[1], "mouth": mouth, "eye_w": width, "mouth_w": abs(pt(291)[0] - pt(61)[0])}, None
-
 
 def with_dino(img):
     try:
@@ -91,7 +80,6 @@ def with_dino(img):
     def width(f):
         return f[2][2] - f[2][0]
 
-    # the two eyes: a pair side by side at the same height, apart by more than an eye's width, the best scores together
     best = None
     for i in range(len(eyes)):
         for j in range(i + 1, len(eyes)):
@@ -109,18 +97,17 @@ def with_dino(img):
     out = {"eye_l": centre(pair[0]), "eye_r": centre(pair[1]), "eye_w": (width(pair[0]) + width(pair[1])) / 2}
     mid_x = (out["eye_l"][0] + out["eye_r"][0]) / 2
     dist = abs(out["eye_l"][0] - out["eye_r"][0])
-    # a mouth below the eyes and near the middle line
+
     ok = [m for m in mouths if centre(m)[1] > out["eye_l"][1] + 0.3 * dist and abs(centre(m)[0] - mid_x) < 0.8 * dist]
     if ok:
         out["mouth"] = centre(ok[0])
         out["mouth_w"] = width(ok[0])
     else:
-        # no mouth found (a beast's snout, a mask): put it under the eyes the way faces usually are
+
         out["mouth"] = (mid_x, (out["eye_l"][1] + out["eye_r"][1]) / 2 + 0.9 * dist)
         out["mouth_w"] = 0.8 * dist
         out["note"] = "the mouth was placed from the eyes"
     return out, None
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -141,7 +128,6 @@ def main():
             return
         problems.append(why)
     fail(" ".join(problems))
-
 
 if __name__ == "__main__":
     main()

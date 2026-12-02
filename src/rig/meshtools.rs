@@ -1,18 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Tools for the points of a 2D mesh, one point at a time: pick points (with a box), weld two points into one, weld the points that are too close, purge points
-// no triangle uses, line points up, relax clumped points, turn the edge between two triangles, put a point in, take points out, and cut a cloud of points into
-// triangles again. They work on the rest mesh of a part (the picture is mapped by where the points were drawn, so moving a point never smears the paint).
-
 use super::ArtMesh;
 
-/// Which way points are lined up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Align {
-    /// All on one horizontal line (the middle of their heights).
+
     Horizontal,
-    /// All on one vertical line.
+
     Vertical,
-    /// All on the straight line between the two ends (the two that are farthest apart), in the order they are in along it.
+
     Line,
 }
 
@@ -20,18 +15,15 @@ fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-/// The points inside a box (any two corners).
 pub fn select_in_rect(m: &ArtMesh, a: [f32; 2], b: [f32; 2]) -> Vec<usize> {
     let (x0, x1, y0, y1) = (a[0].min(b[0]), a[0].max(b[0]), a[1].min(b[1]), a[1].max(b[1]));
     (0..m.verts.len()).filter(|i| (x0..=x1).contains(&m.verts[*i][0]) && (y0..=y1).contains(&m.verts[*i][1])).collect()
 }
 
-/// The point nearest to `p` within `reach`.
 pub fn nearest_vertex(m: &ArtMesh, p: [f32; 2], reach: f32) -> Option<usize> {
     (0..m.verts.len()).map(|i| (i, dist(m.verts[i], p))).filter(|(_, d)| *d <= reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
 }
 
-/// Take the points that are not kept out of the mesh, and renumber the triangles; triangles that used a removed point go. Returns the new number of every old point.
 fn compact(m: &mut ArtMesh, keep: &[bool]) -> Vec<Option<u32>> {
     let mut map = vec![None; m.verts.len()];
     let mut verts = Vec::with_capacity(m.verts.len());
@@ -46,7 +38,6 @@ fn compact(m: &mut ArtMesh, keep: &[bool]) -> Vec<Option<u32>> {
     map
 }
 
-/// Point `a` is dragged onto point `b` and they are one point; triangles that become flat go. Returns whether anything was done.
 pub fn weld(m: &mut ArtMesh, a: usize, b: usize) -> bool {
     if a == b || a >= m.verts.len() || b >= m.verts.len() {
         return false;
@@ -65,7 +56,6 @@ pub fn weld(m: &mut ArtMesh, a: usize, b: usize) -> bool {
     true
 }
 
-/// The picked points become one point, in the middle of them. Returns how many points went.
 pub fn weld_selected(m: &mut ArtMesh, sel: &[usize]) -> usize {
     let sel: Vec<usize> = { let mut s: Vec<usize> = sel.iter().copied().filter(|i| *i < m.verts.len()).collect(); s.sort_unstable(); s.dedup(); s };
     if sel.len() < 2 {
@@ -75,7 +65,7 @@ pub fn weld_selected(m: &mut ArtMesh, sel: &[usize]) -> usize {
     let mid = [sel.iter().map(|i| m.verts[*i][0]).sum::<f32>() / n, sel.iter().map(|i| m.verts[*i][1]).sum::<f32>() / n];
     let target = sel[0];
     m.verts[target] = mid;
-    // from the last to the second, so the numbers of the ones not yet done stay what they were
+
     for a in sel.iter().skip(1).rev() {
         for t in &mut m.tris {
             for k in t.iter_mut() {
@@ -94,7 +84,6 @@ pub fn weld_selected(m: &mut ArtMesh, sel: &[usize]) -> usize {
     sel.len() - 1
 }
 
-/// The vertex welder: points closer than `reach` to each other are made one (in the middle of the group), which closes cracks. Returns how many points went.
 pub fn weld_near(m: &mut ArtMesh, reach: f32) -> usize {
     let n = m.verts.len();
     if n < 2 || n > 6000 {
@@ -154,7 +143,6 @@ pub fn weld_near(m: &mut ArtMesh, reach: f32) -> usize {
     gone
 }
 
-/// The vertex leak finder: points that no triangle uses are taken out. Returns how many.
 pub fn remove_orphans(m: &mut ArtMesh) -> usize {
     let mut used = vec![false; m.verts.len()];
     for t in &m.tris {
@@ -169,7 +157,6 @@ pub fn remove_orphans(m: &mut ArtMesh) -> usize {
     gone
 }
 
-/// Take the picked points out, with the triangles that used them (and the points that are left alone because of it).
 pub fn delete_points(m: &mut ArtMesh, sel: &[usize]) -> usize {
     let mut keep = vec![true; m.verts.len()];
     for i in sel {
@@ -183,7 +170,6 @@ pub fn delete_points(m: &mut ArtMesh, sel: &[usize]) -> usize {
     before - m.verts.len()
 }
 
-/// Line the picked points up.
 pub fn align(m: &mut ArtMesh, sel: &[usize], how: Align) {
     let sel: Vec<usize> = sel.iter().copied().filter(|i| *i < m.verts.len()).collect();
     if sel.len() < 2 {
@@ -200,7 +186,7 @@ pub fn align(m: &mut ArtMesh, sel: &[usize], how: Align) {
             sel.iter().for_each(|i| m.verts[*i][0] = x);
         }
         Align::Line => {
-            // the two farthest apart are the ends; every other point goes to the nearest place on the line between them
+
             let (mut a, mut b, mut best) = (sel[0], sel[1], -1.0f32);
             for (k, i) in sel.iter().enumerate() {
                 for j in &sel[k + 1..] {
@@ -222,7 +208,6 @@ pub fn align(m: &mut ArtMesh, sel: &[usize], how: Align) {
     }
 }
 
-/// The points on the edge of the mesh (an edge of one triangle only).
 pub fn border_points(m: &ArtMesh) -> Vec<bool> {
     let mut count: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
     for t in &m.tris {
@@ -240,8 +225,6 @@ pub fn border_points(m: &ArtMesh) -> Vec<bool> {
     border
 }
 
-/// Relax: the points go toward the middle of the points they are joined to, so clumps spread out and the spacing evens out. The points on the edge of the mesh
-/// stay where they are, so the outline of the art does not move. `only`: just these points (None: all inside). `strength` is 0 to 1 a round.
 pub fn relax(m: &mut ArtMesh, only: Option<&[usize]>, rounds: usize, strength: f32) {
     let border = border_points(m);
     let mut next: Vec<std::collections::BTreeSet<usize>> = vec![Default::default(); m.verts.len()];
@@ -269,8 +252,6 @@ fn area(a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> f32 {
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 }
 
-/// Turn the edge between points `a` and `b`: the two triangles on it are joined the other way across their four corners. Refused when the four corners are
-/// not a convex shape (the new edge would leave it) or the edge is on the border.
 pub fn flip_edge(m: &mut ArtMesh, a: usize, b: usize) -> bool {
     let (a32, b32) = (a as u32, b as u32);
     let sharing: Vec<usize> = (0..m.tris.len()).filter(|i| m.tris[*i].contains(&a32) && m.tris[*i].contains(&b32)).collect();
@@ -283,7 +264,7 @@ pub fn flip_edge(m: &mut ArtMesh, a: usize, b: usize) -> bool {
         return false;
     }
     let (pa, pb, pc, pd) = (m.verts[a], m.verts[b], m.verts[c], m.verts[d]);
-    // convex: c and d on different sides of ab, and a and b on different sides of cd
+
     if area(pa, pb, pc) * area(pa, pb, pd) >= 0.0 || area(pc, pd, pa) * area(pc, pd, pb) >= 0.0 {
         return false;
     }
@@ -301,7 +282,6 @@ pub fn flip_edge(m: &mut ArtMesh, a: usize, b: usize) -> bool {
     true
 }
 
-/// A point is put in at `p`: the triangle it is in is cut into three. Returns its number, or None when it is outside every triangle.
 pub fn add_point(m: &mut ArtMesh, p: [f32; 2]) -> Option<usize> {
     let hit = m.tris.iter().position(|t| {
         let (a, b, c) = (m.verts[t[0] as usize], m.verts[t[1] as usize], m.verts[t[2] as usize]);
@@ -317,9 +297,6 @@ pub fn add_point(m: &mut ArtMesh, p: [f32; 2]) -> Option<usize> {
     Some(i as usize)
 }
 
-/// The edge loop generator: every edge between two picked points gets a new point in its middle, and the triangles on it are cut so everything stays joined.
-/// Pick a chain of points (round an eyelid, along a lip) and a loop of new points comes in along it, to be dragged into the shape. Returns the numbers of the
-/// new points.
 pub fn split_edges(m: &mut ArtMesh, sel: &[usize]) -> Vec<usize> {
     let mut cut: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
     let mut made = Vec::new();
@@ -342,16 +319,12 @@ pub fn split_edges(m: &mut ArtMesh, sel: &[usize]) -> Vec<usize> {
     made
 }
 
-/// The point on the other side of the line x = `axis_x` that is the mirror image of point `i`, if there is one within `reach`.
 pub fn mirror_partner(m: &ArtMesh, i: usize, axis_x: f32, reach: f32) -> Option<usize> {
     let v = *m.verts.get(i)?;
     let want = [2.0 * axis_x - v[0], v[1]];
     (0..m.verts.len()).filter(|j| *j != i).map(|j| (j, dist(m.verts[j], want))).filter(|(_, d)| *d <= reach).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(j, _)| j)
 }
 
-/// Auto-triangulate: all the points are joined into a clean net of triangles that do not overlap (Delaunay: no point inside the circle of a triangle), and
-/// the triangles whose middle is outside what the mesh covered before are dropped, so the outline of the art stays. Returns false when there are too few or
-/// too many points.
 pub fn triangulate(m: &mut ArtMesh) -> bool {
     let n = m.verts.len();
     if !(3..=1500).contains(&n) {
@@ -359,7 +332,7 @@ pub fn triangulate(m: &mut ArtMesh) -> bool {
     }
     let old_verts = m.verts.clone();
     let old_tris = m.tris.clone();
-    // a triangle round everything to start from, then every point is put in
+
     let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
     for v in &old_verts {
         for k in 0..2 {
@@ -423,7 +396,6 @@ pub fn triangulate(m: &mut ArtMesh) -> bool {
 mod tests {
     use super::*;
 
-    /// A 3 by 3 grid of points (0 to 20) cut into triangles.
     fn grid() -> ArtMesh {
         let mut verts = Vec::new();
         for y in 0..3 {
@@ -462,12 +434,12 @@ mod tests {
         assert!(weld(&mut m, 1, 4));
         assert_eq!(m.verts.len(), 8);
         assert!(m.tris.len() < before && valid(&m));
-        // the middle of picked points
+
         let mut m = grid();
         assert_eq!(weld_selected(&mut m, &[0, 1, 3, 4]), 3);
         assert_eq!(m.verts.len(), 6);
         assert!(m.verts.iter().any(|v| *v == [5.0, 5.0]) && valid(&m));
-        // the welder closes a crack: two points 0.5 apart are one
+
         let mut m = grid();
         m.verts.push([0.4, 0.0]);
         m.tris.push([9, 1, 4]);
@@ -513,7 +485,7 @@ mod tests {
         assert!((m.verts[4][0] - 10.0).abs() < 0.5 && (m.verts[4][1] - 10.0).abs() < 0.5, "{:?}", m.verts[4]);
         let after: Vec<[f32; 2]> = (0..9).filter(|i| *i != 4).map(|i| m.verts[i]).collect();
         assert_eq!(outline, after, "the points on the edge do not move");
-        // only the picked ones
+
         let mut m = grid();
         m.verts[4] = [17.0, 15.0];
         relax(&mut m, Some(&[0]), 5, 1.0);
@@ -523,20 +495,20 @@ mod tests {
     #[test]
     fn an_edge_can_be_turned_a_point_put_in_and_a_mirror_partner_found() {
         let mut m = grid();
-        // the edge 0-4 is the diagonal of the first square: turning it joins 1 and 3
+
         assert!(flip_edge(&mut m, 0, 4));
         assert!(m.tris.iter().any(|t| t.contains(&1) && t.contains(&3)));
         assert!(valid(&m));
         let areas: Vec<f32> = m.tris.iter().map(|t| area(m.verts[t[0] as usize], m.verts[t[1] as usize], m.verts[t[2] as usize])).collect();
         assert!(areas.iter().all(|a| *a > 0.0) || areas.iter().all(|a| *a < 0.0), "the triangles all face the same way: {areas:?}");
-        // the border cannot be turned
+
         assert!(!flip_edge(&mut m, 0, 1));
         let n = m.tris.len();
         let i = add_point(&mut m, [15.0, 5.0]).expect("inside");
         assert_eq!(m.tris.len(), n + 2);
         assert_eq!(i, m.verts.len() - 1);
         assert!(add_point(&mut m, [50.0, 50.0]).is_none());
-        // mirror partner across x = 10
+
         assert_eq!(mirror_partner(&m, 0, 10.0, 1.0), Some(2));
         assert_eq!(mirror_partner(&m, 4, 10.0, 1.0), None, "the middle has no partner but itself");
     }
@@ -545,7 +517,7 @@ mod tests {
     fn a_chain_of_points_gets_a_loop_of_new_points_between_them() {
         let mut m = grid();
         let before_area: f32 = m.tris.iter().map(|t| area(m.verts[t[0] as usize], m.verts[t[1] as usize], m.verts[t[2] as usize]).abs() / 2.0).sum();
-        // the bottom row 0-1-2: the two edges between them get a point each
+
         let new = split_edges(&mut m, &[0, 1, 2]);
         assert_eq!(new.len(), 2);
         assert!(m.verts[new[0]] == [5.0, 0.0] && m.verts[new[1]] == [15.0, 0.0]);
@@ -553,7 +525,7 @@ mod tests {
         let after_area: f32 = m.tris.iter().map(|t| area(m.verts[t[0] as usize], m.verts[t[1] as usize], m.verts[t[2] as usize]).abs() / 2.0).sum();
         assert!((before_area - after_area).abs() < 1e-3, "the same surface is covered: {before_area} {after_area}");
         assert!(border_points(&m)[new[0]], "the new points are on the edge of the mesh, joined to it");
-        // one picked point has no edge to split
+
         assert!(split_edges(&mut grid(), &[4]).is_empty());
     }
 
@@ -566,7 +538,7 @@ mod tests {
         assert!(valid(&m));
         let total: f32 = m.tris.iter().map(|t| area(m.verts[t[0] as usize], m.verts[t[1] as usize], m.verts[t[2] as usize]).abs() / 2.0).sum();
         assert!((total - 400.0).abs() < 1.0, "they cover the square: {total}");
-        // an L shape stays an L: the triangles across the notch are dropped
+
         let mut l = grid();
         l.tris.retain(|t| !(t.contains(&5) && t.contains(&8)) && !t.contains(&8));
         let covered_before: f32 = l.tris.iter().map(|t| area(l.verts[t[0] as usize], l.verts[t[1] as usize], l.verts[t[2] as usize]).abs() / 2.0).sum();

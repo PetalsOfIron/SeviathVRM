@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Sending the face and the expressions to VRChat over OSC. VRChat listens on port 9000 of this computer for `/avatar/parameters/<name>`
-// messages with one number (a float, or a bool for switches); an avatar that has parameters with those names follows them. The face
-// inputs go out under their VTube Studio names (`FaceAngleX`, `EyeOpenLeft`, `MouthOpen`...) and every expression as `Expr_<name>`
-// (0 to 1), plus `Tracked` (true while a face is followed). Nothing is read from VRChat.
-
 use std::collections::HashMap;
 use std::net::UdpSocket;
 
-/// One OSC message with one float (or bool) argument.
 pub fn osc_message(address: &str, value: Arg) -> Vec<u8> {
     fn put(out: &mut Vec<u8>, s: &str) {
         out.extend(s.as_bytes());
@@ -34,7 +28,6 @@ pub enum Arg {
     Bool(bool),
 }
 
-/// A name VRChat accepts in an address: letters, numbers and underscore.
 pub fn param_name(name: &str) -> String {
     let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
     if s.is_empty() { "_".into() } else { s }
@@ -43,7 +36,7 @@ pub fn param_name(name: &str) -> String {
 pub struct VrChat {
     socket: UdpSocket,
     target: String,
-    /// What was sent last, so only what changed goes out again (a number that did not move is not sent).
+
     last: HashMap<String, f32>,
     pub sent: u64,
 }
@@ -54,7 +47,6 @@ impl VrChat {
         Ok(VrChat { socket, target: format!("{host}:{port}"), last: HashMap::new(), sent: 0 })
     }
 
-    /// Send the numbers that changed since the last time (by more than a hundredth), and `Tracked`.
     pub fn send_frame(&mut self, inputs: &[(&str, f32)], expressions: &[(String, f32)], tracked: bool) {
         let mut messages: Vec<Vec<u8>> = Vec::new();
         let mut put = |last: &mut HashMap<String, f32>, name: String, v: f32| {
@@ -125,7 +117,7 @@ mod tests {
         assert_eq!(names, ["/avatar/parameters/Expr_Happy", "/avatar/parameters/FaceAngleX", "/avatar/parameters/MouthOpen", "/avatar/parameters/Tracked"]);
         assert_eq!(got[2].1, 0.8);
         assert_eq!(v.sent, 4);
-        // the same again: nothing; one number moved: only that one
+
         v.send_frame(&[("MouthOpen", 0.8), ("FaceAngleX", -12.0)], &[("Happy".to_string(), 1.0)], true);
         assert_eq!(v.sent, 4);
         v.send_frame(&[("MouthOpen", 0.2), ("FaceAngleX", -12.0)], &[("Happy".to_string(), 1.0)], true);

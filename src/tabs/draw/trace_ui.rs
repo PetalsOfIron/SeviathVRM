@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Draw tab: the Auto-trace window. Pick a preset, adjust, see the result live on a small copy,
-// then trace the layer into a new vector layer (the original pixel layer is kept, hidden if you like).
-
 use crate::widgets::HelpExt;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -44,7 +41,7 @@ pub struct TraceUi {
     pub open: bool,
     layer: LayerId,
     name: String,
-    /// The layer's pixels (unmultiplied), cropped to its drawing plus a small margin.
+
     src: Option<Arc<image::RgbaImage>>,
     origin: (i32, i32),
     opts: TraceOptions,
@@ -89,7 +86,6 @@ impl Default for TraceUi {
     }
 }
 
-/// The traced lines and shapes as vector layer data, mapped back to canvas coordinates.
 pub fn to_vecdata(r: &TraceResult, scale: f32, ox: f32, oy: f32) -> vector::VecData {
     let k = 1.0 / scale;
     let map = |x: f32, y: f32| [x * k + ox, y * k + oy];
@@ -118,7 +114,6 @@ pub fn to_vecdata(r: &TraceResult, scale: f32, ox: f32, oy: f32) -> vector::VecD
     vector::VecData { strokes, fills, width: 1.0 }
 }
 
-/// A traced result drawn as a picture (for the preview).
 fn render(r: &TraceResult, w: u32, h: u32) -> image::RgbaImage {
     let mut doc = crate::doc::Document::new(w, h);
     let mut layer = doc.new_layer("trace", LayerKind::Vector);
@@ -174,7 +169,7 @@ fn spawn(img: Arc<image::RgbaImage>, opts: TraceOptions, progress: Option<Arc<At
 }
 
 impl DrawState {
-    /// Open the Auto-trace window for a pixel layer.
+
     pub(super) fn open_trace(&mut self, id: LayerId) {
         let Some(li) = self.doc.index_of(id) else { return };
         let layer = &self.doc.layers[li];
@@ -187,7 +182,7 @@ impl DrawState {
             self.notice = Some("This layer is empty: nothing to trace.");
             return;
         };
-        // a selection limits what is traced
+
         let sel = self.doc.selection.clone();
         if let Some(sb) = sel.as_ref().and_then(|s| s.bounds()) {
             b = (b.0.max(sb.0), b.1.max(sb.1), b.2.min(sb.2), b.3.min(sb.3));
@@ -196,7 +191,7 @@ impl DrawState {
                 return;
             }
         }
-        let m = 4; // empty margin, so lines touching the edge keep their end
+        let m = 4;
         let (x0, y0) = (b.0 - m, b.1 - m);
         let (w, h) = ((b.2 - b.0 + 2 * m) as u32, (b.3 - b.1 + 2 * m) as u32);
         if w as u64 * h as u64 > 120_000_000 {
@@ -375,7 +370,6 @@ impl DrawState {
             close = true;
         }
 
-        // settings changed: trace the small copy again a moment later
         if self.trace.last_opts.as_ref() != Some(&self.trace.opts) {
             self.trace.last_opts = Some(self.trace.opts.clone());
             self.trace.due = now + 0.25;
@@ -465,7 +459,7 @@ impl DrawState {
         let data = to_vecdata(r, scale, ox, oy).sanitized();
         let (w, h) = (self.doc.w, self.doc.h);
         let n = format!("{name} (traced)");
-        // (inside the frame, so the history picks the change up by itself; the hint names the step)
+
         let mut layer = self.doc.new_layer(&n, LayerKind::Vector);
         layer.vector = Some(Arc::new(data));
         vector::render_all(&mut layer, w, h);
@@ -500,7 +494,7 @@ impl DrawState {
     }
 
     pub fn test_trace_now(&mut self) {
-        // the same as pressing "Trace to vector layer"
+
         let t = &mut self.trace;
         if let Some(src) = t.src.clone() {
             let scale = (4000.0 / src.width().max(src.height()) as f32).min(1.0);

@@ -1,12 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Wet paint. A brush with water leaves the paint wet for a while (20 seconds); when the pen lifts,
-// wet paint bleeds: its pigment spreads into the paint around it, in pigment space, so wet blue
-// next to wet yellow turns green at the seam instead of gray. Painting into paint that is still
-// wet bleeds the same way. The edge of a wet wash darkens a little, as real puddles do.
-//
-// The bleed is worked out once, when the pen lifts, as part of that stroke (so undo takes it away
-// with the stroke). What stays wet is remembered per layer, for a few seconds, and is not saved.
-
 use std::collections::HashMap;
 
 use rayon::prelude::*;
@@ -16,19 +8,17 @@ use crate::brush::BrushSettings;
 use crate::doc::{Document, LayerId, TILE, TileKey};
 use crate::pigment::{self, N};
 
-/// How long paint stays wet, in seconds.
 pub const WET_SECONDS: f32 = 20.0;
-/// Biggest area (pixels) that is bled in one go.
+
 const MAX_AREA: usize = 700_000;
 
-/// When each pixel of each layer dries (seconds on the document clock).
 #[derive(Default)]
 pub struct WetMap {
     planes: HashMap<(LayerId, TileKey), Vec<f32>>,
 }
 
 impl WetMap {
-    /// 0 = dry, 1 = soaking.
+
     pub fn level(&self, layer: LayerId, key: TileKey, i: usize, now: f32) -> f32 {
         self.planes.get(&(layer, key)).map(|p| ((p[i] - now) / WET_SECONDS).clamp(0.0, 1.0)).unwrap_or(0.0)
     }
@@ -38,7 +28,6 @@ impl WetMap {
         p[i] = if level <= 0.0 { 0.0 } else { now + level * WET_SECONDS };
     }
 
-    /// Forget tiles that have dried.
     pub fn prune(&mut self, now: f32) {
         self.planes.retain(|_, p| p.iter().any(|d| *d > now));
     }
@@ -74,7 +63,6 @@ fn gather(doc: &Document, li: usize, r: &Region) -> Vec<Px> {
     out
 }
 
-/// Pixels of the region that differ from how the layer looked before the stroke.
 fn changed(doc: &Document, li: usize, before: &HashMap<TileKey, Option<crate::doc::TileData>>, r: &Region) -> Vec<bool> {
     let layer = &doc.layers[li];
     let mut out = vec![false; r.w * r.h];
@@ -115,7 +103,7 @@ fn box_h(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let mut out = vec![0.0; src.len()];
     out.par_chunks_mut(w).zip(src.par_chunks(w)).take(h).for_each(|(o, s)| {
         for (x, v) in o.iter_mut().enumerate() {
-            // at the border only the pixels that exist are averaged, so the border is not a false edge
+
             let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));
             let sum: f32 = s[a..=b].iter().sum();
             *v = sum / (b - a + 1) as f32;
@@ -139,8 +127,6 @@ fn box_v(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     out
 }
 
-/// What wet paint does when the pen lifts. `before`: the layer's tiles as they were before the stroke.
-/// `bbox`: where the stroke went (document pixels, x0 y0 x1 y1).
 pub fn finish_stroke(doc: &mut Document, li: usize, before: &HashMap<TileKey, Option<crate::doc::TileData>>, bbox: [f32; 4], s: &BrushSettings) {
     let (water, bleed, pool) = (s.water.clamp(0.0, 1.0), s.bleed.clamp(0.0, 1.0), s.pool.clamp(0.0, 1.0));
     if (water <= 0.0 && bleed <= 0.0 && pool <= 0.0) || bbox[0] > bbox[2] {
@@ -163,7 +149,6 @@ pub fn finish_stroke(doc: &mut Document, li: usize, before: &HashMap<TileKey, Op
     let mut px = gather(doc, li, &r);
     let touched = changed(doc, li, before, &r);
 
-    // how wet each pixel is: what was wet already, plus the stroke's own water
     let own = water.max(bleed * 0.5);
     let mut wet: Vec<f32> = (0..r.w * r.h)
         .map(|k| {
@@ -173,10 +158,9 @@ pub fn finish_stroke(doc: &mut Document, li: usize, before: &HashMap<TileKey, Op
         })
         .collect();
 
-    // bleed: pigment spreads between wet neighbours
     if passes > 0 {
         let (w, h) = (r.w, r.h);
-        // per pixel: K/S times coverage for each band, then coverage
+
         let mut planes: Vec<[f32; N + 1]> = px
             .par_iter()
             .map(|p| {
@@ -193,7 +177,7 @@ pub fn finish_stroke(doc: &mut Document, li: usize, before: &HashMap<TileKey, Op
             })
             .collect();
         for _ in 0..passes {
-            // the water creeps outward a little each pass
+
             let spread: Vec<f32> = (0..w * h)
                 .into_par_iter()
                 .map(|k| {
@@ -255,13 +239,12 @@ pub fn finish_stroke(doc: &mut Document, li: usize, before: &HashMap<TileKey, Op
             .collect();
     }
 
-    // edge darkening: pigment pools where the wash ends
     if pool > 0.0 {
         let alpha: Vec<f32> = px.iter().map(|p| p[3]).collect();
         let radius = ((s.size * 0.08).round() as usize).clamp(1, 12);
         let soft = blur_plane(&alpha, r.w, r.h, radius);
         for (k, ((p, a), b)) in px.iter_mut().zip(&alpha).zip(&soft).enumerate() {
-            // only paint that is wet now pools; older dry paint inside the area is left alone
+
             let rim = ((a - b) * 4.0).clamp(0.0, 1.0) * (wet[k] * 2.0).min(1.0);
             if rim > 0.0 && p[3] > 0.0 {
                 let k = 1.0 - 0.45 * pool * rim;
@@ -272,7 +255,6 @@ pub fn finish_stroke(doc: &mut Document, li: usize, before: &HashMap<TileKey, Op
         }
     }
 
-    // write it back, and remember what is wet
     let (lid, rev_bump) = (layer_id, 1);
     for y in 0..r.h {
         for x in 0..r.w {
@@ -295,7 +277,6 @@ pub fn finish_stroke(doc: &mut Document, li: usize, before: &HashMap<TileKey, Op
     doc.mark_dirty_rect(r.x0, r.y0, r.x0 + r.w as i32, r.y0 + r.h as i32);
 }
 
-/// A blotting brush dries what it touches (and lifts a little water-soaked paint with the eraser).
 pub fn blot(doc: &mut Document, li: usize, before: &HashMap<TileKey, Option<crate::doc::TileData>>, bbox: [f32; 4], size: f32) {
     if bbox[0] > bbox[2] {
         return;
@@ -358,17 +339,17 @@ mod tests {
         let result = |s: &BrushSettings| {
             let mut d = Document::new(500, 300);
             d.clock = 10.0;
-            // yellow above, blue directly under it, touching
+
             paint(&mut d, s, YELLOW, 100.0, 400.0, 130.0);
             paint(&mut d, s, BLUE, 100.0, 400.0, 170.0);
-            // the seam between them is at y = 150
+
             (at(&d, 250, 150), at(&d, 250, 100), at(&d, 250, 200))
         };
         let (seam_wet, _, _) = result(&wet);
         let (seam_dry, _, _) = result(&dry);
         let green = |c: [f32; 4]| c[1] - c[0].max(c[2]);
         assert!(green(seam_wet) > green(seam_dry) + 0.04, "the wet seam is greener: wet {seam_wet:?} dry {seam_dry:?}");
-        // and the paint stays pigment, not gray: the seam keeps some color
+
         let l = crate::oklab::rgb_to_oklab([seam_wet[0], seam_wet[1], seam_wet[2]]);
         assert!(l[1].hypot(l[2]) > 0.05, "{seam_wet:?}");
     }
@@ -403,13 +384,13 @@ mod tests {
         assert_eq!(d.wet.level(id, key, i, 1.0), 0.0, "far away nothing is wet");
         d.wet.prune(WET_SECONDS + 1.0);
         assert!(d.wet.is_empty());
-        // a blot sets what it touches dry
+
         let mut d = Document::new(500, 300);
         paint(&mut d, &wet, BLUE, 100.0, 300.0, 150.0);
         let before: HashMap<TileKey, Option<crate::doc::TileData>> = d.layers[0].tiles.iter().map(|(k, t)| (*k, Some(t.clone()))).collect();
         for t in d.layers[0].tiles.values_mut() {
             let mut v = (**t).clone();
-            v[0] = Color32::RED; // pretend the blot changed something in every tile
+            v[0] = Color32::RED;
             *t = std::sync::Arc::new(v);
         }
         blot(&mut d, 0, &before, [0.0, 0.0, 255.0, 255.0], 20.0);
@@ -440,17 +421,16 @@ mod tests {
         let s = BrushSettings { water: 0.6, pool: 1.0, bleed: 0.6, ..solid() };
         let mut d = Document::new(500, 300);
         paint(&mut d, &s, Color32::from_rgb(60, 120, 200), 200.0, 400.0, 150.0);
-        // the region of the wet pass ends somewhere left of the stroke: nothing may change along that line
+
         let img = crate::files::flatten(&d);
         for x in 100..160u32 {
             assert_eq!(img.get_pixel(x, 150).0, [255, 255, 255, 255], "x={x} is far from the stroke and stays paper");
         }
-        // along the stroke the rim darkening is smooth: neighbouring columns differ little
+
         let row: Vec<i32> = (210..390u32).map(|x| img.get_pixel(x, 150 - 18).0[0] as i32).collect();
         assert!(row.windows(2).all(|w| (w[0] - w[1]).abs() < 12), "{row:?}");
     }
 
-    /// A sheet of wet strokes to look at: target/screens/wet_sheet.png
     #[test]
     fn wet_sheet() {
         let preset = |n: &str| crate::brush::presets().into_iter().chain(crate::brush::eraser_presets()).find(|p| p.name == n).unwrap().s;
@@ -468,17 +448,17 @@ mod tests {
         d.clock = 1.0;
         let wc = preset("Wet watercolor");
         wavy(&mut d, &wc, Color32::from_rgb(40, 90, 200), false, 60.0, 440.0, 80.0, 12.0);
-        wavy(&mut d, &wc, YELLOW, false, 60.0, 440.0, 125.0, 12.0); // touches the blue while it is wet
+        wavy(&mut d, &wc, YELLOW, false, 60.0, 440.0, 125.0, 12.0);
         wavy(&mut d, &preset("Granulating wash"), Color32::from_rgb(190, 50, 60), false, 480.0, 860.0, 100.0, 15.0);
         wavy(&mut d, &preset("Wet ink wash"), Color32::from_rgb(25, 25, 35), false, 60.0, 440.0, 260.0, 20.0);
         wavy(&mut d, &preset("Wet ink wash"), Color32::from_rgb(25, 25, 35), false, 480.0, 860.0, 260.0, 20.0);
         wavy(&mut d, &preset("Lift"), Color32::BLACK, true, 480.0, 860.0, 255.0, 6.0);
         wavy(&mut d, &preset("Scrape"), Color32::BLACK, true, 60.0, 440.0, 262.0, 4.0);
-        // the same two colors with a plain dry brush for comparison
+
         let dry = BrushSettings { size: 60.0, hardness: 0.35, opacity: 0.75, flow: 0.6, ..BrushSettings::default() };
         wavy(&mut d, &dry, Color32::from_rgb(40, 90, 200), false, 60.0, 440.0, 400.0, 12.0);
         wavy(&mut d, &dry, YELLOW, false, 60.0, 440.0, 445.0, 12.0);
-        // the wet pair again, without paper texture, to tell bleeding from paper
+
         let plain = BrushSettings { texture: 0.0, granulation: 0.0, ..wc.clone() };
         wavy(&mut d, &plain, Color32::from_rgb(40, 90, 200), false, 480.0, 860.0, 400.0, 12.0);
         wavy(&mut d, &plain, YELLOW, false, 480.0, 860.0, 445.0, 12.0);

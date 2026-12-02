@@ -1,15 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# A flat design of a dress (a front view with a see-through background, from the picture AI) becomes the garment: the bodice is a thin shell over
-# the torso, the skirt a cone on chains of bones that sway, both cut to the outline of the design by its transparency.
 import cv2
 import numpy as np
 
 import clothgen
 import hairgen
 
-
 def filled_texture_from(bgr, valid):
-    """The colours under the see-through parts: the nearest opaque colour, so the edges have no dark fringe."""
     inv = (~valid).astype(np.uint8)
     dist, labels = cv2.distanceTransformWithLabels(inv, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
     ys, xs = np.where(valid)
@@ -20,7 +16,6 @@ def filled_texture_from(bgr, valid):
     out = table[labels]
     out[valid] = bgr[valid]
     return out
-
 
 class DressArt:
     def __init__(self, path):
@@ -55,20 +50,19 @@ class DressArt:
         peak = self.width.max()
         rows = np.where(self.width > 0.12 * peak)[0]
         self.hem = int(rows.max()) if len(rows) else self.y1
-        # the neckline: the first row where the middle of the dress is solid and wide enough to be a bodice
+
         self.neck = self.y0
         for y in range(self.y0, self.hem):
             if self.width[y] > 0.07 * peak and self.width[y] > 30:
                 self.neck = y
                 break
-        # the waist: the narrowest row in a window below the neckline (the bodice is a fifth to two fifths of the dress)
+
         span = max(self.hem - self.neck, 10)
         lo, hi = int(self.neck + 0.12 * span), int(self.neck + 0.40 * span)
         seg = self.width[lo:hi].copy()
         seg[seg < 8] = 1e9
         self.waist = int(lo + np.argmin(seg))
         self.rgb = filled_texture_from(self.bgr, self.mask)
-
 
 def add_dress(base, art_path, opts):
     g, d = base.g, base.g.doc
@@ -81,8 +75,8 @@ def add_dress(base, art_path, opts):
     hip_half = surf.torso_at(hips_y)[0]
     waist_half = surf.torso_at(waist_y)[0]
     Hpx, Wpx = art.bgr.shape[:2]
-    s_low = waist_half / max(art.half[art.waist], 1.0)  # metres per pixel: width, and the part below the waist
-    s_up = (chest_top - waist_y) / max(art.waist - art.neck, 1)  # metres per pixel above the waist
+    s_low = waist_half / max(art.half[art.waist], 1.0)
+    s_up = (chest_top - waist_y) / max(art.waist - art.neck, 1)
     hem_y = max(waist_y - (art.hem - art.waist) * s_low, 0.03)
     hem_y = min(hem_y, hips_y - 0.12)
 
@@ -93,7 +87,7 @@ def add_dress(base, art_path, opts):
 
     def uv_of(x, y):
         r = row_of(y)
-        col = art.cx - x / s_low  # the left of the picture is the character's right (+x)
+        col = art.cx - x / s_low
         return col / Wpx, r / Hpx
 
     body_mesh = d["meshes"][1]
@@ -144,7 +138,7 @@ def add_dress(base, art_path, opts):
             a = k / nA * 2 * np.pi
             suv.append([(art.cx - np.cos(a) * half_px) / Wpx, ri / Hpx])
     suv = np.array(suv, np.float32)
-    for k in range(nA):  # a wavy hem
+    for k in range(nA):
         sv[(nR - 1) * nA + k, 1] += 0.012 * np.sin(k / nA * 2 * np.pi * 9)
     body_skin = d["skins"][1]
     joint_nodes = list(body_skin["joints"]) + [n for n, _ in new_nodes]

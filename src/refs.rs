@@ -1,15 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Reference images: kept as normalized PNG copies in your app-data folder
-// (Windows: %APPDATA%\SeviathStudio\references) so they come back next time.
-// Each reference remembers its own zoom, position, rotation, mirror and grayscale.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, ColorImage, TextureHandle, TextureOptions, Vec2, pos2, vec2};
 use serde::{Deserialize, Serialize};
 
-/// Biggest side kept for a reference (bigger pictures are scaled down).
 const MAX_SIDE: u32 = 2048;
 
 pub struct Reference {
@@ -20,7 +15,7 @@ pub struct Reference {
     tex_gray: Option<TextureHandle>,
     pub zoom: f32,
     pub pan: Vec2,
-    pub rot: u8, // quarter turns clockwise
+    pub rot: u8,
     pub flip: bool,
     pub gray: bool,
 }
@@ -55,7 +50,6 @@ pub struct RefStore {
     next_id: u64,
 }
 
-/// Decode an image safely: size and memory limits so a broken or hostile file can't eat all memory.
 fn decode(reader: image::ImageReader<impl std::io::BufRead + std::io::Seek>) -> Result<image::RgbaImage, String> {
     let mut reader = reader.with_guessed_format().map_err(|e| e.to_string())?;
     let mut limits = image::Limits::default();
@@ -78,12 +72,11 @@ fn to_color_image(img: &image::RgbaImage) -> ColorImage {
 }
 
 impl RefStore {
-    /// References kept in memory only (tests, or when there is no app-data folder).
+
     pub fn in_memory() -> Self {
         Self { refs: Vec::new(), current: None, grid: false, overlay: false, overlay_opacity: 0.35, dir: None, next_id: 1 }
     }
 
-    /// The saved references of this user.
     pub fn load_saved() -> Self {
         match dirs::config_dir() {
             Some(d) => Self::load_from(d.join("SeviathStudio").join("references")),
@@ -174,7 +167,7 @@ impl RefStore {
         self.add_image(name, img)
     }
 
-    #[cfg_attr(not(test), allow(dead_code))] // pasted pictures (clipboard) will use this too
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn add_bytes(&mut self, name: &str, bytes: &[u8]) -> Result<u64, String> {
         let img = decode(image::ImageReader::new(std::io::Cursor::new(bytes)))?;
         self.add_image(name.to_owned(), img)
@@ -203,7 +196,7 @@ impl RefStore {
 }
 
 impl Reference {
-    /// The texture to show (grayscale version when Gray is on), made on first use.
+
     pub fn texture(&mut self, ctx: &egui::Context) -> egui::TextureId {
         if self.gray {
             if self.tex_gray.is_none() {
@@ -223,13 +216,11 @@ impl Reference {
         self.tex.as_ref().unwrap().id()
     }
 
-    /// Image size as shown (turned a quarter: width and height swap).
     pub fn shown_size(&self) -> Vec2 {
         let [w, h] = self.img.size;
         if self.rot % 2 == 1 { vec2(h as f32, w as f32) } else { vec2(w as f32, h as f32) }
     }
 
-    /// Texture coordinates for the shown corners: top-left, top-right, bottom-right, bottom-left.
     pub fn corner_uvs(&self) -> [eframe::egui::Pos2; 4] {
         let base = [pos2(0.0, 0.0), pos2(1.0, 0.0), pos2(1.0, 1.0), pos2(0.0, 1.0)];
         let k = (self.rot % 4) as usize;
@@ -241,7 +232,6 @@ impl Reference {
         uv
     }
 
-    /// Color at a point given as 0..1 across the shown picture.
     pub fn color_at(&self, sx: f32, sy: f32) -> Option<Color32> {
         if !(0.0..=1.0).contains(&sx) || !(0.0..=1.0).contains(&sy) {
             return None;
@@ -264,7 +254,6 @@ impl Reference {
         })
     }
 
-    /// The main colors of the picture (k-means), darkest first.
     pub fn palette(&self, k: usize) -> Vec<Color32> {
         let px = &self.img.pixels;
         let step = (px.len() / 4096).max(1);
@@ -281,7 +270,7 @@ impl Reference {
             return Vec::new();
         }
         let k = k.min(pts.len()).max(1);
-        // start from evenly spread samples sorted by brightness
+
         let mut sorted = pts.clone();
         sorted.sort_by(|a, b| (a[0] + a[1] + a[2]).total_cmp(&(b[0] + b[1] + b[2])));
         let mut centers: Vec<[f32; 3]> = (0..k).map(|i| sorted[(i * (sorted.len() - 1)) / (k.max(2) - 1).max(1)]).collect();
@@ -306,7 +295,7 @@ impl Reference {
         let mut out: Vec<Color32> = Vec::new();
         for c in centers {
             let col = Color32::from_rgb(c[0].round() as u8, c[1].round() as u8, c[2].round() as u8);
-            // skip near-duplicates
+
             if !out.iter().any(|o| (o.r() as i32 - col.r() as i32).abs() + (o.g() as i32 - col.g() as i32).abs() + (o.b() as i32 - col.b() as i32).abs() < 24) {
                 out.push(col);
             }
@@ -319,7 +308,6 @@ impl Reference {
 mod tests {
     use super::*;
 
-    /// A 4×2 test picture: left half red, right half blue, top-left pixel green.
     fn picture() -> image::RgbaImage {
         let mut img = image::RgbaImage::from_fn(4, 2, |x, _| if x < 2 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) });
         img.put_pixel(0, 0, image::Rgba([0, 255, 0, 255]));
@@ -339,10 +327,10 @@ mod tests {
         let r = s.refs.iter_mut().find(|r| r.id == id).unwrap();
         assert_eq!(r.color_at(0.05, 0.1), Some(Color32::from_rgb(0, 255, 0)));
         assert_eq!(r.color_at(0.9, 0.5), Some(Color32::from_rgb(0, 0, 255)));
-        r.flip = true; // the green corner moves to the top right
+        r.flip = true;
         assert_eq!(r.color_at(0.95, 0.1), Some(Color32::from_rgb(0, 255, 0)));
         r.flip = false;
-        r.rot = 1; // turned clockwise: the image's top-left ends up top-right
+        r.rot = 1;
         assert_eq!(r.shown_size(), vec2(2.0, 4.0));
         assert_eq!(r.color_at(0.9, 0.05), Some(Color32::from_rgb(0, 255, 0)));
         r.gray = true;

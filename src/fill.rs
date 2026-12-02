@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Paint bucket (port of the first app's fill.ts, plan §20) and lasso fill.
-// The bucket looks at one layer or the whole picture, closes small gaps in the lineart so the
-// color doesn't leak out, and slides the color a few pixels under the lines so no white seam
-// is left. Everything respects the selection.
-
 use std::collections::HashSet;
 
 use eframe::egui::Color32;
@@ -15,15 +10,15 @@ use crate::select::{self, Dense, Selection};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FillOpts {
-    /// 0..255: how different a color may be and still be filled.
+
     pub tolerance: u8,
-    /// Close gaps in the lines up to about twice this many pixels.
+
     pub gap: f32,
-    /// Pixels the color grows under the lineart.
+
     pub expand: f32,
-    /// Look at all visible layers (else only the layer being filled).
+
     pub all_layers: bool,
-    /// 0..1
+
     pub opacity: f32,
 }
 
@@ -33,7 +28,6 @@ impl Default for FillOpts {
     }
 }
 
-/// The area a click at `(x, y)` fills, as coverage over the whole canvas. None when outside.
 pub fn bucket(img: &image::RgbaImage, x: i32, y: i32, o: &FillOpts) -> Option<Dense> {
     let (w, h) = (img.width() as usize, img.height() as usize);
     if x < 0 || y < 0 || x as usize >= w || y as usize >= h {
@@ -42,7 +36,7 @@ pub fn bucket(img: &image::RgbaImage, x: i32, y: i32, o: &FillOpts) -> Option<De
     let (sx, sy) = (x as usize, y as usize);
     let c = img.get_pixel(sx as u32, sy as u32).0;
     let open = select::similar(img, c, o.tolerance);
-    // 1. close gaps: only pixels farther than `gap` from any line may be reached
+
     let mut allowed = open.clone();
     let line_dist = if o.gap > 0.0 {
         let lines: Vec<bool> = open.par_iter().map(|&b| !b).collect();
@@ -55,15 +49,14 @@ pub fn bucket(img: &image::RgbaImage, x: i32, y: i32, o: &FillOpts) -> Option<De
         let d = line_dist.as_ref().unwrap();
         allowed.par_iter_mut().zip(d.par_iter()).for_each(|(a, &dd)| *a = *a && dd > g2);
         if !allowed[sy * w + sx] {
-            allowed = open.clone(); // clicked right next to a line: no gap closing
+            allowed = open.clone();
         }
     }
     let region = select::flood(&allowed, w, h, sx, sy);
     if !region.iter().any(|&b| b) {
         return None;
     }
-    // 2. gap closing made the area thinner: grow it back through open pixels only (so it
-    //    never jumps across a line), then let it slide `expand` px under the lines
+
     let mut filled = region;
     if o.gap > 0.0 {
         grow_through(&mut filled, &open, w, h, o.gap.ceil() as usize);
@@ -86,7 +79,6 @@ pub fn bucket(img: &image::RgbaImage, x: i32, y: i32, o: &FillOpts) -> Option<De
     Some(Dense { x0: 0, y0: 0, w, h, px: cov })
 }
 
-/// Grow `set` by up to `steps` pixels (8 neighbours), only into pixels where `ok`.
 fn grow_through(set: &mut [bool], ok: &[bool], w: usize, h: usize, steps: usize) {
     let mut front: Vec<usize> = (0..w * h).filter(|&i| set[i]).collect();
     for _ in 0..steps {
@@ -112,11 +104,9 @@ fn grow_through(set: &mut [bool], ok: &[bool], w: usize, h: usize, steps: usize)
     }
 }
 
-/// Paint `color` into a layer where the coverage says (× selection, × opacity).
-/// `erase` takes paint away instead. Returns the tiles that changed.
 pub fn paint(layer: &mut Layer, d: &Dense, color: Color32, opacity: f32, sel: Option<&Selection>, erase: bool) -> Vec<TileKey> {
     let t = TILE as i32;
-    // tiles with any coverage
+
     let mut keys: HashSet<TileKey> = HashSet::new();
     for (j, row) in d.px.chunks(d.w).enumerate() {
         let y = d.y0 + j as i32;
@@ -125,7 +115,7 @@ pub fn paint(layer: &mut Layer, d: &Dense, color: Color32, opacity: f32, sel: Op
             if row[x] != 0 {
                 let px = d.x0 + x as i32;
                 keys.insert((px.div_euclid(t), y.div_euclid(t)));
-                // skip to the next tile
+
                 x = ((px.div_euclid(t) + 1) * t - d.x0) as usize;
             } else {
                 x += 1;
@@ -208,7 +198,6 @@ mod tests {
     use super::*;
     use crate::doc::{Document, LayerKind};
 
-    /// A white picture with a black ring that has a 3 px gap.
     fn ring(gap: bool) -> image::RgbaImage {
         let mut img = image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 255, 255, 255]));
         for y in 0..100u32 {
@@ -239,7 +228,7 @@ mod tests {
         let closed = bucket(&img, 50, 50, &FillOpts { gap: 3.0, expand: 1.0, ..Default::default() }).unwrap();
         assert_eq!(closed.px[2 * 100 + 2], 0, "with gap closing it stays inside");
         assert_eq!(closed.px[50 * 100 + 50], 255);
-        // the color reaches the line and slides under it
+
         assert_eq!(closed.px[50 * 100 + 50 - 28], 255);
     }
 
@@ -253,6 +242,6 @@ mod tests {
         let img = crate::files::layer_rgba(&doc.layers[0], 0, 0, 300, 300);
         assert_eq!(img.get_pixel(50, 50).0, [255, 0, 0, 255]);
         assert_eq!(img.get_pixel(150, 50).0[3], 0);
-        assert_eq!(doc.layers[0].tiles.len(), 2); // only the left column of tiles
+        assert_eq!(doc.layers[0].tiles.len(), 2);
     }
 }

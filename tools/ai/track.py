@@ -1,11 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Camera face tracking for SeviathStudio: reads the webcam, finds the face with MediaPipe's face landmarker (52 ARKit blend shapes and
-# the turn of the head) and sends it to the app over UDP, the way VMC does: `/VMC/Ext/Blend/Val name value` for every shape and
-# `/Seviath/Head yaw pitch roll` (degrees) and `/Seviath/Pos x y z` (centimetres). The app starts and stops this program.
-#   python track.py --model face_landmarker.task [--camera 0] [--port 39539] [--fps 30] [--pose-model pose_landmarker.task] [--hand-model hand_landmarker.task]
-# With the pose and hand models it also sends the body: `/Seviath/Body name value` (ArmLeftAngle, ForearmLeftAngle, BodyTilt, BodyLeanX,
-# HandLeftOpen, FingerLeftIndex... see body_values()). Angles are in degrees in the picture: 0 hanging down, 90 straight out, 180 up.
-#   python track.py --model face_landmarker.task --selftest      (loads the model, looks at one empty picture, prints JSON, exits)
 import argparse
 import json
 import math
@@ -14,15 +7,12 @@ import struct
 import sys
 import time
 
-
 def fail(message):
     print(json.dumps({"error": message}), flush=True)
     sys.exit(1)
 
-
 def osc_pad(b):
     return b + b"\x00" * (4 - len(b) % 4)
-
 
 def osc(addr, *args):
     tags = "," + "".join("f" if isinstance(a, float) else "s" for a in args)
@@ -40,16 +30,14 @@ def osc(addr, *args):
             out += s
     return out
 
-
 def bundle(messages):
     out = b"#bundle\x00" + b"\x00" * 8
     for m in messages:
         out += struct.pack(">I", len(m)) + m
     return out
 
-
 def euler_from_matrix(m):
-    # the 4x4 transform of the face: yaw about the up axis, pitch about the side axis, roll about the view axis
+
     r = [[m[i][j] for j in range(3)] for i in range(3)]
     sy = math.sqrt(r[0][0] ** 2 + r[1][0] ** 2)
     if sy > 1e-6:
@@ -62,29 +50,23 @@ def euler_from_matrix(m):
         roll = 0.0
     return math.degrees(yaw), math.degrees(pitch), math.degrees(roll)
 
-
 def angle_out(a, b, outward):
-    # the direction from point a to point b in the picture: 0 hanging down, 90 sideways (outward is +1 or -1 on x), 180 straight up
+
     dx, dy = (b.x - a.x) * outward, b.y - a.y
     return math.degrees(math.atan2(dx, dy))
-
 
 def clamp01(v):
     return max(0.0, min(1.0, v))
 
-
 def dist(a, b):
     return math.hypot(a.x - b.x, a.y - b.y)
 
-
 def body_values(pose, hands):
-    """The numbers of the body: `pose` is the 33 landmarks of one person (or None), `hands` is a list of (side, 21 landmarks) where side
-    is the side of the person ("Left" or "Right")."""
     out = {}
     if pose:
         ls, rs, le, re, lw, rw = pose[11], pose[12], pose[13], pose[14], pose[15], pose[16]
         seen = lambda *p: all(getattr(q, "visibility", 1.0) > 0.5 for q in p)
-        # the person's left is on the right of the picture, so outward for the left arm is +x
+
         if seen(ls, le):
             out["ArmLeftAngle"] = angle_out(ls, le, 1)
         if seen(rs, re):
@@ -108,7 +90,6 @@ def body_values(pose, hands):
         out["Finger%sThumb" % side] = clamp01((dist(h[4], h[5]) / palm - 0.2) / 0.6)
         out["Hand%sOpen" % side] = sum(opens) / 4.0
     return out
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -210,7 +191,7 @@ def main():
             if hand_det:
                 hr = hand_det.detect_for_video(img, stamp)
                 for lm, hd in zip(hr.hand_landmarks, hr.handedness):
-                    # the label is for a mirrored picture, so the camera picture has the other side
+
                     label = hd[0].category_name
                     hands.append(("Right" if label == "Left" else "Left", lm))
             for name, value in body_values(pose, hands).items():
@@ -226,7 +207,6 @@ def main():
             sock.sendto(bundle(msgs), (args.host, args.port))
         except OSError:
             pass
-
 
 if __name__ == "__main__":
     try:

@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A library of the animations made by hand. An animation is saved by the names of the bones, not by their numbers, so it can be used on another character that
-// has bones with the same names (hips, spine, leftUpperArm...). Two places are read: the user's own folder (in the settings folder of the app), and the folder
-// `animations` next to the program, which the installer fills: the animations that were made while the app was made are already there when it is installed.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -11,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use crate::rig3d::Rig3;
 use crate::take::Take;
 
-/// The ending of the files of the library.
 pub const EXTENSION: &str = "sevanim";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -20,17 +15,17 @@ pub struct TakeFile {
     pub fps: f32,
     pub frames: usize,
     pub looping: bool,
-    /// For every bone (by name) the turns at the frames that have a key.
+
     pub tracks: BTreeMap<String, BTreeMap<usize, [f32; 3]>>,
-    /// The move of the whole figure at the frames that have a key.
+
     pub moves: BTreeMap<usize, [f32; 3]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// The animations of the user.
+
     Mine,
-    /// The animations that came with the app.
+
     BuiltIn,
 }
 
@@ -43,24 +38,21 @@ pub struct Entry {
     pub keys: usize,
 }
 
-/// The folder of the user's animations.
 pub fn user_folder() -> PathBuf {
     dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("SeviathStudio").join("animations")
 }
 
-/// The folder next to the program that the installer fills.
 pub fn built_in_folder() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("animations"))).unwrap_or_else(|| PathBuf::from("animations"))
 }
 
-/// The folder of the source of the program, when it is on this computer (where the animations are put to go in the installer).
 pub fn source_folder() -> Option<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     root.join("Cargo.toml").exists().then(|| root.join("animations"))
 }
 
 impl TakeFile {
-    /// A take as a file, with the names of the bones it was made for.
+
     pub fn from_take(t: &Take, rig: &Rig3) -> TakeFile {
         let mut tracks = BTreeMap::new();
         for (i, keys) in t.keys.iter().enumerate() {
@@ -71,7 +63,6 @@ impl TakeFile {
         TakeFile { name: t.name.clone(), fps: t.fps, frames: t.frames, looping: t.looping, tracks, moves: t.moves.clone() }
     }
 
-    /// The take for a rig: a bone gets the keys of the track with its name (the case does not matter). Returns the take and how many tracks found a bone.
     pub fn to_take(&self, rig: &Rig3) -> (Take, usize) {
         let mut t = Take::new(&self.name, rig.bones.len());
         t.fps = self.fps;
@@ -93,13 +84,11 @@ impl TakeFile {
     }
 }
 
-/// A name that is fine as the name of a file.
 pub fn file_stem(name: &str) -> String {
     let s: String = name.trim().chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
     if s.is_empty() { "animation".into() } else { s }
 }
 
-/// Save an animation in a folder (made if it is not there). Returns the file.
 pub fn save(folder: &Path, f: &TakeFile) -> Result<PathBuf, String> {
     std::fs::create_dir_all(folder).map_err(|e| format!("The folder could not be made: {e}"))?;
     let path = folder.join(format!("{}.{EXTENSION}", file_stem(&f.name)));
@@ -117,7 +106,6 @@ pub fn open(path: &Path) -> Result<TakeFile, String> {
     Ok(f)
 }
 
-/// Every animation of a folder, by name.
 pub fn list(folder: &Path, source: Source) -> Vec<Entry> {
     let mut v: Vec<Entry> = std::fs::read_dir(folder)
         .map(|rd| {
@@ -131,7 +119,6 @@ pub fn list(folder: &Path, source: Source) -> Vec<Entry> {
     v
 }
 
-/// The animations of the user, and then the ones that came with the app.
 pub fn all() -> Vec<Entry> {
     let mut v = list(&user_folder(), Source::Mine);
     v.extend(list(&built_in_folder(), Source::BuiltIn));
@@ -157,7 +144,7 @@ mod tests {
         t.set_move(10, [0.0, 0.1, 0.0]);
         let f = TakeFile::from_take(&t, &a);
         assert_eq!(f.tracks.len(), 1);
-        // another character: the same names in another order, one extra bone
+
         let mut b = Rig3::new(0);
         b.add_bone("extra", None, [0.0; 3], [0.0, 1.0, 0.0]);
         b.add_bone("LeftUpperArm", Some(0), [0.0, 1.0, 0.0], [0.0, 2.0, 0.0]);
@@ -167,7 +154,7 @@ mod tests {
         assert_eq!(t2.pose_at(20.0).rot[1], [0.0, 0.0, 70.0]);
         assert_eq!((t2.frames, t2.fps), (20, 30.0));
         assert_eq!(t2.pose_at(10.0).offset, [0.0, 0.1, 0.0]);
-        // a rig without that bone finds nothing
+
         assert_eq!(f.to_take(&Rig3::new(0)).1, 0);
     }
 

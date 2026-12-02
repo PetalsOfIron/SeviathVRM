@@ -1,12 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Material layers: paint a shape, say what it is made of. The layer's paint is the base color and
-// the shape; metal, gloss, velvet, neon, glass or a cut gem is worked out live from the shape's
-// own roundness (or the depth layers below) and the scene's light: move the light and every
-// highlight, rim and glow follows. Nothing is baked into the paint.
-//
-// Our own simple 2D model with the familiar parameter names: metallic, roughness, anisotropy,
-// fresnel, clear coat, sheen, emission with bloom, transmission, faceting.
-
 use serde::{Deserialize, Serialize};
 
 use crate::blend::{CLEAR, Px};
@@ -17,31 +9,30 @@ use crate::light::Light;
 #[serde(default)]
 pub struct Material {
     pub name: String,
-    /// Use this color instead of the paint's own (gold stays gold whatever color you paint).
+
     pub base: Option<[u8; 3]>,
     pub metallic: f32,
     pub roughness: f32,
     pub aniso: f32,
-    /// Degrees: the direction of the brushing.
+
     pub aniso_angle: f32,
     pub fresnel: f32,
     pub coat: f32,
     pub sheen: f32,
     pub emission: f32,
-    /// Glow color (None = the paint's color).
+
     pub emission_color: Option<[u8; 3]>,
-    /// Pixels: how far the glow spreads.
+
     pub bloom: f32,
     pub transmission: f32,
     pub tint: [u8; 3],
-    /// Cut facets (0 = smooth, 3..12 = faceted like a gem).
+
     pub facets: u32,
-    /// Pixels: the radius of the rounded edge made from the shape's outline (0 = automatic: the shape
-    /// is as round as its thickest part allows, so a big shape is one big sphere).
+
     pub round: f32,
-    /// How strong the surface relief is (dome and depth layers).
+
     pub bump: f32,
-    /// How much of the sky and ground a shiny surface mirrors.
+
     pub reflect: f32,
 }
 
@@ -80,7 +71,6 @@ fn m(name: &str, f: impl FnOnce(&mut Material)) -> Material {
     x
 }
 
-/// The ready materials.
 pub fn presets() -> Vec<Material> {
     vec![
         m("Plastic", |_| {}),
@@ -179,7 +169,6 @@ impl Material {
         self
     }
 
-    /// Pixels the shading needs around a tile.
     pub fn reach(&self) -> usize {
         (self.bloom * 2.2).ceil() as usize + 6
     }
@@ -194,7 +183,6 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// Sky above, ground below, a bright line at the horizon: what a shiny surface mirrors.
 fn environment(up: f32) -> [f32; 3] {
     let s = ((up + 0.35) / 1.0).clamp(0.0, 1.0);
     let s = s * s * (3.0 - 2.0 * s);
@@ -208,8 +196,6 @@ fn luma(c: [f32; 3]) -> f32 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
 
-/// Shade the paint in an `n`×`n` square (premultiplied pixels). `depth`: extra height from depth
-/// layers (0..1, white = near), same size.
 #[cfg(test)]
 pub fn shade(mat: &Material, light: &Light, paint: &[Px], depth: Option<&[f32]>, n: usize) -> Vec<Px> {
     let alpha: Vec<f32> = paint.iter().map(|p| p[3]).collect();
@@ -217,9 +203,6 @@ pub fn shade(mat: &Material, light: &Light, paint: &[Px], depth: Option<&[f32]>,
     shade_with_height(mat, light, paint, height, depth, n)
 }
 
-/// The shape's own roundness: its outline is inflated into a rounded bevel (a full sphere or tube
-/// when the shape is no wider than twice the bevel radius), like a cushion of the same shape.
-/// This works on one square of pixels; whole layers use `HeightField`.
 #[cfg(test)]
 pub fn dome(mat: &Material, alpha: &[f32], n: usize) -> Vec<f32> {
     let outside: Vec<bool> = alpha.iter().map(|a| *a < 0.5).collect();
@@ -230,7 +213,6 @@ pub fn dome(mat: &Material, alpha: &[f32], n: usize) -> Vec<f32> {
     gauss_channel(&height, n, n, 3.0)
 }
 
-/// Height of the surface at distance `d` (pixels) from the edge of the shape.
 fn bevel(radius: f32, relief: f32, d: f32, alpha: f32) -> f32 {
     if alpha < 0.002 {
         0.0
@@ -241,14 +223,12 @@ fn bevel(radius: f32, relief: f32, d: f32, alpha: f32) -> f32 {
     }
 }
 
-/// The whole layer's relief at a coarse resolution, so a big shape can be one smooth sphere however
-/// large it is (the tile by tile shading only sees a window around each tile).
 pub struct HeightField {
     k: usize,
     w: usize,
     h: usize,
     data: Vec<f32>,
-    /// What it was made from: the layer's revision and the settings that shape it.
+
     pub key: (u64, u32, u32, u32, u32),
 }
 
@@ -257,7 +237,6 @@ impl HeightField {
         (rev, mat.round.to_bits(), mat.bump.to_bits(), w, h)
     }
 
-    /// `alpha(x, y)`: coverage 0..1 of the layer at a document pixel.
     pub fn build(alpha: impl Fn(i32, i32) -> f32, doc_w: u32, doc_h: u32, mat: &Material, key: (u64, u32, u32, u32, u32)) -> HeightField {
         let k = (doc_w.max(doc_h) as usize).div_ceil(1024).max(1);
         let (w, h) = ((doc_w as usize).div_ceil(k), (doc_h as usize).div_ceil(k));
@@ -267,7 +246,7 @@ impl HeightField {
             for x in 0..w {
                 let (bx, by) = ((x * k) as i32, (y * k) as i32);
                 let q = k as i32;
-                // a few samples inside the block
+
                 let mut s = alpha(bx + q / 2, by + q / 2);
                 if k > 1 {
                     s = (s * 2.0 + alpha(bx, by) + alpha(bx + q - 1, by) + alpha(bx, by + q - 1) + alpha(bx + q - 1, by + q - 1)) / 6.0;
@@ -275,7 +254,7 @@ impl HeightField {
                 a[y * n + x] = s;
             }
         }
-        // outside the page nothing ends: those pixels are not "outside the shape"
+
         let outside: Vec<bool> = (0..n * n).map(|i| (i % n) < w && (i / n) < h && a[i] < 0.5).collect();
         let dist = crate::effects::distance_to(&outside, n);
         let thickest = (0..n * n).filter(|&i| a[i] >= 0.5 && outside.get(i) == Some(&false)).map(|i| dist[i]).fold(0.0f32, f32::max) * k as f32;
@@ -293,7 +272,6 @@ impl HeightField {
         HeightField { k, w, h, data, key }
     }
 
-    /// Height at a document position (bilinear).
     pub fn at(&self, x: f32, y: f32) -> f32 {
         let (fx, fy) = ((x / self.k as f32 - 0.5).clamp(0.0, self.w as f32 - 1.0), (y / self.k as f32 - 0.5).clamp(0.0, self.h as f32 - 1.0));
         let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
@@ -306,7 +284,6 @@ impl HeightField {
     }
 }
 
-/// Shade with the relief already worked out (`height`: surface height in pixels, `n`×`n`).
 pub fn shade_with_height(mat: &Material, light: &Light, paint: &[Px], mut height: Vec<f32>, depth: Option<&[f32]>, n: usize) -> Vec<Px> {
     let alpha: Vec<f32> = paint.iter().map(|p| p[3]).collect();
     if let Some(d) = depth {
@@ -338,10 +315,10 @@ pub fn shade_with_height(mat: &Material, light: &Light, paint: &[Px], mut height
                 Some(b) => [b[0] as f32 / 255.0, b[1] as f32 / 255.0, b[2] as f32 / 255.0],
                 None => own,
             };
-            // the surface direction from the relief
+
             let (mut gx, mut gy) = ((height[k + 1] - height[k - 1]) * 0.5, (height[k + n] - height[k - n]) * 0.5);
             if sectors >= 3.0 {
-                // cut facets: the direction snaps to a few flat faces, and the tilt to a few steps
+
                 let ang = gy.atan2(gx);
                 let snapped = (ang / std::f32::consts::TAU * sectors).round() / sectors * std::f32::consts::TAU;
                 let mag = gx.hypot(gy);
@@ -353,8 +330,7 @@ pub fn shade_with_height(mat: &Material, light: &Light, paint: &[Px], mut height
             let nl = dot(nrm, lv).max(0.0);
             let nv = nrm[2].max(0.02);
             let nh = dot(nrm, half).max(0.02);
-            // a stretched, elongated highlight for brushed surfaces
-            // the brushing direction lies in the surface, so tilt it with the surface
+
             let tn = dot(tangent, nrm);
             let tl = norm([tangent[0] - nrm[0] * tn, tangent[1] - nrm[1] * tn, tangent[2] - nrm[2] * tn]);
             let bl = [nrm[1] * tl[2] - nrm[2] * tl[1], nrm[2] * tl[0] - nrm[0] * tl[2], nrm[0] * tl[1] - nrm[1] * tl[0]];
@@ -367,17 +343,17 @@ pub fn shade_with_height(mat: &Material, light: &Light, paint: &[Px], mut height
             let f0 = [0, 1, 2].map(|i| 0.04 + (albedo[i] - 0.04) * mat.metallic);
             let edge = (1.0 - nv).powi(3) * mat.fresnel;
             let diffuse = [0, 1, 2].map(|i| albedo[i] * (0.25 + 0.85 * nl) * (1.0 - mat.metallic));
-            // a shiny surface mirrors the sky and the ground
+
             let r = norm([2.0 * nv * nrm[0], 2.0 * nv * nrm[1], 2.0 * nv * nrm[2] - 1.0]);
-            // rough surfaces mirror a blurred sky: the horizon softens into the sky and ground
+
             let env = environment(-r[1] * (1.0 - 0.75 * mat.roughness));
             let mirror = [0, 1, 2].map(|i| env[i] * f0[i] * mat.reflect * 1.5 * (1.0 - 0.6 * mat.roughness) * (0.55 + 0.45 * edge));
-            // the glint: white on plastic (artistically brighter than the physical 4%), the paint's color on metal
+
             let glint = [0, 1, 2].map(|i| 0.4 * (1.0 - mat.metallic) + albedo[i] * mat.metallic);
             let mut c = [0, 1, 2].map(|i| diffuse[i] + spec * (glint[i] + (1.0 - glint[i]) * edge) * 1.2 + mirror[i] + edge * 0.25 * mat.reflect * f0[i]);
             let mut flash = (spec * 1.2 * (luma(glint) + edge)).min(1.0);
             if mat.coat > 0.0 {
-                // a clear film: a small sharp white highlight over everything
+
                 let coat = ((-(1.0 - nh).powi(2) / 0.0012).exp()) * nl.sqrt() * mat.coat;
                 flash = (flash + coat).min(1.0);
                 for v in c.iter_mut() {
@@ -385,7 +361,7 @@ pub fn shade_with_height(mat: &Material, light: &Light, paint: &[Px], mut height
                 }
             }
             if mat.sheen > 0.0 {
-                // velvet: the rim catches light from behind
+
                 let rim = (1.0 - nv).powi(2) * mat.sheen * (0.4 + 0.6 * nl);
                 for i in 0..3 {
                     c[i] += rim * (0.35 + 0.65 * albedo[i]) * 0.8;
@@ -393,7 +369,7 @@ pub fn shade_with_height(mat: &Material, light: &Light, paint: &[Px], mut height
             }
             let mut alpha_out = a;
             if mat.transmission > 0.0 {
-                // glass: clear in the middle, solid at the rim and where the light flashes
+
                 let tint = [mat.tint[0] as f32 / 255.0, mat.tint[1] as f32 / 255.0, mat.tint[2] as f32 / 255.0];
                 let t = mat.transmission;
                 let rim = (edge * 2.0).min(1.0);
@@ -410,12 +386,12 @@ pub fn shade_with_height(mat: &Material, light: &Light, paint: &[Px], mut height
                 }
             }
             let c = c.map(|v| v.clamp(0.0, 1.0));
-            // bright parts of a see-through surface (the flash on glass) stay visible
+
             let alpha_out = alpha_out.max(flash * a * mat.transmission.min(1.0)).clamp(0.0, 1.0);
             out[k] = [c[0] * alpha_out, c[1] * alpha_out, c[2] * alpha_out, alpha_out];
         }
     }
-    // bloom: the glow spreads past the edge of the shape
+
     if mat.emission > 0.0 && mat.bloom > 0.5 {
         let mut planes: Vec<Vec<f32>> = (0..3).map(|c| (0..n * n).map(|k| glow[k * 3 + c]).collect()).collect();
         for pl in planes.iter_mut() {
@@ -429,7 +405,7 @@ pub fn shade_with_height(mat: &Material, light: &Light, paint: &[Px], mut height
             }
             let ga = (s * 1.6).min(1.0);
             let col = [(g[0] / s.max(1e-4)).min(1.0), (g[1] / s.max(1e-4)).min(1.0), (g[2] / s.max(1e-4)).min(1.0)];
-            // over the shape's own pixels the glow adds light; outside it is a soft halo
+
             let o = out[k];
             let under = 1.0 - ga * 0.6;
             out[k] = [
@@ -449,7 +425,6 @@ mod tests {
 
     const N: usize = 121;
 
-    /// A round blob of one color in the middle.
     fn blob(c: [f32; 3], r: f32) -> Vec<Px> {
         (0..N * N)
             .map(|i| {
@@ -499,7 +474,7 @@ mod tests {
         let un = |p: Px| [p[0] / p[3], p[1] / p[3], p[2] / p[3]];
         let g = un(mid);
         assert!(g[0] > g[2] + 0.1, "gold is yellow whatever the paint color: {g:?}");
-        // plastic keeps the paint color, chrome has a bright top (sky) and a darker bottom (ground)
+
         let chrome = shaded("Chrome", &Light::default(), &paint);
         let (top, bottom) = (un(chrome[40 * N + 60]), un(chrome[82 * N + 60]));
         assert!(luma(top) > luma(bottom) + 0.15, "sky above, ground below: {top:?} {bottom:?}");
@@ -520,7 +495,7 @@ mod tests {
         let sharp = shade(&Material { roughness: 0.25, ..presets()[0].clone() }, &Light::default(), &paint, None, N);
         let rough = shade(&Material { roughness: 0.7, ..presets()[0].clone() }, &Light::default(), &paint, None, N);
         assert!(width(&rough, true) > width(&sharp, true), "a rough surface spreads the highlight: {} vs {}", width(&rough, true), width(&sharp, true));
-        // brushed along x: the streak runs across it (taller than wide) and the other way round
+
         let brushed = |angle: f32| shade(&Material { aniso: 0.9, aniso_angle: angle, roughness: 0.4, metallic: 0.0, ..presets()[0].clone() }, &Light::default(), &paint, None, N);
         let a = brushed(0.0);
         let b = brushed(90.0);
@@ -547,7 +522,7 @@ mod tests {
     fn a_gem_has_flat_facets_and_velvet_glows_at_the_rim() {
         let paint = blob([0.1, 0.7, 0.4], 45.0);
         let gem = shaded("Gem", &Light::default(), &paint);
-        // facets: many pixels share (nearly) exactly the same color
+
         let mut counts = std::collections::HashMap::new();
         for p in gem.iter().filter(|p| p[3] > 0.5) {
             *counts.entry(((p[0] * 40.0) as i32, (p[1] * 40.0) as i32, (p[2] * 40.0) as i32)).or_insert(0usize) += 1;
@@ -581,12 +556,9 @@ mod tests {
         assert_eq!(presets().len(), 11);
     }
 
-    // ---------- in a whole document ----------
-
     use crate::doc::{Document, LayerKind, TILE};
     use eframe::egui::Color32;
 
-    /// A page with a disc of paint (across the tile border at x = 256) on a material layer.
     fn material_doc(mat: Material, color: Color32) -> Document {
         let mut d = Document::new(600, 300);
         let paper = d.layers.iter().position(|l| l.kind == LayerKind::Paper).unwrap();
@@ -619,7 +591,7 @@ mod tests {
         let un = [c[0] / c[3], c[1] / c[3], c[2] / c[3]];
         assert!(un[0] > un[2] + 0.1, "gold, although the paint is blue: {un:?}");
         assert_eq!(d.layers[0].tiles.len(), 2, "the paint itself is untouched: still just the two tiles");
-        // across the border between tiles the shading carries on
+
         let (a, b, e) = (px(&d, 255, 90), px(&d, 256, 90), px(&d, 254, 90));
         let l = |p: Px| 0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2];
         assert!((l(a) - l(b)).abs() <= (l(e) - l(a)).abs() * 2.0 + 0.03, "no seam at the tile border: {e:?} {a:?} {b:?}");
@@ -671,7 +643,6 @@ mod tests {
         }
     }
 
-    /// Every material on a sphere, side by side: target/screens/material_sheet.png
     #[test]
     fn material_sheet() {
         let all = presets();

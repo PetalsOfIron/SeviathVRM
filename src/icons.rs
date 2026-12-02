@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Line icons drawn on a 16×16 grid, scaled into any rect. Own drawings, no icon font needed.
-
 use std::f32::consts::PI;
 
 use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
 
 use crate::snake::arc;
 
-#[allow(dead_code)] // some icons are for panels that land in later steps
+#[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Icon {
-    // Tabs
+
     Draw,
     Parts,
     Rig,
@@ -18,7 +16,7 @@ pub enum Icon {
     Animate,
     Stream,
     Generate,
-    // Draw tools
+
     Brush,
     Pencil,
     Eraser,
@@ -34,7 +32,7 @@ pub enum Icon {
     Smudge,
     Hand,
     Zoom,
-    // UI
+
     Undo,
     Redo,
     Settings,
@@ -47,7 +45,7 @@ pub enum Icon {
     Folder,
     Popout,
     History,
-    // Canvas view
+
     ZoomIn,
     ZoomOut,
     Fit,
@@ -292,7 +290,7 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             p.add(Shape::convex_polygon(vec![at(10.0, 3.5), at(14.5, 12.5), at(10.0, 12.5)], color, Stroke::NONE));
         }
         Icon::Star => {
-            // five-point star: outline, with a filled middle
+
             let pt = |i: usize, r: f32| {
                 let a = -PI / 2.0 + i as f32 * PI / 5.0;
                 (8.0 + r * a.cos(), 8.5 + r * a.sin())
@@ -303,7 +301,7 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             p.add(Shape::convex_polygon(core, color, Stroke::NONE));
         }
         Icon::Symmetry => {
-            // a dashed axis with two mirrored wings
+
             for y in [1.5, 5.0, 8.5, 12.0] {
                 line(&[(8.0, y), (8.0, y + 2.0)], st);
             }
@@ -321,7 +319,7 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[(fx(0.8), 5.0), (fx(2.9), 7.0), (fx(5.0), 4.6)], st);
         }
         Icon::History => {
-            // a clock with a little back-arrow
+
             let pts: Vec<Pos2> = arc(at(8.0, 8.5), 6.0 * u, PI * 0.95, PI * 2.75, 28);
             p.add(Shape::line(pts, st));
             line(&[(1.2, 5.6), (2.3, 8.3), (4.8, 7.0)], st);

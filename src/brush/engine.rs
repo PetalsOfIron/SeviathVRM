@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The stroke engine: pen samples → stabilizer rope → smooth curve → evenly spaced dabs (pressure,
-// taper, jitter, scatter, particles, direction) → stroke buffer (or straight onto the layer for
-// color-mixing brushes) → whole-stroke edges when the pen lifts → merged into the layer.
-// Same behavior as the web version (App.svelte + brush.ts).
-
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
@@ -26,7 +21,7 @@ use crate::symmetry::Mirror;
 pub struct Sample {
     pub x: f32,
     pub y: f32,
-    pub p: f32, // pen pressure 0..1 (mouse: 1)
+    pub p: f32,
 }
 
 struct QueuedDot {
@@ -36,7 +31,7 @@ struct QueuedDot {
     alpha: f32,
     color: [f32; 3],
     p: f32,
-    /// Distance along the stroke where it was made.
+
     d: f32,
 }
 
@@ -45,13 +40,11 @@ struct Dab {
     x: f32,
     y: f32,
     p: f32,
-    d: f32, // distance from the stroke start
+    d: f32,
 }
 
-/// The composited picture at a document pixel (for "mix with all layers").
 pub type SampleAll<'a> = &'a dyn Fn(i32, i32) -> Option<Color32>;
 
-/// What a finished stroke changed (used by undo, next step).
 #[allow(dead_code)]
 pub struct StrokeResult {
     pub layer: LayerId,
@@ -66,13 +59,13 @@ pub struct Stroke {
     layer: LayerId,
     li: usize,
     direct: bool,
-    // input smoothing
+
     rope_end: Sample,
     last: Sample,
     curve_ctrl: Option<Sample>,
     drawn_to: Sample,
     last_raw: Sample,
-    // dabs
+
     since_dab: f32,
     stroke_len: f32,
     cur_d: f32,
@@ -82,26 +75,25 @@ pub struct Stroke {
     seed: u32,
     variants: u32,
     bbox: [f32; 4],
-    // color mixing
+
     mix_p: [f32; 4],
     last_sample: (f32, f32),
-    /// Real paint: remembers colors while pigments are mixed, and where the brush was last dipped.
+
     mixer: Mixer,
     last_dip: f32,
-    /// How fast the pen moves (pixels per pen sample, smoothed): for the speed color transition.
+
     speed: f32,
-    /// The round soft brush used for dots and threads.
+
     dot_s: BrushSettings,
-    /// Threads (and dots next to a normal stroke) wait here until the main dabs near them are done,
-    /// so a later dab doesn't paint over them.
+
     queue: Vec<QueuedDot>,
-    /// Where each strand or thread was last drawn, so the dabs between are joined into a line.
+
     path_last: HashMap<usize, (f32, f32)>,
-    recent: Vec<(f32, f32, f32)>, // last particles (x, y, r), for "keep particles apart"
+    recent: Vec<(f32, f32, f32)>,
     before: HashMap<TileKey, Option<TileData>>,
-    /// Symmetry: every dab is also drawn at these mirror images.
+
     mirrors: Vec<Mirror>,
-    /// Colors along the stroke from a gradient (instead of one color).
+
     gradient: Option<crate::gradient::StrokeGradient>,
 }
 
@@ -125,7 +117,6 @@ impl Stroke {
         Self::begin_mirrored(doc, li, s, color, erase, zoom, pen, at, sample_all, Vec::new())
     }
 
-    /// Like `begin`, with symmetry copies.
     #[allow(clippy::too_many_arguments)]
     pub fn begin_mirrored(
         doc: &mut Document,
@@ -226,15 +217,12 @@ impl Stroke {
         st
     }
 
-    /// Color the stroke with a gradient along its length (not for mixing brushes).
     pub fn set_gradient(&mut self, g: Option<crate::gradient::StrokeGradient>) {
         self.gradient = g;
     }
 
-    /// New pen samples (document coordinates).
     pub fn add(&mut self, doc: &mut Document, raw: &[Sample], sample_all: SampleAll) {
-        // Stabilizer ("lazy rope", like Krita and CSP): the brush hangs behind the pen on an
-        // invisible rope and only moves when the pen pulls it tight. Measured on screen.
+
         let s = self.s.stabilize.clamp(0.0, 1.0);
         let rope = s.powf(1.5) * 90.0 / self.zoom;
         let k = 1.0 - s * 0.6;
@@ -262,14 +250,13 @@ impl Stroke {
         }
     }
 
-    /// The pen lifted: finish the line, shape the ends, apply whole-stroke edges, merge.
     pub fn finish(mut self, doc: &mut Document, sample_all: SampleAll) -> StrokeResult {
         if let Some(c) = self.curve_ctrl.take() {
             self.segment(doc, self.drawn_to, c, sample_all);
             self.drawn_to = c;
         }
         if self.s.stabilize > 0.0 {
-            // let the stabilized line catch up with where the pen stopped
+
             let (a, b) = (self.drawn_to, self.last_raw);
             self.segment(doc, a, b, sample_all);
         }
@@ -285,7 +272,7 @@ impl Stroke {
         if self.s.has_stroke_edges() {
             self.stroke_edges(doc);
         }
-        // Remember what the layer looked like, then merge.
+
         let mut before = HashMap::new();
         if let (Some(live), Some(i)) = (&doc.live, doc.index_of(self.layer)) {
             for key in live.tiles.keys() {
@@ -303,9 +290,6 @@ impl Stroke {
         StrokeResult { layer: self.layer, before }
     }
 
-    // ---------- Path ----------
-
-    /// Smooth strokes at any speed: the line runs through the middles between samples as curves.
     fn curve_to(&mut self, doc: &mut Document, pt: Sample, sa: SampleAll) {
         let Some(c) = self.curve_ctrl else {
             let mid = mid(self.drawn_to, pt);
@@ -334,7 +318,6 @@ impl Stroke {
         self.curve_ctrl = Some(pt);
     }
 
-    /// Dabs placed every `spacing` along the line, carried over between pieces.
     fn segment(&mut self, doc: &mut Document, a: Sample, b: Sample, sa: SampleAll) {
         let d_ab = dist(a, b);
         if d_ab <= 1e-6 {
@@ -358,7 +341,7 @@ impl Stroke {
         let dab = Dab { x: pt.x, y: pt.y, p: pt.p, d: self.stroke_len };
         self.dabs.push(dab);
         self.cur_d = dab.d;
-        // while drawing only the start can be tapered; the end is tapered when the stroke ends
+
         let f = self.taper_at(dab.d, f32::INFINITY);
         if self.in_gap() {
             self.path_last.clear();
@@ -367,7 +350,6 @@ impl Stroke {
         self.draw_dab(doc, pt, f, sa);
     }
 
-    /// The pen pressure after the brush's own response curve.
     fn curve(&self, p: f32) -> f32 {
         let c = self.s.pressure_curve.clamp(-1.0, 1.0);
         let p = p.clamp(0.0, 1.0);
@@ -380,7 +362,6 @@ impl Stroke {
         s.size / 2.0 * f
     }
 
-    /// 1 = full width; pinch points make the stroke narrow every `pinch_every` pixels.
     fn pinch_at(&self, d: f32) -> f32 {
         let s = &self.s;
         if s.pinch <= 0.0 {
@@ -389,19 +370,16 @@ impl Stroke {
         1.0 - s.pinch.clamp(0.0, 1.0) * 0.9 * (0.5 - 0.5 * (TAU * d / s.pinch_every.max(10.0)).cos())
     }
 
-    /// True while the stroke is in a gap of a dashed line.
     fn in_gap(&self) -> bool {
         let s = &self.s;
         if s.gap_len <= 0.0 {
             return false;
         }
-        // dab centers paint for `paint` pixels and rest for gap + size, so the dash you see is
-        // `dash_len` long and the gap you see is `gap_len` long
+
         let paint = (s.dash_len - s.size).max(s.size * s.spacing.max(0.05));
         self.stroke_len % (paint + s.gap_len + s.size) > paint
     }
 
-    /// The brush color moved toward the second color (in OKLab, so the middle stays clean).
     fn transition_color(&self, c: [f32; 3], p: f32, d: f32) -> [f32; 3] {
         let s = &self.s;
         let mut t = match s.transition {
@@ -418,7 +396,6 @@ impl Stroke {
         mix_oklab(c, s.trans_color, t)
     }
 
-    /// Paint running out: the color shifts (darker or lighter, warmer, duller) and thins along the stroke.
     fn drift(&self, c: [f32; 3], d: f32) -> ([f32; 3], f32) {
         let s = &self.s;
         if s.drift == 0.0 || self.erase {
@@ -428,7 +405,7 @@ impl Stroke {
         let k = s.drift.clamp(-1.0, 1.0) * run;
         let [l, a, b] = rgb_to_oklab(c);
         let (sn, cs) = (0.14 * k).sin_cos();
-        let (a2, b2) = (a * cs - b * sn, a * sn + b * cs); // a little warmer (or cooler)
+        let (a2, b2) = (a * cs - b * sn, a * sn + b * cs);
         let dull = 1.0 - 0.3 * k.abs();
         let out = oklab_to_rgb([(l - 0.22 * k).clamp(0.0, 1.0), a2 * dull, b2 * dull]);
         (out, 1.0 - 0.25 * k.max(0.0))
@@ -438,7 +415,6 @@ impl Stroke {
         (self.s.taper * self.s.size * 15.0).max(4.0)
     }
 
-    /// 1 = full size, smaller towards the tapered tips.
     fn taper_at(&self, d: f32, total: f32) -> f32 {
         if self.s.ends != Ends::Taper {
             return 1.0;
@@ -472,7 +448,6 @@ impl Stroke {
         a
     }
 
-    /// Color density random: thicker and thinner patches of paint along the stroke.
     fn density_at(&mut self, d: f32) -> f32 {
         if self.s.opacity_jitter <= 0.0 {
             return 1.0;
@@ -482,7 +457,6 @@ impl Stroke {
         1.0 - self.s.opacity_jitter * 0.9 * v
     }
 
-    /// Lighter/darker and warmer/cooler shades drifting along the stroke.
     fn jitter_color(&mut self, c: [f32; 3], d: f32) -> [f32; 3] {
         let amount = self.s.color_jitter;
         if amount <= 0.0 || self.erase {
@@ -502,7 +476,6 @@ impl Stroke {
         let dir = self.direction(pt.x, pt.y);
         let press = if self.s.opacity_pressure { 0.25 + 0.75 * self.curve(pt.p) } else { 1.0 };
 
-        // where and how this dab lands
         let s = &self.s;
         let mut size = r;
         if s.size_jitter > 0.0 {
@@ -545,7 +518,7 @@ impl Stroke {
                 let (pa, pd) = (self.rng.next() * TAU, self.rng.next().sqrt() * self.s.dot_spread);
                 let (px, py) = (x + pa.cos() * pd * size, y + pa.sin() * pd * size);
                 if self.s.dot_cluster > 0.0 {
-                    // freckles and blush come in patches: a slow noise decides where dots may land
+
                     let n = noise(px / (self.s.size * 1.1).max(8.0), py / (self.s.size * 1.1).max(8.0), self.s.seed as i32 + 11);
                     let keep = 1.0 + (smoothstep(0.38, 0.7, n) - 1.0) * self.s.dot_cluster.clamp(0.0, 1.0);
                     if self.rng.next() > keep {
@@ -587,8 +560,7 @@ impl Stroke {
             for _ in 0..self.s.particles {
                 let pr = (self.s.particle_size * (0.45 + self.rng.next())).max(0.03);
                 let rad = (size * pr).max(0.4);
-                // "Keep particles apart": try a few spots, keep the first one far enough from
-                // the particles placed recently; skip the particle if there is no room.
+
                 let tries = if gap > 0.0 { 10 } else { 1 };
                 let mut spot = None;
                 for _ in 0..tries {
@@ -620,7 +592,6 @@ impl Stroke {
         self.flush_queue(doc, false);
     }
 
-    /// Lines and waves inside the stroke: thin threads that follow the stroke and swing sideways.
     #[allow(clippy::too_many_arguments)]
     fn threads(&mut self, _doc: &mut Document, x: f32, y: f32, size: f32, dir: f32, d: f32, color: [f32; 3], alpha: f32, p: f32) {
         let n = self.s.lines.min(12);
@@ -638,7 +609,6 @@ impl Stroke {
         }
     }
 
-    /// Strands: many fine hairs along the stroke, in clumps, with curl, wobble, shine and stray hairs.
     #[allow(clippy::too_many_arguments)]
     fn hair(&mut self, doc: &mut Document, x: f32, y: f32, size: f32, dir: f32, d: f32, color: [f32; 3], alpha: f32, p: f32) {
         let _ = doc;
@@ -648,7 +618,7 @@ impl Stroke {
         let clumps = self.s.clump_count.clamp(1, 8) as i32;
         for i in 0..n {
             let hi = |k: i32| hash(i as i32, k, seed);
-            // strands begin at different places, so the ends are not lined up
+
             let start = hi(1) * size * 1.6;
             if d < start {
                 self.path_last.remove(&i);
@@ -668,7 +638,7 @@ impl Stroke {
             let col = shade_oklab(color, (hi(9) - 0.5) * 0.14 + shine);
             self.queue_path(i, x + nx * off, y + ny * off, w, alpha * (0.75 + 0.25 * hi(10)), col, p, d);
         }
-        // stray hairs lifting off the edge
+
         let fly = self.s.flyaways.clamp(0.0, 1.0);
         if fly > 0.0 && self.rng.next() < fly * 0.05 {
             let side = if self.rng.next() < 0.5 { -1.0 } else { 1.0 };
@@ -688,7 +658,6 @@ impl Stroke {
         }
     }
 
-    /// Add a point of a strand or thread, with the points between it and the last one so the line is unbroken.
     #[allow(clippy::too_many_arguments)]
     fn queue_path(&mut self, key: usize, x: f32, y: f32, r: f32, alpha: f32, color: [f32; 3], p: f32, d: f32) {
         if let Some(&(lx, ly)) = self.path_last.get(&key) {
@@ -706,7 +675,6 @@ impl Stroke {
         self.queue.push(QueuedDot { x, y, r, alpha, color, p, d });
     }
 
-    /// Paint the waiting dots and threads: those the stroke has moved far enough away from, or all of them.
     fn flush_queue(&mut self, doc: &mut Document, all: bool) {
         let limit = self.cur_d - self.s.size * 1.3;
         let mut keep = Vec::new();
@@ -720,7 +688,6 @@ impl Stroke {
         self.queue = keep;
     }
 
-    /// A small round soft dab (dots and threads).
     #[allow(clippy::too_many_arguments)]
     fn stamp_dot(&mut self, doc: &mut Document, x: f32, y: f32, r: f32, alpha: f32, color: [f32; 3], p: f32) {
         self.stamp_buffer_with(doc, x, y, r, 0.0, alpha, color, p, 0, true);
@@ -730,7 +697,6 @@ impl Stroke {
         if self.variants > 1 { (self.rng.next() * self.variants as f32) as u32 % self.variants } else { 0 }
     }
 
-    /// Pixels a dab covers, with its mask value at each. Calls `f(tile_key, index_in_tile, x, y, m)`.
     fn for_dab_pixels(
         s: &BrushSettings,
         w: u32,
@@ -766,7 +732,7 @@ impl Stroke {
                 }
                 let mut mv = sample(m, u, v);
                 if s.terminator > 0.0 {
-                    // a clear step between light and shade, the softer the lower the setting
+
                     let half = 0.5 * (1.0 - s.terminator.clamp(0.0, 1.0) * 0.92);
                     mv = smoothstep(0.5 - half, 0.5 + half, mv);
                 }
@@ -781,8 +747,6 @@ impl Stroke {
         [x0, y0, x1, y1]
     }
 
-    /// Where a dab and its symmetry copies land: (x, y, angle). Copies that fall on the
-    /// original (on the axis) are left out so the line doesn't get heavier there.
     fn copies(&self, x: f32, y: f32, r: f32, ang: f32) -> Vec<(f32, f32, f32)> {
         let mut out = vec![(x, y, ang)];
         for m in &self.mirrors {
@@ -832,9 +796,6 @@ impl Stroke {
         self.bbox[3] = self.bbox[3].max(r[3] as f32);
     }
 
-    // ---------- Color mixing (painted straight onto the layer) ----------
-
-    /// Average color (and transparency) under the brush, premultiplied, mixed into the paint.
     fn pick_up(&mut self, doc: &Document, x: f32, y: f32, r: f32, amount: f32, from_before: bool, sa: SampleAll) {
         let sr = (r * 0.3).round().clamp(1.0, 4.0) as i32;
         let (cx, cy) = (x.round() as i32, y.round() as i32);
@@ -874,7 +835,7 @@ impl Stroke {
             let avg = [acc[0] / n, acc[1] / n, acc[2] / n, acc[3] / n];
             if self.s.paint != Paint::Normal && avg[3] > 0.001 {
                 let rgb = [(avg[0] / avg[3]).clamp(0.0, 1.0), (avg[1] / avg[3]).clamp(0.0, 1.0), (avg[2] / avg[3]).clamp(0.0, 1.0)];
-                // real paint keeps its load: picking up from bare canvas changes the color, not how much paint there is
+
                 let old_a = self.mix_p[3];
                 let mut m = self.mixer.mix_premult(self.mix_p, avg, &Pigment::new(rgb), amount);
                 if m[3] > 0.0 && m[3] < old_a {
@@ -894,7 +855,7 @@ impl Stroke {
     fn mix_dab(&mut self, doc: &mut Document, x: f32, y: f32, r: f32, ang: f32, amount: f32, _p: f32, sa: SampleAll) {
         let s_mix = self.s.mix;
         if ((x - self.last_sample.0).powi(2) + (y - self.last_sample.1).powi(2)).sqrt() >= (r * 0.4).max(1.0) {
-            // how much fresh paint comes back: slowly (unless mix is 100%), never, or all of it when dipped
+
             let reload = match self.s.dip {
                 Dip::Gradual => (1.0 - s_mix) * 0.3,
                 Dip::Once if self.s.paint != Paint::Normal => 0.0,
@@ -923,8 +884,7 @@ impl Stroke {
         let a = self.mix_p[3].clamp(0.0, 1.0);
         let mut rgb = if a > 0.001 { [self.mix_p[0] / a, self.mix_p[1] / a, self.mix_p[2] / a] } else { [0.0; 3] };
         rgb = self.jitter_color(rgb.map(|v| v.clamp(0.0, 1.0)), self.cur_d);
-        // skin and shine: a touch of warmth, light through the skin, gloss
-        // a blender deposits again and again, so its warmth is a gentler nudge than a paint brush's
+
         rgb = warm_cool(rgb, self.s.tint * 0.35);
         rgb = subsurface(rgb, self.s.sss);
         rgb = shade_oklab(rgb, self.s.gloss.clamp(0.0, 1.0) * 0.08);
@@ -941,7 +901,7 @@ impl Stroke {
         let paint_pg = real.then(|| Pigment::new(rgb));
         let (keep, comb, temp) = (self.s.keep_detail.clamp(0.0, 1.0), self.s.comb.clamp(0.0, 1.0), self.s.temp_blend);
         let local = (keep > 0.0 || comb > 0.0).then(|| Local::build(&doc.layers[self.li], w, h, x, y, r * 1.42 + 2.0, if keep > 0.0 { (r * 0.35).max(1.5) } else { 0.0 }, if comb > 0.0 { (r * 0.6).clamp(3.0, 14.0) } else { 0.0 }));
-        // combing: the deposit follows the strands under the brush
+
         let ang = match (&local, self.s.follow_direction) {
             (Some(l), true) => l.flow.map(|(fx, fy)| fy.atan2(fx)).unwrap_or(ang),
             _ => ang,
@@ -979,7 +939,7 @@ impl Stroke {
                 let mut paint = paint;
                 if let Some(l) = &local {
                     if let Some(c) = l.comb_at(px, py).filter(|c| c[3] > 0.02) {
-                        // pulled along the strands: what is already there, smeared in the flow direction
+
                         paint = [0, 1, 2, 3].map(|j| paint[j] + (c[j] - paint[j]) * comb);
                     }
                 }
@@ -988,7 +948,7 @@ impl Stroke {
                     _ => [o[0] * k + paint[0] * m, o[1] * k + paint[1] * m, o[2] * k + paint[2] * m, o[3] * k + paint[3] * m],
                 };
                 if keep > 0.0 && o[3] > 0.0 {
-                    // change the soft color, keep the fine texture: the old detail is added back
+
                     if let Some(lp) = local.as_ref().and_then(|l| l.low_at(px, py)) {
                         let a = out[3];
                         for j in 0..3 {
@@ -998,7 +958,7 @@ impl Stroke {
                     }
                 }
                 if temp && o[3] > 0.0 {
-                    // temperature: warm and cool move toward the brush's, the lights and darks stay
+
                     let old = [o[0] / o[3], o[1] / o[3], o[2] / o[3]].map(|v| v.clamp(0.0, 1.0));
                     let [lo, ao, bo] = crate::oklab::rgb_to_oklab(old);
                     let [_, ap, bp] = crate::oklab::rgb_to_oklab(rgb);
@@ -1017,15 +977,13 @@ impl Stroke {
         }
     }
 
-    // ---------- Ends ----------
-
     fn shape_ends(&mut self, doc: &mut Document, sa: SampleAll) {
         if self.dabs.len() < 2 {
             return;
         }
         match self.s.ends {
             Ends::Taper => {
-                // Redraw the whole stroke with both ends tapered.
+
                 self.clear_painted(doc);
                 let dabs = std::mem::take(&mut self.dabs);
                 let total = self.stroke_len;
@@ -1068,7 +1026,6 @@ impl Stroke {
         }
     }
 
-    /// Undo what this stroke painted so far (for the tapered redraw).
     fn clear_painted(&mut self, doc: &mut Document) {
         self.queue.clear();
         self.path_last.clear();
@@ -1094,7 +1051,6 @@ impl Stroke {
         }
     }
 
-    /// Cuts off the round cap beyond an end point, along the stroke direction.
     fn cut_flat(&mut self, doc: &mut Document, end: Dab, from_end: &[Dab]) {
         let r = self.radius_at(end.p);
         let inner = from_end.iter().find(|q| ((q.x - end.x).powi(2) + (q.y - end.y).powi(2)).sqrt() >= r.max(2.0)).copied().unwrap_or(*from_end.last().unwrap());
@@ -1122,8 +1078,6 @@ impl Stroke {
         }
     }
 
-    // ---------- Whole-stroke edges (wet media, outline only, holes, warp) ----------
-
     fn stroke_edges(&mut self, doc: &mut Document) {
         let s = self.s.clone();
         if self.bbox[0] > self.bbox[2] {
@@ -1140,7 +1094,7 @@ impl Stroke {
         }
         let Some(live) = doc.live.as_mut() else { return };
         let t = TILE as i32;
-        // gather the stroke into one block
+
         let mut px = vec![[0.0f32; 4]; w * h];
         for (key, tile) in &live.tiles {
             let (tx, ty) = (key.0 * t, key.1 * t);
@@ -1184,7 +1138,7 @@ impl Stroke {
                 }
             }
         }
-        // write back
+
         for y in 0..h {
             for x in 0..w {
                 let v = px[y * w + x];
@@ -1209,7 +1163,6 @@ impl Stroke {
     }
 }
 
-/// Two colors mixed in OKLab (t = how much of b).
 pub fn mix_oklab(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     if t <= 0.0 {
         return a;
@@ -1218,7 +1171,6 @@ pub fn mix_oklab(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     oklab_to_rgb([la[0] + (lb[0] - la[0]) * t, la[1] + (lb[1] - la[1]) * t, la[2] + (lb[2] - la[2]) * t])
 }
 
-/// A color nudged warmer (positive) or cooler (negative).
 pub fn warm_cool(c: [f32; 3], t: f32) -> [f32; 3] {
     if t == 0.0 {
         return c;
@@ -1228,7 +1180,6 @@ pub fn warm_cool(c: [f32; 3], t: f32) -> [f32; 3] {
     oklab_to_rgb([l, a + 0.02 * t, b + 0.035 * t])
 }
 
-/// Light through skin: mid tones get a little more red.
 pub fn subsurface(c: [f32; 3], amount: f32) -> [f32; 3] {
     if amount <= 0.0 {
         return c;
@@ -1238,7 +1189,6 @@ pub fn subsurface(c: [f32; 3], amount: f32) -> [f32; 3] {
     oklab_to_rgb([l, a + 0.025 * amount * bell, b - 0.005 * amount * bell])
 }
 
-/// A color made lighter (positive) or darker (negative) in OKLab.
 pub fn shade_oklab(c: [f32; 3], dl: f32) -> [f32; 3] {
     if dl == 0.0 {
         return c;
@@ -1247,7 +1197,6 @@ pub fn shade_oklab(c: [f32; 3], dl: f32) -> [f32; 3] {
     oklab_to_rgb([(l + dl).clamp(0.0, 1.0), a, b])
 }
 
-/// The edge fray engine, for the whole stroke: factors 0..1 that break up the edge.
 fn fray_factors(cov: &[f32], w: usize, h: usize, x: i32, y: i32, s: &BrushSettings, angle: f32) -> Vec<f32> {
     let mut f = vec![1.0f32; w * h];
     let cover: Vec<f32> = cov.iter().map(|c| (c * 3.0).min(1.0)).collect();
@@ -1264,7 +1213,7 @@ fn fray_factors(cov: &[f32], w: usize, h: usize, x: i32, y: i32, s: &BrushSettin
             if cov[p] <= 0.0 {
                 continue;
             }
-            // how far into the edge band this pixel is: 0.5 = right on the outline
+
             let n0 = near[p];
             let band = amt * 0.45 + 0.05;
             if n0 >= 0.5 + band {
@@ -1274,18 +1223,18 @@ fn fray_factors(cov: &[f32], w: usize, h: usize, x: i32, y: i32, s: &BrushSettin
             let k = match s.fray {
                 Fray::Off => 1.0,
                 Fray::Serrated => {
-                    // small teeth: a fast, sharp noise bites into the edge
+
                     let n = noise(gx / (len * 0.5), gy / (len * 0.5), seed) - 0.5;
                     smoothstep(0.48, 0.52, n0 + n * amt * 1.8)
                 }
                 Fray::Split => {
-                    // streaks along the stroke: noise stretched in the direction of travel
+
                     let (u, v) = (gx * cs + gy * sn, -gx * sn + gy * cs);
                     let n = noise(u / (len * 9.0), v / (len * 0.45), seed + 5) - 0.5;
                     smoothstep(0.47, 0.53, n0 + n * amt * 2.4)
                 }
                 Fray::Knotted => {
-                    // big lumps and bites, hard edged
+
                     let n = fbm(gx / (len * 2.5), gy / (len * 2.5), seed + 9) - 0.5;
                     smoothstep(0.495, 0.505, n0 + n * amt * 2.2)
                 }
@@ -1304,7 +1253,6 @@ fn dist(a: Sample, b: Sample) -> f32 {
     ((b.x - a.x).powi(2) + (b.y - a.y).powi(2)).sqrt()
 }
 
-/// Moves the paint with a smooth canvas-fixed warp (deform).
 fn deform(px: &mut [Px], w: usize, h: usize, x0: i32, y0: i32, s: &BrushSettings) {
     let amp = s.size.max(4.0) * s.deform * 0.32;
     let cell = (s.size * 1.3).max(6.0);
@@ -1320,12 +1268,10 @@ fn deform(px: &mut [Px], w: usize, h: usize, x0: i32, y0: i32, s: &BrushSettings
     }
 }
 
-/// Per pixel, how much of the stroke stays: outline (ragged, torn, feathered, bristly), the
-/// watercolor rim, outline-only, edge holes, density patches and grain. `cov` = paint 0..1.
 fn edge_factors(cov: &[f32], w: usize, h: usize, x: i32, y: i32, s: &BrushSettings) -> Vec<f32> {
     let mut f = vec![1.0f32; w * h];
     let cover: Vec<f32> = cov.iter().map(|c| (c * 3.0).min(1.0)).collect();
-    // CSS blur(r) in the web version = Gaussian with standard deviation r
+
     let blurred = |r: f32| {
         let mut b = cover.clone();
         blur(&mut b, w, h, r * 2.0);
@@ -1441,11 +1387,11 @@ mod tests {
         for p in presets() {
             let mut doc = Document::new(600, 400);
             if p.s.mix >= 0.9 {
-                // Blenders add no color of their own: give them paint to smear.
+
                 let base = BrushSettings { size: 80.0, size_pressure: false, stabilize: 0.0, ..BrushSettings::default() };
                 line(&mut doc, &base, false);
                 let before: Vec<Color32> = doc.layers[0].tiles.values().flat_map(|t| t.iter().copied()).collect();
-                line_at(&mut doc, &p.s, false, 250.0); // across the edge of the paint
+                line_at(&mut doc, &p.s, false, 250.0);
                 let after: Vec<Color32> = doc.layers[0].tiles.values().flat_map(|t| t.iter().copied()).collect();
                 assert!(before.len() == after.len() && before != after, "{} didn't change the paint", p.name);
                 continue;
@@ -1509,7 +1455,7 @@ mod tests {
         let mut doc = Document::new(600, 400);
         let s = BrushSettings { size: 30.0, ends: Ends::Taper, taper: 0.3, size_pressure: false, stabilize: 0.0, ..BrushSettings::default() };
         line(&mut doc, &s, false);
-        // coverage in a column near the start vs the middle of the line
+
         let col = |x: i32| -> usize {
             (150..250)
                 .filter(|&y| {
@@ -1520,8 +1466,6 @@ mod tests {
         };
         assert!(col(104) < col(300), "start {} vs middle {}", col(104), col(300));
     }
-
-    // ---------- real paint ----------
 
     fn color_line(doc: &mut Document, s: &BrushSettings, color: Color32, y: f32) {
         let mut st = Stroke::begin(doc, 0, s, color, false, 1.0, false, Sample { x: 100.0, y, p: 1.0 }, &none);
@@ -1560,7 +1504,7 @@ mod tests {
         let (plain, real) = (result(Paint::Normal), result(Paint::Mix));
         assert!(real[1] > real[0] + 0.2 && real[1] > real[2] - 0.03, "real paint is green (teal): {real:?}");
         assert!(chroma(real) > chroma(plain) * 1.4, "livelier than plain RGB: {real:?} vs {plain:?}");
-        // where there is nothing below, both give exactly the brush color
+
         let mut d = Document::new(600, 400);
         color_line(&mut d, &BrushSettings { paint: Paint::Mix, ..solid() }, BLUE, 100.0);
         let c = at(&d, 300, 100);
@@ -1583,7 +1527,7 @@ mod tests {
     fn a_mixing_brush_carries_paint_along_as_pigment() {
         let result = |paint: Paint, dip: Dip| {
             let mut d = Document::new(600, 400);
-            // a band of yellow, then a blue mixing brush dragged through it
+
             color_line(&mut d, &BrushSettings { size: 120.0, ..solid() }, YELLOW, 200.0);
             let s = BrushSettings { mix: 0.6, paint, dip, dip_every: 150.0, ..solid() };
             color_line(&mut d, &s, BLUE, 200.0);
@@ -1593,7 +1537,7 @@ mod tests {
         let (real_early, real_late) = result(Paint::Mix, Dip::Once);
         let greenness = |c: [f32; 3]| c[1] - c[0].max(c[2]);
         assert!(greenness(real_early) > greenness(plain_early) + 0.03, "pigment pickup is greener: {real_early:?} vs {plain_early:?}");
-        // loaded once, the brush runs out of blue and turns into what it picked up: yellower than a re-dipped brush
+
         let (_, redipped) = result(Paint::Mix, Dip::Every);
         assert!(redipped[2] > real_late[2] + 0.02, "re-dipping brings the blue back: {redipped:?} vs {real_late:?}");
     }
@@ -1610,8 +1554,6 @@ mod tests {
         }
         assert!(presets().iter().filter(|p| !matches!(p.name, "Real oil" | "Real gouache" | "Glaze" | "Wet watercolor" | "Wet ink wash" | "Granulating wash")).all(|p| p.s.paint == Paint::Normal), "nothing else changed");
     }
-
-    // ---------- brush designer v2 ----------
 
     fn line_p(doc: &mut Document, s: &BrushSettings, color: Color32, y: f32, p: f32, x1: f32) {
         let mut st = Stroke::begin(doc, 0, s, color, false, 1.0, true, Sample { x: 100.0, y, p }, &none);
@@ -1672,11 +1614,11 @@ mod tests {
         let (a, b) = (at(&d, 115, 150), at(&d, 560, 150));
         assert!(a[0] > 0.7 && a[1] < 0.3, "starts as the brush color: {a:?}");
         assert!(b[1] > 0.55 && b[0] < 0.3, "ends as the second color: {b:?}");
-        // the other way round
+
         let mut d = Document::new(800, 300);
         line_p(&mut d, &BrushSettings { trans_back: true, ..s.clone() }, Color32::from_rgb(220, 30, 30), 150.0, 1.0, 600.0);
         assert!(at(&d, 115, 150)[1] > 0.55, "backwards: starts with the second color");
-        // pressure: light touch = brush color, firm = second color
+
         let by_press = |p: f32| {
             let mut d = Document::new(800, 300);
             line_p(&mut d, &BrushSettings { transition: Transition::Pressure, trans_color: [0.1, 0.8, 0.3], ..designer() }, Color32::from_rgb(220, 30, 30), 150.0, p, 400.0);
@@ -1709,12 +1651,12 @@ mod tests {
         let (solid_n, _) = painted_in(&designer());
         let (dots_n, _) = painted_in(&BrushSettings { dots: 1.0, spacing: 0.5, dot_min: 0.05, dot_max: 0.12, dot_count: 2, dot_spread: 0.8, ..designer() });
         assert!(dots_n > 40 && dots_n * 3 < solid_n, "separate dots, far less paint than a solid line: {dots_n} vs {solid_n}");
-        // threads: darker lines inside a solid stroke
+
         let (_, d) = painted_in(&BrushSettings { lines: 3, line_shade: -1.0, line_strength: 1.0, line_width: 0.15, line_wave: 0.0, ..designer() });
         let base = lum(at(&d, 300, 150 - 19));
         let darkest = (-18..18).map(|dy| lum(at(&d, 300, 150 + dy))).fold(1.0, f32::min);
         assert!(darkest < base - 0.08, "a darker thread inside: {darkest} vs {base}");
-        // waves: the thread moves up and down along the stroke
+
         let (_, d) = painted_in(&BrushSettings { lines: 1, line_shade: -1.0, line_strength: 1.0, line_width: 0.12, line_wave: 0.5, line_len: 120.0, ..designer() });
         let dark_y = |x: i32| (-18..18).min_by(|a, b| lum(at(&d, x, 150 + a)).total_cmp(&lum(at(&d, x, 150 + b)))).unwrap();
         let ys: Vec<i32> = (0..8).map(|k| dark_y(150 + k * 15)).collect();
@@ -1728,7 +1670,7 @@ mod tests {
         let empty = (110..540).filter(|&x| column(&d, x, 150) == 0).count();
         assert!(empty > 150, "a dashed line has empty stretches: {empty}");
         assert!(column(&d, 101, 150) > 20, "and painted ones");
-        // fray: the outline of the stroke is rougher
+
         let rough = |s: &BrushSettings| {
             let mut d = Document::new(800, 300);
             line_p(&mut d, s, BLUE, 150.0, 1.0, 600.0);
@@ -1757,9 +1699,6 @@ mod tests {
         assert!(plain.transition == Transition::Off && plain.fray == Fray::Off, "everything is off by default");
     }
 
-    // ---------- hair and skin ----------
-
-    /// Runs of painted pixels down one column (how many separate strands the stroke is made of).
     fn runs(doc: &Document, x: i32, y: i32, alpha: u8) -> usize {
         let mut n = 0;
         let mut inside = false;
@@ -1785,7 +1724,7 @@ mod tests {
         let mut d = Document::new(800, 300);
         line_p(&mut d, &BrushSettings { size: 80.0, strands: 0, ..hairy() }, BLUE, 150.0, 1.0, 600.0);
         assert_eq!(runs(&d, 500, 150, 100), 1, "no strands: a solid line");
-        // an underpaint fills the space between the strands
+
         let mut d = Document::new(800, 300);
         line_p(&mut d, &BrushSettings { size: 80.0, strand_fill: 1.0, ..hairy() }, BLUE, 150.0, 1.0, 600.0);
         assert_eq!(runs(&d, 500, 150, 100), 1, "full underpaint: no gaps");
@@ -1803,7 +1742,7 @@ mod tests {
             ys.iter().max().unwrap_or(&0) - ys.iter().min().unwrap_or(&0)
         };
         assert!(single(0.9) > single(0.0) + 15, "a curly strand swings across the stroke: {} vs {}", single(0.9), single(0.0));
-        // stray hairs reach outside the stroke's own width
+
         let outside = |fly: f32| {
             let mut d = Document::new(800, 300);
             line_p(&mut d, &BrushSettings { size: 50.0, strands: 3, strand_width: 0.04, flyaways: fly, ..hairy() }, BLUE, 150.0, 1.0, 650.0);
@@ -1850,14 +1789,14 @@ mod tests {
             let mut d = Document::new(400, 400);
             stripes(&mut d, 3);
             let s = BrushSettings { size: 60.0, mix: 1.0, comb, hardness: 0.7, spacing: 0.06, flow: 1.0, size_pressure: false, stabilize: 0.0, mix_refer: crate::brush::MixRefer::Layer, ..BrushSettings::default() };
-            // a vertical stroke across horizontal stripes
+
             let mut st = Stroke::begin(&mut d, 0, &s, Color32::BLACK, false, 1.0, false, Sample { x: 200.0, y: 100.0, p: 1.0 }, &none);
             let pts: Vec<Sample> = (1..=60).map(|i| Sample { x: 200.0, y: 100.0 + i as f32 * 4.0, p: 1.0 }).collect();
             for c in pts.chunks(5) {
                 st.add(&mut d, c, &none);
             }
             st.finish(&mut d, &none);
-            // how different neighbouring rows still are in the middle of the stroke
+
             (200..260).map(|y| {
                 let (a, b) = (at(&d, 200, y), at(&d, 200, y + 3));
                 (a[0] - b[0]).abs() + (a[2] - b[2]).abs()
@@ -1872,7 +1811,7 @@ mod tests {
         let edge_width = |term: f32| {
             let mut d = Document::new(500, 300);
             line_p(&mut d, &BrushSettings { size: 100.0, hardness: 0.1, terminator: term, ..designer() }, BLUE, 150.0, 1.0, 400.0);
-            // pixels between 10% and 90% paint across the stroke's edge
+
             (80..160).filter(|&y| {
                 let a = crate::files::layer_rgba(&d.layers[0], 300, y, 1, 1).get_pixel(0, 0).0[3];
                 (25..230).contains(&a)
@@ -1885,7 +1824,7 @@ mod tests {
     fn a_skin_blender_keeps_the_pores_and_a_plain_blender_loses_them() {
         let detail_after = |keep: f32| {
             let mut d = Document::new(400, 300);
-            // skin with fine noisy pores
+
             for y in 0..300usize {
                 for x in 0..400usize {
                     let n = crate::brush::noise::hash(x as i32, y as i32, 5);
@@ -1900,7 +1839,7 @@ mod tests {
                 st.add(&mut d, c, &none);
             }
             st.finish(&mut d, &none);
-            // variance of the red channel in the middle of the stroke
+
             let vals: Vec<f32> = (150..250).flat_map(|x| (140..160).map(move |y| (x, y))).map(|(x, y)| at(&d, x, y)[0]).collect();
             let mean = vals.iter().sum::<f32>() / vals.len() as f32;
             vals.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / vals.len() as f32
@@ -1929,7 +1868,7 @@ mod tests {
         let (a, b) = (at(&d, 100, 150), at(&d, 300, 150));
         assert!((lum(a) - l0).abs() < 0.03 && (lum(b) - l1).abs() < 0.03, "lights and darks are kept: {} {} / {l0} {l1}", lum(a), lum(b));
         assert!(a != at(&d, 100, 100) || b != at(&d, 300, 100), "but the colors moved");
-        // skin glow: mid tones get a little more red
+
         let skin = [225.0 / 255.0, 170.0 / 255.0, 150.0 / 255.0];
         let glow = subsurface(skin, 1.0);
         assert!(glow[0] - glow[1] > skin[0] - skin[1], "redder: {glow:?} vs {skin:?}");
@@ -1942,7 +1881,7 @@ mod tests {
             let mut d = Document::new(900, 300);
             let s = BrushSettings { size: 60.0, dots: 1.0, spacing: 0.3, dot_min: 0.05, dot_max: 0.1, dot_count: 4, dot_spread: 1.2, dot_cluster: cluster, size_pressure: false, hardness: 0.8, ..designer() };
             line_p(&mut d, &s, Color32::from_rgb(120, 70, 50), 150.0, 1.0, 850.0);
-            // painted pixels in 30x30 cells along the stroke: how uneven are they?
+
             let counts: Vec<f32> = (0..24)
                 .map(|c| {
                     let x0 = 130 + c * 30;
@@ -1964,7 +1903,7 @@ mod tests {
         assert!(hair.len() >= 10 && skin.len() >= 10, "ten ready brushes each: {} hair, {} skin", hair.len(), skin.len());
         for pr in hair.iter().chain(skin.iter()) {
             let mut d = Document::new(800, 400);
-            // some paint to blend, for the blenders
+
             color_line(&mut d, &BrushSettings { size: 60.0, ..solid() }, Color32::from_rgb(190, 130, 100), 200.0);
             let before = painted(&d);
             line_at(&mut d, &pr.s, false, 200.0);
@@ -1977,11 +1916,9 @@ mod tests {
         }
     }
 
-    // ---------- picture tips ----------
-
     #[test]
     fn a_picture_tip_stamps_the_picture() {
-        // a plus-shaped picture: a bar across and a bar down
+
         let img = image::RgbaImage::from_fn(60, 60, |x, y| if (26..34).contains(&x) || (26..34).contains(&y) { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([255, 255, 255, 255]) });
         let tip = crate::brush::tipimage::TipImage::from_picture(&img).unwrap();
         let s = BrushSettings { tip: Tip::Image, tip_image: Some(tip), size: 80.0, hardness: 1.0, spacing: 5.0, size_pressure: false, stabilize: 0.0, ..BrushSettings::default() };
@@ -1992,7 +1929,7 @@ mod tests {
         assert!(alpha(150, 150) > 200, "the middle of the plus");
         assert!(alpha(150, 125) > 200 && alpha(125, 150) > 200, "its arms");
         assert!(alpha(125, 125) < 40 && alpha(175, 175) < 40, "and the empty corners: the picture, not a square");
-        // a brush saved with a picture tip comes back painting the same
+
         let json = crate::brush::userlib::to_json(&[crate::brush::userlib::UserBrush { settings: s.clone(), ..Default::default() }]);
         let back = crate::brush::userlib::from_json(&json).unwrap().remove(0).settings;
         assert_eq!(back.tip_image, s.tip_image);
@@ -2001,7 +1938,7 @@ mod tests {
 
     #[test]
     fn a_texture_of_your_own_shapes_the_paint_and_old_brushes_are_unchanged() {
-        // stripes: dark bars (paint stays) between white gaps (paint is held back), 8 pixels each
+
         let img = image::RgbaImage::from_fn(64, 64, |x, _| if (x / 8) % 2 == 0 { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([255, 255, 255, 255]) });
         let tex = crate::brush::tipimage::TipImage::from_picture(&img).unwrap();
         let s = BrushSettings { tex_kind: crate::brush::TexKind::Custom, tex_image: Some(tex), texture: 1.0, tex_scale: 0.25, ..designer() };
@@ -2011,7 +1948,7 @@ mod tests {
         let row: Vec<u8> = (200..232).map(|x| a(x)).collect();
         let (hi, lo) = (row.iter().max().unwrap(), row.iter().min().unwrap());
         assert!(*hi > 200 && *hi as i32 - *lo as i32 > 100, "stripes in the paint: {row:?}");
-        // without the picture the brush falls back to plain paper
+
         let mut bad = s.clone();
         bad.tex_image = None;
         assert_eq!(bad.sanitized().tex_kind, crate::brush::TexKind::Paper);

@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Animations page of the 3D tab: 22 ready motions and a generator (a motion, a mood, a speed, a strength, a little chance, or a
-// few words) for the mesh that was rigged by hand. The motion plays on the mesh in the middle (the bones need the names of a person: hips, spine,
-// leftUpperArm...); the ones you add are saved in the game file (.glb).
-
 use eframe::egui::{self, RichText, TextureHandle, TextureOptions, Ui, vec2};
 
 use super::SeviathApp;
@@ -12,7 +8,7 @@ use crate::rig3d::Pose;
 use crate::widgets::{self, HelpExt, section_title};
 
 pub struct AnimState {
-    /// The category shown (None: all of them).
+
     pub category: Option<usize>,
     pub motion: Motion,
     pub style: Style,
@@ -20,7 +16,7 @@ pub struct AnimState {
     pub playing: bool,
     pub time: f32,
     pub yaw: f32,
-    /// The animations that go in the game file.
+
     pub added: Vec<Clip>,
     pub fps: u32,
     view: Option<((i32, i32, u64, String), TextureHandle)>,
@@ -123,7 +119,7 @@ impl SeviathApp {
             ui.label(RichText::new("There is no rigged mesh yet. Rig a mesh by hand on the Rig by hand page; give the bones the names of a person (the button Add the bones of a person does it) and it moves here.").size(12.0).color(GOLD));
             return;
         };
-        // time: a loop goes round, a single go stays at its end for a moment
+
         let dt = ui.input(|i| i.stable_dt).min(0.1);
         if self.m3.anim.playing {
             self.m3.anim.time += dt;
@@ -223,7 +219,6 @@ impl SeviathApp {
         }
     }
 
-    /// The game file with some animations.
     pub fn game_glb_with(&self, clips: &[Clip], fps: f32, with_takes: bool) -> Result<Vec<u8>, String> {
         let mesh = self.m3.mesh.as_ref().ok_or("There is no mesh to save.")?;
         if self.m3.hand.rig.bones.is_empty() {

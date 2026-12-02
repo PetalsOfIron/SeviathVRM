@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Recorder window and the red "REC" light in the top bar. It films only the picture (see recorder.rs).
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Align2, Color32, RichText, vec2};
 
@@ -37,7 +35,6 @@ impl SeviathApp {
         self.rec.session.as_ref().map(|s| (s.frames(), s.paused))
     }
 
-    /// Each finished change is one frame of a timelapse.
     pub(super) fn recorder_step(&mut self, after: &crate::history::DocState) {
         if let Some(s) = self.rec.session.as_mut() {
             if s.cfg.mode == RecMode::Timelapse {
@@ -46,7 +43,6 @@ impl SeviathApp {
         }
     }
 
-    /// Every frame of the app.
     pub(super) fn recorder_tick(&mut self, ctx: &egui::Context) {
         let Some(s) = self.rec.session.as_mut() else { return };
         let now = ctx.input(|i| i.time);
@@ -60,12 +56,11 @@ impl SeviathApp {
             }
             return;
         }
-        // keep the clock and the real-time frames going while nothing else moves
+
         let fps = s.cfg.fps.max(1) as f32;
         ctx.request_repaint_after(std::time::Duration::from_secs_f32(if s.cfg.mode == RecMode::RealTime { 1.0 / fps } else { 0.5 }));
     }
 
-    /// The red light in the top bar.
     pub(super) fn rec_light(&mut self, ui: &mut egui::Ui) {
         let Some(s) = self.rec.session.as_ref() else { return };
         let (txt, col) = if s.paused { (format!("PAUSED {}", clock(s.elapsed)), TEXT_DIM) } else { (format!("REC {}", clock(s.elapsed)), Color32::from_rgb(235, 70, 70)) };

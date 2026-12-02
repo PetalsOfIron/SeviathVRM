@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Check views: look at your drawing in black and white (are the values readable?), inverted, or
-// the way people with color blindness see it. Only the display changes; the drawing is untouched.
-
 use eframe::egui::Color32;
 
 use crate::oklab::{to_linear, to_srgb};
@@ -12,11 +9,11 @@ pub enum CheckView {
     Normal,
     Gray,
     Invert,
-    /// no red cones
+
     Protanopia,
-    /// no green cones
+
     Deuteranopia,
-    /// no blue cones
+
     Tritanopia,
 }
 
@@ -30,7 +27,6 @@ impl CheckView {
         (CheckView::Tritanopia, "No blue", "Tritanopia: blue and yellow get confused."),
     ];
 
-    /// Rows of a 3×3 matrix on linear colors (Machado et al. 2009, full severity).
     fn matrix(self) -> Option<[[f32; 3]; 3]> {
         Some(match self {
             CheckView::Protanopia => [[0.152_286, 1.052_583, -0.204_868], [0.114_503, 0.786_281, 0.099_216], [-0.003_882, -0.048_116, 1.051_998]],
@@ -40,7 +36,6 @@ impl CheckView {
         })
     }
 
-    /// The color as this view shows it (premultiplied in, premultiplied out).
     pub fn apply(self, c: Color32) -> Color32 {
         if self == CheckView::Normal || c.a() == 0 {
             return c;
@@ -78,10 +73,10 @@ mod tests {
         let g = CheckView::Gray.apply(red);
         assert!(g.r() == g.g() && g.g() == g.b() && g.a() == 255, "{g:?}");
         assert_eq!(CheckView::Invert.apply(red), Color32::from_rgb(35, 225, 225));
-        // red turns dark brown/olive without red cones, and still opaque
+
         let p = CheckView::Protanopia.apply(red);
         assert!(p.r() < red.r() && p.a() == 255, "{p:?}");
-        // white and black stay (nearly) themselves in the simulations
+
         for v in [CheckView::Protanopia, CheckView::Deuteranopia, CheckView::Tritanopia] {
             let w = v.apply(Color32::WHITE);
             assert!(w.r() > 245 && w.g() > 245 && w.b() > 245, "{v:?} {w:?}");

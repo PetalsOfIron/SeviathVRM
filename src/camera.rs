@@ -1,20 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A camera for the Animate tab: it looks at the finished picture and can pan, zoom, turn and shake, so a still character can move
-// through a scene. The numbers come from camera tracks on the timeline; this file turns them into where the picture goes on the screen
-// and into the pictures that are saved.
-
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
-/// Where the camera looks.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Camera {
-    /// How far the middle of the view is from the middle of the picture, in pixels of the picture.
+
     pub x: f32,
     pub y: f32,
-    /// How close the camera is, in percent (100 sees the whole picture, 200 sees the middle half).
+
     pub zoom: f32,
-    /// How far the view is turned (degrees, clockwise).
+
     pub rot: f32,
 }
 
@@ -33,7 +28,6 @@ impl Camera {
         (self.zoom / 100.0).clamp(0.01, 100.0)
     }
 
-    /// Where a point of the picture is in the view (both in pixels of a `w` by `h` picture).
     pub fn to_view(&self, p: [f32; 2], w: f32, h: f32) -> [f32; 2] {
         let (cx, cy) = (w / 2.0 + self.x, h / 2.0 + self.y);
         let (s, c) = (-self.rot.to_radians()).sin_cos();
@@ -42,7 +36,6 @@ impl Camera {
         [(dx * c - dy * s) * k + w / 2.0, (dx * s + dy * c) * k + h / 2.0]
     }
 
-    /// Where a point of the view is in the picture.
     pub fn from_view(&self, p: [f32; 2], w: f32, h: f32) -> [f32; 2] {
         let k = self.scale();
         let (dx, dy) = ((p[0] - w / 2.0) / k, (p[1] - h / 2.0) / k);
@@ -51,16 +44,15 @@ impl Camera {
     }
 }
 
-/// A shaking camera (an explosion, a hit, a hand held camera).
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Shake {
     pub on: bool,
-    /// The biggest move, in pixels.
+
     pub amount: f32,
-    /// How fast it shakes (about this many times a second).
+
     pub speed: f32,
-    /// The biggest turn in degrees.
+
     pub spin: f32,
 }
 
@@ -71,7 +63,7 @@ impl Default for Shake {
 }
 
 impl Shake {
-    /// The move (x, y) and the turn at a moment, from a few sines that never repeat exactly.
+
     pub fn at(&self, t: f32) -> (f32, f32, f32) {
         if !self.on {
             return (0.0, 0.0, 0.0);
@@ -82,8 +74,6 @@ impl Shake {
     }
 }
 
-/// The picture as the camera sees it: the same size, what the camera does not see of the picture is cut, what is outside the picture
-/// is see-through.
 pub fn warp(img: &RgbaImage, cam: &Camera) -> RgbaImage {
     if cam.is_default() {
         return img.clone();
@@ -100,7 +90,6 @@ pub fn warp(img: &RgbaImage, cam: &Camera) -> RgbaImage {
     out
 }
 
-/// A smooth look at the picture between its pixels; outside it is see-through.
 fn sample(img: &RgbaImage, x: f32, y: f32) -> Rgba<u8> {
     let (w, h) = (img.width() as i32, img.height() as i32);
     let (x0, y0) = (x.floor() as i32, y.floor() as i32);
@@ -136,10 +125,10 @@ mod tests {
             let back = cam.from_view(v, 200.0, 100.0);
             assert!((back[0] - p[0]).abs() < 1e-3 && (back[1] - p[1]).abs() < 1e-3, "{p:?} {back:?}");
         }
-        // looking at a point puts it in the middle of the view
+
         let v = Camera { x: 30.0, y: 0.0, zoom: 100.0, rot: 0.0 }.to_view([130.0, 50.0], 200.0, 100.0);
         assert!((v[0] - 100.0).abs() < 1e-3 && (v[1] - 50.0).abs() < 1e-3);
-        // twice as close: a point 10 pixels right of the middle is 20 pixels right
+
         let v = Camera { zoom: 200.0, ..Default::default() }.to_view([110.0, 50.0], 200.0, 100.0);
         assert!((v[0] - 120.0).abs() < 1e-3);
         assert!(Camera::default().is_default());
@@ -154,15 +143,15 @@ mod tests {
             }
         }
         assert_eq!(warp(&img, &Camera::default()), img);
-        // the camera moved 10 pixels right: the picture moves 10 left
+
         let p = warp(&img, &Camera { x: 10.0, ..Default::default() });
         assert_eq!(p.get_pixel(5, 10).0[0], img.get_pixel(15, 10).0[0]);
         assert_eq!(p.get_pixel(35, 10).0[3], 0, "nothing of the picture is there");
-        // twice as close: the middle of the picture fills the view
+
         let z = warp(&img, &Camera { zoom: 200.0, ..Default::default() });
         assert!((z.get_pixel(20, 10).0[0] as i32 - img.get_pixel(20, 10).0[0] as i32).abs() <= 6);
         assert!(z.get_pixel(0, 10).0[0] > 40 && z.get_pixel(0, 10).0[0] < 100, "the left edge of the view is a quarter in: {}", z.get_pixel(0, 10).0[0]);
-        // a quarter turn about the middle of a picture that is as wide as it is high: the top of the view shows the right side
+
         let sq = RgbaImage::from_fn(20, 20, |x, y| Rgba([x as u8 * 10, y as u8 * 10, 0, 255]));
         let r = warp(&sq, &Camera { rot: 90.0, ..Default::default() });
         let (a, b) = (r.get_pixel(10, 2).0, sq.get_pixel(17, 10).0);

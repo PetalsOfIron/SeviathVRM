@@ -1,32 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Lit view of a rig picture. The flat picture is lit per pixel by one light from extra maps drawn as layers (a normal map, an emissive map, a roughness map and an
-// occlusion map, each optional), plus a rim light. A picture without maps is still lit: its edges are turned into a rounded normal.
-
 use eframe::egui::Color32;
 
-/// The optional maps, each the size of the picture (same order of pixels).
 #[derive(Default, Clone)]
 pub struct Maps {
-    /// Red and green are x and y of the normal (128 = flat), blue is z. y points down, like the picture.
+
     pub normal: Option<Vec<Color32>>,
-    /// Added on top as light the part gives off itself.
+
     pub emissive: Option<Vec<Color32>>,
-    /// Grey: 0 shiny, 1 rough.
+
     pub roughness: Option<Vec<Color32>>,
-    /// Grey: 1 open, 0 closed in (darkens the ambient light).
+
     pub occlusion: Option<Vec<Color32>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lighting {
-    /// Where the light is: x and y in -1..1 (x right, y down), the height follows from them.
+
     pub dir: [f32; 2],
     pub strength: f32,
     pub ambient: f32,
-    /// The rim light: a bright line on the edges that face away from the viewer.
+
     pub rim: f32,
     pub rim_color: [u8; 3],
-    /// How strong the shine is (for the parts that are not rough).
+
     pub shine: f32,
 }
 
@@ -55,7 +51,6 @@ fn unit(v: [f32; 3]) -> [f32; 3] {
     [v[0] / l, v[1] / l, v[2] / l]
 }
 
-/// A normal from the edges of the picture's own coverage (alpha), for a picture with no normal map: the edges round off toward the viewer.
 pub fn normals_from_alpha(albedo: &[Color32], w: usize, h: usize) -> Vec<[f32; 3]> {
     let height = |x: i32, y: i32| -> f32 {
         let (x, y) = (x.clamp(0, w as i32 - 1) as usize, y.clamp(0, h as i32 - 1) as usize);
@@ -64,7 +59,7 @@ pub fn normals_from_alpha(albedo: &[Color32], w: usize, h: usize) -> Vec<[f32; 3
     let mut out = Vec::with_capacity(w * h);
     for y in 0..h as i32 {
         for x in 0..w as i32 {
-            // wider than one pixel, so the rounding has some width
+
             let dx = height(x + 4, y) - height(x - 4, y);
             let dy = height(x, y + 4) - height(x, y - 4);
             out.push(unit([-dx * 1.5, -dy * 1.5, 1.0]));
@@ -73,7 +68,6 @@ pub fn normals_from_alpha(albedo: &[Color32], w: usize, h: usize) -> Vec<[f32; 3
     out
 }
 
-/// A normal map from a height picture (brightness = height): the way to get one from a grey painting. Returned as colors, ready to be used as `Maps::normal`.
 pub fn normal_map_from_height(height: &[Color32], w: usize, h: usize, strength: f32) -> Vec<Color32> {
     let at = |x: i32, y: i32| -> f32 {
         let (x, y) = (x.clamp(0, w as i32 - 1) as usize, y.clamp(0, h as i32 - 1) as usize);
@@ -94,7 +88,6 @@ fn grey(c: Color32) -> f32 {
     (0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32) / 255.0
 }
 
-/// The picture lit. `albedo` is premultiplied, `w`×`h`. The result has the same alpha.
 pub fn light(albedo: &[Color32], maps: &Maps, w: usize, h: usize, l: &Lighting) -> Vec<Color32> {
     let l = l.clone().sanitized();
     let lv = unit([l.dir[0], l.dir[1], (1.0 - l.dir[0] * l.dir[0] - l.dir[1] * l.dir[1]).max(0.0).sqrt()]);
@@ -105,7 +98,7 @@ pub fn light(albedo: &[Color32], maps: &Maps, w: usize, h: usize, l: &Lighting) 
     for i in 0..w * h {
         let a = albedo[i];
         if a.a() == 0 {
-            // light given off by itself shows even where the picture is clear
+
             out.push(emit(maps, i, Color32::TRANSPARENT));
             continue;
         }
@@ -120,14 +113,14 @@ pub fn light(albedo: &[Color32], maps: &Maps, w: usize, h: usize, l: &Lighting) 
         let rough = maps.roughness.as_ref().map_or(0.6, |m| grey(m[i]));
         let open = maps.occlusion.as_ref().map_or(1.0, |m| grey(m[i]));
         let diffuse = (n[0] * lv[0] + n[1] * lv[1] + n[2] * lv[2]).max(0.0);
-        // a surface facing the viewer keeps the colors of the flat picture: the lit view differs from it only by the shape
+
         let mut f = l.ambient * open + l.strength * diffuse;
         f /= (l.ambient + l.strength * lv[2]).max(1e-3);
         let spec = (n[0] * half[0] + n[1] * half[1] + n[2] * half[2]).max(0.0).powf(2.0 + (1.0 - rough) * 60.0) * (1.0 - rough) * l.shine * l.strength;
         let edge = (1.0 - n[2]).clamp(0.0, 1.0);
         let r = edge * edge * l.rim;
         let alpha = a.a() as f32 / 255.0;
-        // premultiplied: a channel never goes above the alpha
+
         let chan = |v: u8, ri: f32| ((v as f32 * f + 255.0 * spec * alpha + ri * r * alpha).clamp(0.0, a.a() as f32)) as u8;
         let lit = Color32::from_rgba_premultiplied(chan(a.r(), rim[0]), chan(a.g(), rim[1]), chan(a.b(), rim[2]), a.a());
         out.push(emit(maps, i, lit));
@@ -135,7 +128,6 @@ pub fn light(albedo: &[Color32], maps: &Maps, w: usize, h: usize, l: &Lighting) 
     out
 }
 
-/// Add the emissive map on top.
 fn emit(maps: &Maps, i: usize, base: Color32) -> Color32 {
     let Some(e) = &maps.emissive else { return base };
     let e = e[i];
@@ -215,7 +207,7 @@ mod tests {
     #[test]
     fn a_height_picture_becomes_a_normal_map_tilted_the_right_way() {
         let (w, h) = (8, 3);
-        // a ramp rising to the right
+
         let ramp: Vec<Color32> = (0..w * h).map(|i| { let v = ((i % w) * 30) as u8; Color32::from_rgb(v, v, v) }).collect();
         let m = normal_map_from_height(&ramp, w, h, 2.0);
         assert!(m[w + 4].r() < 128, "the surface faces left when it rises to the right: {:?}", m[w + 4]);

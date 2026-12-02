@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A VRM file (1.0) read into the model the preview draws: the bones with their humanoid names, and the meshes grouped by material (the hair
-// of a VRoid model is hundreds of small meshes with two materials), every group with its picture and its skin weights. The expressions
-// and the springs are not read: the file itself is what is saved, this is only to look at it.
-
 use std::collections::HashMap;
 
 use image::RgbaImage;
@@ -77,7 +73,7 @@ pub fn load(bytes: &[u8]) -> Result<Model3d, String> {
         }
     }
     let mut world: Vec<Option<Mat>> = vec![None; nodes.len()];
-    // the humanoid names of the nodes
+
     let mut human: HashMap<usize, String> = HashMap::new();
     if let Some(hb) = g.json["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"].as_object() {
         for (name, v) in hb {
@@ -86,7 +82,7 @@ pub fn load(bytes: &[u8]) -> Result<Model3d, String> {
             }
         }
     }
-    // VRM 0.x lists them: [{ "bone": "hips", "node": 1 }, ...]
+
     if let Some(hb) = g.json["extensions"]["VRM"]["humanoid"]["humanBones"].as_array() {
         for v in hb {
             if let (Some(name), Some(n)) = (v["bone"].as_str(), v["node"].as_u64()) {
@@ -94,7 +90,7 @@ pub fn load(bytes: &[u8]) -> Result<Model3d, String> {
             }
         }
     }
-    // the bones: every node that a skin uses as a joint
+
     let mut bone_of: HashMap<usize, usize> = HashMap::new();
     let mut order: Vec<usize> = Vec::new();
     for sk in g.json["skins"].as_array().into_iter().flatten() {
@@ -119,7 +115,7 @@ pub fn load(bytes: &[u8]) -> Result<Model3d, String> {
         }
         bones.push(Bone { name, humanoid: human.contains_key(&n), parent: p.and_then(|pp| bone_of.get(&pp).copied()), pos: [w[12], w[13], w[14]], tip: [w[12], w[13], w[14]] });
     }
-    // the pictures, at most 1024 pixels, read once
+
     let mut pictures: HashMap<usize, RgbaImage> = HashMap::new();
     let mut picture = |tex: usize| -> Option<RgbaImage> {
         if let Some(p) = pictures.get(&tex) {
@@ -131,7 +127,7 @@ pub fn load(bytes: &[u8]) -> Result<Model3d, String> {
         pictures.insert(tex, img.clone());
         Some(img)
     };
-    // the meshes, grouped by material
+
     let mut groups: HashMap<usize, Part3d> = HashMap::new();
     let mut group_order: Vec<usize> = Vec::new();
     for n in nodes.iter() {

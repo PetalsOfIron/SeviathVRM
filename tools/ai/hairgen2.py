@@ -1,7 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Hair, second version: a scalp cap that follows the real head up to a hairline, a curtain of hair that follows the head and then the back and the
-# shoulders (pointed locks cut by transparency, chains of spring bones so it sways), and a fringe over the forehead. The colour, the length and the
-# fullness come from the picture and the words.
 import re
 
 import cv2
@@ -10,22 +7,17 @@ import numpy as np
 import extrasgen
 import hairgen as hg
 
-
 def smooth(a, b, x):
     t = np.clip((x - a) / (b - a), 0.0, 1.0)
     return t * t * (3 - 2 * t)
 
-
 def hairline_y(phi, eye_y, neck_y):
-    """The height of the edge of the scalp cap at an angle round the head (0 is the front, pi the back)."""
     a = np.abs(phi)
     xs = np.array([0.0, np.radians(50), np.radians(80), np.radians(110), np.pi])
     ys = np.array([eye_y + 0.085, eye_y + 0.078, eye_y + 0.05, eye_y - 0.005, neck_y + 0.05])
     return np.interp(a, xs, ys)
 
-
 def cap_texture(color, size=(1024, 1024)):
-    """The scalp: strands run down from the crown, a light ring round the head and a darker crown."""
     w, h = size
     c = np.array(color[::-1], np.float32)
     v = np.linspace(0, 1, h)[:, None]
@@ -35,15 +27,10 @@ def cap_texture(color, size=(1024, 1024)):
     img = c[None, None, :] * (base * streak)[:, :, None]
     return np.dstack([np.clip(img, 0, 255).astype(np.uint8), np.full((h, w), 255, np.uint8)])
 
-
 N_VARIANTS = 8
 VAR_W, VAR_H = 512, 1024
 
-
 def lock_atlas(color, seed=7):
-    """The textures of single locks side by side (N_VARIANTS of them, each VAR_W wide): a dark root, a wavy light band near the top, flowing streaks,
-    a few bright strands, soft dark edges, and a pointed end that is cut by transparency. The ends differ (one point, two points, three, a thin
-    lock), and so do the light and the streaks, so the hair does not look like one pattern repeated. Every strip of hair maps one whole lock."""
     rng = np.random.default_rng(seed)
     c = np.array(color[::-1], np.float32)
     w, h = VAR_W, VAR_H
@@ -53,18 +40,18 @@ def lock_atlas(color, seed=7):
     tone = [0.86, 1.0, 1.12, 0.94, 1.06, 0.9, 1.0, 1.1]
     for i in range(N_VARIANTS):
         kind = i % 4
-        if kind == 0:  # one point
+        if kind == 0:
             hw = np.where(v < 0.6, 0.5, 0.5 * np.clip((1 - v) / 0.4, 0, 1) ** 0.9)
             inside = np.abs(u - 0.5) <= np.broadcast_to(hw, (h, w))
-        elif kind == 1:  # two points, one longer
+        elif kind == 1:
             def lobe(cu, ln, wd):
                 return np.abs(u - cu) <= wd * np.where(v < ln - 0.4, 1.0, np.clip((ln - v) / 0.4, 0, 1) ** 0.9)
             inside = lobe(0.27, 0.99, 0.27) | lobe(0.74, 0.82, 0.26)
-        elif kind == 2:  # a wide lock with three points
+        elif kind == 2:
             def lobe3(cu, ln, wd):
                 return np.abs(u - cu) <= wd * np.where(v < ln - 0.35, 1.0, np.clip((ln - v) / 0.35, 0, 1) ** 0.9)
             inside = lobe3(0.17, 0.78, 0.17) | lobe3(0.5, 0.99, 0.17) | lobe3(0.83, 0.86, 0.17)
-        else:  # a thin lock
+        else:
             hw = np.where(v < 0.78, 0.30, 0.30 * np.clip((1 - v) / 0.22, 0, 1) ** 0.8)
             inside = np.abs(u - 0.5) <= np.broadcast_to(hw, (h, w))
         wob = 0.025 * np.sin(u * 9 + i)
@@ -85,15 +72,10 @@ def lock_atlas(color, seed=7):
         out[:, i * w:(i + 1) * w, 3] = alpha
     return out
 
-
 def variant_u(i):
-    """The two u values (left and right) of a lock variant, with a hair of margin so the next one does not bleed in."""
     return (i / N_VARIANTS + 0.0015, (i + 1) / N_VARIANTS - 0.0015)
 
-
 def style_cap(base, color):
-    """The cap of the plain VRoid body (the back of the skull is this mesh) is kept: its picture is repainted in the hair colour with a darker crown,
-    a light ring round the head and streaks that run down; the spiky outline of the original picture (its see-through part) stays."""
     g, d = base.g, base.g.doc
     props = d["extensions"]["VRM"]["materialProperties"]
     mp = next((m for m in props if "HairBack" in m.get("name", "")), None)
@@ -124,9 +106,7 @@ def style_cap(base, color):
     mp["vectorProperties"]["_OutlineColor"] = [0.27, 0.09, 0.13, 1]
     return True
 
-
 def cap_edge(base, surf):
-    """The height of the lower edge of the base hair cap at every angle round the head (0 front, pi back): the rest of the hair starts under it."""
     g, d = base.g, base.g.doc
     prim = next(p for p in d["meshes"][1]["primitives"] if d["materials"][p["material"]]["name"].startswith("N00_000_00_HairBack"))
     P = g.read(prim["attributes"]["POSITION"]).astype(np.float64)
@@ -148,9 +128,7 @@ def cap_edge(base, surf):
     xs, vals = bins[pos].astype(float), ys[pos]
     return lambda a: float(np.interp(abs(np.degrees(a)), xs, vals))
 
-
 def puff_layer(base, rgba):
-    """A second cap a little above the first (more at the top of the head): the hair has volume, not a skin of paint on the skull."""
     g, d = base.g, base.g.doc
     prim = next(p for p in d["meshes"][1]["primitives"] if d["materials"][p["material"]]["name"].startswith("N00_000_00_HairBack"))
     P = g.read(prim["attributes"]["POSITION"]).astype(np.float64)
@@ -165,13 +143,12 @@ def puff_layer(base, rgba):
     top = float(P[used, 1].max())
     low = float(P[used, 1].min())
     up = np.clip((P[used, 1] - low) / max(top - low, 1e-3), 0, 1)
-    lift = 0.012 + 0.024 * up ** 1.5  # up to about three centimetres at the crown
+    lift = 0.012 + 0.024 * up ** 1.5
     V = P[used] + N[used] * lift[:, None]
     joint_nodes = d["skins"][1]["joints"]
     JN = np.vectorize(lambda j: joint_nodes[int(j)])(JO[used])
     import extrasgen
     extrasgen.emit(base, "HairPuff", V, N[used], UVs[used], JN, WE[used], remap[T], rgba, [], cull=False)
-
 
 def add_hair(base, pic, prm, opts):
     g, d = base.g, base.g.doc
@@ -186,7 +163,7 @@ def add_hair(base, pic, prm, opts):
             words = ln
             break
     measured = hm["length"]
-    # the words win when there are any; otherwise the picture (and never a bald-looking nothing for a character that plainly has hair)
+
     length = float(np.clip(opts.get("hair_length", words if words is not None else max(measured, 0.18)), 0.0, 1.1))
     full = float(np.clip(opts.get("hair_fullness", hm["fullness"]), 0.6, 1.8))
     color = pic.colors.get("hair") or [90, 70, 60]
@@ -203,8 +180,6 @@ def add_hair(base, pic, prm, opts):
     style_cap(base, color)
     edge = cap_edge(base, surf)
 
-    # ----- hair from the crown: every strip starts at the top of the head, follows the skull over the top and down (the bangs end at the brows, the
-    # strips beside the face frame it, the sides drape back behind the ear and shoulder, the back falls long), so the whole head is covered.
     def ellipse_axes(y, phi, extra):
         t = np.clip((min(max(y, chin_y), top) - c[1]) / max(top - c[1], 1e-3), -1, 1)
         e = np.sqrt(max(1 - t * t, 0.12))
@@ -226,7 +201,7 @@ def add_hair(base, pic, prm, opts):
     def strip_points(phi, y_end, extra, wave, phase, drift):
         ax_x, ax_z, ax_y = rx + 0.013 + extra, rz + 0.013 + extra, ry_head + 0.012 + extra
         sp, cp = np.sin(phi), np.cos(phi)
-        on_skull = y_end >= c[1]  # a short strip (the bangs) never leaves the skull
+        on_skull = y_end >= c[1]
         theta_max = float(np.arccos(np.clip((y_end - c[1]) / ax_y, -1, 1))) if on_skull else np.pi / 2
         n_arc = K if on_skull else 6
         pts = np.zeros((K + 1, 3))

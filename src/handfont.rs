@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A font made from your own drawings. You draw a shape for every key you pick (any style: gothic,
-// tattoo script, symbols), the app never has to "read" the letters. Each drawing is turned into clean
-// outlines and written as a real TrueType font file (.ttf), kept in the project or saved for other programs.
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -10,29 +6,27 @@ use serde::{Deserialize, Serialize};
 
 use crate::trace::{self, TraceMode, TraceOptions};
 
-/// The drawing cell, in pad pixels.
 pub const CELL_W: f32 = 320.0;
 pub const CELL_H: f32 = 400.0;
-/// Where the baseline is in the cell (pixels from the top).
+
 pub const BASE: f32 = 288.0;
-/// Font units per pad pixel (the em is 1000 units tall, the cell is 400 px).
+
 pub const K: f32 = 2.5;
 const ASCENT: i16 = 720;
 const DESCENT: i16 = -280;
-/// Space on each side of a letter, units.
+
 const BEARING: f32 = 40.0;
 const SPACE_ADVANCE: u16 = 350;
 
-/// One drawn line: x, y, pressure 0..1, in cell pixels.
 pub type Line = Vec<[f32; 3]>;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HandFont {
     pub name: String,
-    /// Line width at full pressure, in cell pixels.
+
     pub width: f32,
-    /// Letters you did not draw in small form use the capital (and the other way round).
+
     pub caps_for_small: bool,
     pub glyphs: BTreeMap<char, Vec<Line>>,
 }
@@ -53,7 +47,7 @@ pub const GROUPS: [(&str, &str); 6] = [
 ];
 
 impl HandFont {
-    /// Keep numbers sane (the file may come from outside).
+
     pub fn sanitized(mut self) -> Self {
         self.name = self.name.chars().filter(|c| !c.is_control()).take(40).collect();
         if self.name.trim().is_empty() {
@@ -77,7 +71,6 @@ impl HandFont {
         self
     }
 
-    /// The drawing used for a character, with the capital / small fallback.
     pub fn glyph_for(&self, c: char) -> Option<&Vec<Line>> {
         let has = |c: char| self.glyphs.get(&c).filter(|g| !g.is_empty());
         has(c).or_else(|| {
@@ -89,8 +82,6 @@ impl HandFont {
         })
     }
 }
-
-// ---------- kept on this computer (the work in progress) ----------
 
 fn draft_path() -> PathBuf {
     if cfg!(test) {
@@ -120,9 +111,6 @@ pub fn save_draft(f: &HandFont) {
     }
 }
 
-// ---------- from lines to outlines ----------
-
-/// The drawing as a black-and-white picture, 1 pixel = 1 font unit.
 fn rasterize(lines: &[Line], width: f32) -> (Vec<u8>, usize, usize) {
     let (w, h) = ((CELL_W * K) as usize, (CELL_H * K) as usize);
     let mut m = vec![0u8; w * h];
@@ -177,7 +165,7 @@ fn inside_ring(r: &[[f32; 2]], x: f32, y: f32) -> bool {
 }
 
 fn rdp(pts: &[[f32; 2]], eps: f32, out: &mut Vec<[f32; 2]>) {
-    // keeps the first point, drops the last (it is added by the next piece)
+
     if pts.len() < 3 {
         out.push(pts[0]);
         return;
@@ -214,8 +202,6 @@ fn simplify_ring(r: &[[f32; 2]], eps: f32) -> Vec<[f32; 2]> {
     out
 }
 
-/// Clean outlines of a drawing, in font units (x right from the cell's left edge, y up from the baseline).
-/// Outer outlines go clockwise and holes counter-clockwise, as TrueType wants.
 pub fn outlines(lines: &[Line], width: f32) -> Vec<Vec<[f32; 2]>> {
     let (mask, w, h) = rasterize(lines, width);
     if mask.iter().all(|v| *v == 0) {
@@ -242,7 +228,7 @@ pub fn outlines(lines: &[Line], width: f32) -> Vec<Vec<[f32; 2]>> {
         .collect();
     for (r, d) in rings.iter_mut().zip(depth) {
         let outer = d % 2 == 0;
-        // y points up here: a clockwise ring has a negative area
+
         if (signed_area(r) < 0.0) != outer {
             r.reverse();
         }
@@ -250,12 +236,9 @@ pub fn outlines(lines: &[Line], width: f32) -> Vec<Vec<[f32; 2]>> {
     rings
 }
 
-
-/// Clean lines from a drawing on the canvas (unmultiplied RGBA pixels): they are traced like lineart,
-/// then scaled to fit the cell and set on the baseline.
 pub fn lines_from_pixels(rgba: &[u8], w: usize, h: usize) -> Vec<Line> {
     let o = TraceOptions { mode: TraceMode::Lines, threshold: 0.45, smooth: 0.5, detail: 12, min_length: 6.0, keep_width: true, single_color: [0, 0, 0], ..TraceOptions::default() };
-    // very big pictures are traced at a smaller size
+
     let (rgba, w, h, back) = if w.max(h) > 1600 {
         let k = 1600.0 / w.max(h) as f32;
         let (nw, nh) = (((w as f32 * k) as u32).max(3), ((h as f32 * k) as u32).max(3));
@@ -278,7 +261,7 @@ pub fn lines_from_pixels(rgba: &[u8], w: usize, h: usize) -> Vec<Line> {
     if x1 <= x0 && y1 <= y0 {
         return Vec::new();
     }
-    // fits in 280 x 240 pixels, standing on the baseline
+
     let k = (280.0 / (x1 - x0).max(1.0)).min(240.0 / (y1 - y0).max(1.0));
     for p in lines.iter_mut().flatten() {
         p[0] = 20.0 + (p[0] - x0) * k;
@@ -286,8 +269,6 @@ pub fn lines_from_pixels(rgba: &[u8], w: usize, h: usize) -> Vec<Line> {
     }
     lines
 }
-
-// ---------- writing the font file ----------
 
 struct Glyph {
     contours: Vec<Vec<[i16; 2]>>,
@@ -350,9 +331,9 @@ fn glyf_bytes(g: &Glyph) -> Vec<u8> {
         end += c.len() as i32;
         u16b(&mut v, end as u16);
     }
-    u16b(&mut v, 0); // no instructions
+    u16b(&mut v, 0);
     let n: usize = g.contours.iter().map(Vec::len).sum();
-    v.extend(std::iter::repeat_n(0x01u8, n)); // on the curve, x and y as 16-bit changes
+    v.extend(std::iter::repeat_n(0x01u8, n));
     let mut prev = 0i32;
     for p in g.contours.iter().flatten() {
         i16b(&mut v, (p[0] as i32 - prev) as i16);
@@ -373,9 +354,8 @@ fn utf16(s: &str) -> Vec<u8> {
     s.encode_utf16().flat_map(|u| u.to_be_bytes()).collect()
 }
 
-/// The font as a .ttf file. Only the keys you drew are in it (plus the space).
 pub fn build_ttf(f: &HandFont) -> Result<Vec<u8>, String> {
-    // every key that has a drawing (or a capital / small stand-in)
+
     let mut keys: Vec<char> = f.glyphs.keys().copied().collect();
     if f.caps_for_small {
         for c in f.glyphs.keys().copied().collect::<Vec<_>>() {
@@ -393,13 +373,13 @@ pub fn build_ttf(f: &HandFont) -> Result<Vec<u8>, String> {
         return Err("Draw at least one letter first.".into());
     }
     let mut glyphs: Vec<Glyph> = Vec::new();
-    // 0: the box shown for a missing letter
+
     let nd = |a: [i16; 2], b: [i16; 2]| vec![a, [a[0], b[1]], b, [b[0], a[1]]];
     let outer = nd([60, 0], [440, 700]);
     let mut inner = nd([110, 50], [390, 650]);
     inner.reverse();
     glyphs.push(Glyph { contours: vec![outer, inner], advance: 500, lsb: 60, bbox: [60, 0, 440, 700] });
-    // 1: the space
+
     glyphs.push(Glyph { contours: Vec::new(), advance: SPACE_ADVANCE, lsb: 0, bbox: [0; 4] });
     let mut map: Vec<(u16, u16)> = vec![(0x20, 1)];
     for c in &keys {
@@ -440,18 +420,18 @@ pub fn build_ttf(f: &HandFont) -> Result<Vec<u8>, String> {
     let mut head = Vec::new();
     u32b(&mut head, 0x0001_0000);
     u32b(&mut head, 0x0001_0000);
-    u32b(&mut head, 0); // checkSumAdjustment, set below
+    u32b(&mut head, 0);
     u32b(&mut head, 0x5F0F_3CF5);
     u16b(&mut head, 0x0003);
     u16b(&mut head, 1000);
-    head.extend([0u8; 16]); // created, modified
+    head.extend([0u8; 16]);
     for v in [xmin, ymin, xmax, ymax] {
         i16b(&mut head, v);
     }
     u16b(&mut head, 0);
     u16b(&mut head, 8);
     i16b(&mut head, 2);
-    i16b(&mut head, 1); // long loca
+    i16b(&mut head, 1);
     i16b(&mut head, 0);
 
     let mut hhea = Vec::new();
@@ -510,8 +490,7 @@ pub fn build_ttf(f: &HandFont) -> Result<Vec<u8>, String> {
     u16b(&mut os2, 0x20);
     u16b(&mut os2, 1);
 
-    // cmap, format 4: runs of keys that follow each other with glyphs that follow each other
-    let mut segs: Vec<(u16, u16, u16)> = Vec::new(); // start, end, first glyph
+    let mut segs: Vec<(u16, u16, u16)> = Vec::new();
     for (c, g) in &map {
         match segs.last_mut() {
             Some(s) if s.1 + 1 == *c && s.2 + (s.1 - s.0) + 1 == *g => s.1 = *c,
@@ -639,7 +618,6 @@ pub fn build_ttf(f: &HandFont) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
-    /// A ring (an O), a plain stroke (an I) and a gothic-looking zigzag.
     fn sample() -> HandFont {
         let ring: Line = (0..=40).map(|i| {
             let a = i as f32 / 40.0 * std::f32::consts::TAU;
@@ -665,7 +643,7 @@ mod tests {
         assert!(areas.iter().any(|a| *a < 0.0) && areas.iter().any(|a| *a > 0.0), "opposite directions: {areas:?}");
         assert_eq!(outlines(&f.glyphs[&'I'], f.width).len(), 1);
         assert!(outlines(&[], 14.0).is_empty());
-        // the bar is as tall as it was drawn: from 90 to 288 px = 495 units above the baseline
+
         let r = &outlines(&f.glyphs[&'I'], f.width)[0];
         let top = r.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
         assert!(top > 480.0 && top < 560.0, "top {top}");
@@ -746,7 +724,7 @@ mod tests {
 
     #[test]
     fn a_drawing_on_the_canvas_becomes_clean_lines_in_the_cell() {
-        // a fat slanted bar in a big picture
+
         let (w, h) = (500usize, 400usize);
         let px: Vec<u8> = (0..w * h).flat_map(|i| {
             let (x, y) = ((i % w) as f32, (i / w) as f32);

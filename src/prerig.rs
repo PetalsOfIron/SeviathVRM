@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The pre-rig improver: looks for things in the drawing that go wrong when a part is deformed (stray pixels,
-// tiny holes, nearly invisible pixels, light or dark fringes on the edge) and can fix them, one place at a time.
-// Nothing here changes a layer by itself: `detect` only looks, `apply` is called when you press Fix.
-
 use std::sync::Arc;
 
 use eframe::egui::Color32;
@@ -13,15 +9,15 @@ use crate::files::layer_bounds;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
-    /// A small separate speck of paint.
+
     Stray,
-    /// A small see-through hole inside paint.
+
     Hole,
-    /// Pixels that are nearly see-through (you can't see them, but they are there).
+
     Ghost,
-    /// The edge is lighter than the paint next to it.
+
     LightFringe,
-    /// The edge is darker than the paint next to it.
+
     DarkFringe,
 }
 
@@ -47,16 +43,15 @@ impl Kind {
     }
 }
 
-/// How hard it looks. 0 = only the obvious, 1 = also small details (freckles, specks).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Sens {
-    /// Alpha up to this counts as "nearly invisible".
+
     pub ghost: u8,
-    /// Separate pieces up to this many pixels are stray.
+
     pub speck: usize,
-    /// Holes up to this many pixels are holes to fill.
+
     pub hole: usize,
-    /// How much lighter or darker (0..255 brightness) an edge pixel has to be to count as a fringe.
+
     pub fringe: f32,
 }
 
@@ -71,14 +66,14 @@ impl Sens {
 pub struct Problem {
     pub layer: LayerId,
     pub kind: Kind,
-    /// The pixels (page coordinates).
+
     pub px: Vec<(i32, i32)>,
-    /// A box around where to look (x0, y0, x1, y1).
+
     pub focus: (i32, i32, i32, i32),
 }
 
 impl Problem {
-    /// Same place, same kind: used to remember what you chose to ignore.
+
     pub fn key(&self) -> (LayerId, Kind, i32, i32) {
         (self.layer, self.kind, self.focus.0, self.focus.1)
     }
@@ -99,14 +94,13 @@ fn px_set(l: &mut Layer, x: i32, y: i32, c: Color32) {
     Arc::make_mut(tile)[(y.rem_euclid(t) * t + x.rem_euclid(t)) as usize] = c;
 }
 
-/// A layer's alpha and color over its bounding box (with a margin of 2).
 struct Plane {
     x0: i32,
     y0: i32,
     w: usize,
     h: usize,
     a: Vec<u8>,
-    /// not premultiplied
+
     rgb: Vec<[u8; 3]>,
 }
 
@@ -134,7 +128,6 @@ impl Plane {
         y * self.w + x
     }
 
-    /// Pieces of pixels where `mask` is true (4-connected): (pixel indices).
     fn pieces(&self, mask: &[bool]) -> Vec<Vec<usize>> {
         let mut seen = vec![false; self.w * self.h];
         let mut out = Vec::new();
@@ -189,7 +182,6 @@ fn focus_of(px: &[(i32, i32)]) -> (i32, i32, i32, i32) {
     (x0, y0, x1, y1)
 }
 
-/// Of a big crowd of pixels, the 64 x 64 square holding the most of them (where to look first).
 fn densest(px: &[(i32, i32)]) -> Vec<(i32, i32)> {
     use std::collections::HashMap;
     let mut cells: HashMap<(i32, i32), Vec<(i32, i32)>> = HashMap::new();
@@ -199,14 +191,12 @@ fn densest(px: &[(i32, i32)]) -> Vec<(i32, i32)> {
     cells.into_values().max_by_key(|v| v.len()).unwrap_or_default()
 }
 
-/// Look at one layer. Specks and holes are found one by one; ghost pixels and fringes once per layer.
 pub fn detect_layer(l: &Layer, doc_w: u32, doc_h: u32, s: Sens) -> Vec<Problem> {
     let Some(pl) = Plane::of(l, doc_w, doc_h) else { return Vec::new() };
     let mut out = Vec::new();
     let n = pl.w * pl.h;
     let fg: Vec<bool> = pl.a.iter().map(|a| *a > s.ghost).collect();
 
-    // stray pieces: small ones that are not the biggest piece
     let pieces = pl.pieces(&fg);
     if pieces.len() > 1 {
         let biggest = pieces.iter().enumerate().max_by_key(|(_, p)| p.len()).map(|(i, _)| i).unwrap_or(0);
@@ -218,7 +208,6 @@ pub fn detect_layer(l: &Layer, doc_w: u32, doc_h: u32, s: Sens) -> Vec<Problem> 
         }
     }
 
-    // holes: see-through pieces that don't reach the outside
     let bg: Vec<bool> = fg.iter().map(|f| !*f).collect();
     for p in pl.pieces(&bg) {
         let touches_edge = p.iter().any(|q| {
@@ -226,20 +215,18 @@ pub fn detect_layer(l: &Layer, doc_w: u32, doc_h: u32, s: Sens) -> Vec<Problem> 
             x == 0 || y == 0 || x + 1 == pl.w || y + 1 == pl.h
         });
         if !touches_edge && p.len() <= s.hole {
-            // only a hole when it is really inside paint: not a gap between two separate pieces
+
             let px: Vec<(i32, i32)> = p.iter().map(|q| pl.page(*q)).collect();
             out.push(Problem { layer: l.id, kind: Kind::Hole, focus: focus_of(&px), px });
         }
     }
 
-    // nearly invisible pixels
     let ghosts: Vec<(i32, i32)> = (0..n).filter(|p| pl.a[*p] > 0 && pl.a[*p] <= s.ghost).map(|p| pl.page(p)).collect();
     if ghosts.len() >= 12 {
         let focus = focus_of(&densest(&ghosts));
         out.push(Problem { layer: l.id, kind: Kind::Ghost, px: ghosts, focus });
     }
 
-    // fringes: partly see-through edge pixels whose color is far from the solid paint next to them
     let (mut light, mut dark) = (Vec::new(), Vec::new());
     for y in 1..pl.h - 1 {
         for x in 1..pl.w - 1 {
@@ -280,15 +267,13 @@ pub fn detect_layer(l: &Layer, doc_w: u32, doc_h: u32, s: Sens) -> Vec<Problem> 
     out
 }
 
-/// Look at every given layer (in parallel).
 pub fn detect(layers: &[Layer], ids: &[LayerId], doc_w: u32, doc_h: u32, s: Sens) -> Vec<Problem> {
     let mut v: Vec<Problem> = layers.par_iter().filter(|l| ids.contains(&l.id)).flat_map(|l| detect_layer(l, doc_w, doc_h, s)).collect();
-    // in the order of the layer list, then the kind
+
     v.sort_by_key(|p| (layers.iter().position(|l| l.id == p.layer).unwrap_or(usize::MAX), p.kind as u8, p.focus.1, p.focus.0));
     v
 }
 
-/// Fix one problem on its layer. Returns how many pixels were changed.
 pub fn apply(l: &mut Layer, p: &Problem) -> usize {
     let mut n = 0;
     match p.kind {
@@ -301,7 +286,7 @@ pub fn apply(l: &mut Layer, p: &Problem) -> usize {
             }
         }
         Kind::Hole => {
-            // the average color of the paint around the hole, fully solid
+
             let inside: std::collections::HashSet<(i32, i32)> = p.px.iter().copied().collect();
             let (mut sum, mut cnt) = ([0f32; 3], 0f32);
             for (x, y) in &p.px {
@@ -369,8 +354,6 @@ mod tests {
         px_set(l, x, y, c);
     }
 
-    /// A red disc (radius 40) at (100,100) with: a stray 2x2 speck, a bigger 10x10 blob, a 2x2 hole,
-    /// ghost pixels, and a white fringe on the edge.
     fn sample() -> (Document, LayerId) {
         let mut d = Document::new(400, 300);
         let mut l = d.new_layer("Eye", LayerKind::Raster);
@@ -382,16 +365,16 @@ mod tests {
                 if r <= 40.0 {
                     put(&mut l, x, y, red);
                 } else if r <= 41.5 {
-                    // a white fringe: half see-through white pixels
+
                     put(&mut l, x, y, Color32::from_rgba_unmultiplied(255, 255, 255, 120));
                 }
             }
         }
-        // a 2x2 hole in the middle
+
         for (x, y) in [(100, 100), (101, 100), (100, 101), (101, 101)] {
             put(&mut l, x, y, Color32::TRANSPARENT);
         }
-        // a stray speck and a bigger blob apart from the disc
+
         for (x, y) in [(300, 50), (301, 50), (300, 51), (301, 51)] {
             put(&mut l, x, y, red);
         }
@@ -400,7 +383,7 @@ mod tests {
                 put(&mut l, x, y, red);
             }
         }
-        // ghost pixels: alpha 3, 20 of them
+
         for i in 0..20 {
             put(&mut l, 200 + i, 250, Color32::from_rgba_unmultiplied(10, 10, 10, 3));
         }
@@ -422,7 +405,7 @@ mod tests {
         assert!(k.contains(&Kind::Ghost));
         assert!(k.contains(&Kind::LightFringe), "{k:?}");
         assert!(!k.contains(&Kind::DarkFringe));
-        // the 2x2 speck is stray; the 10x10 blob (100 px) is too at this sensitivity
+
         let strays: Vec<&Problem> = found.iter().filter(|p| p.kind == Kind::Stray).collect();
         assert!(strays.iter().any(|p| p.px.len() == 4), "{:?}", strays.iter().map(|p| p.px.len()).collect::<Vec<_>>());
         let hole = found.iter().find(|p| p.kind == Kind::Hole).unwrap();
@@ -438,7 +421,7 @@ mod tests {
         let strays = |v: &[Problem]| v.iter().filter(|p| p.kind == Kind::Stray).count();
         assert_eq!(strays(&low), 1, "only the 2x2 speck at the lowest setting");
         assert_eq!(strays(&high), 2, "the 10x10 blob too at the highest");
-        // freckles are safe at low sensitivity: a 6x6 freckle is not touched
+
         let mut l = d.layers[0].clone();
         for y in 20..26 {
             for x in 20..26 {
@@ -456,21 +439,21 @@ mod tests {
         let found = detect_layer(&l, d.w, d.h, Sens::from_slider(0.4));
         let red = Color32::from_rgb(200, 40, 40);
         let find = |k: Kind| found.iter().find(|p| p.kind == k).unwrap().clone();
-        // hole: filled with the red around it, solid
+
         assert_eq!(apply(&mut l, &find(Kind::Hole)), 4);
         let c = px_get(&l, 100, 100);
         assert_eq!(c.a(), 255);
         assert!((c.r() as i32 - red.r() as i32).abs() < 3 && (c.g() as i32 - red.g() as i32).abs() < 3);
-        // ghost: gone
+
         assert!(px_get(&l, 205, 250).a() != 0);
         apply(&mut l, &find(Kind::Ghost));
         assert_eq!(px_get(&l, 205, 250).a(), 0);
-        // stray 2x2: removed, the blob remains
+
         let speck = found.iter().find(|p| p.kind == Kind::Stray && p.px.len() == 4).unwrap();
         apply(&mut l, speck);
         assert_eq!(px_get(&l, 300, 50).a(), 0);
         assert_eq!(px_get(&l, 305, 205).a(), 255, "a bigger piece is not touched unless it was found");
-        // fringe: same see-through amount, but the color is the red of the paint now
+
         let edge = (100 + 41, 100);
         let before = px_get(&l, edge.0, edge.1);
         assert!(before.a() > 0 && before.a() < 255);
@@ -479,9 +462,9 @@ mod tests {
         assert_eq!(after.a(), before.a());
         let u = after.to_srgba_unmultiplied();
         assert!(u[0] > 150 && u[1] < 90, "red now: {u:?}");
-        // the paint itself did not move
+
         assert_eq!(px_get(&l, 70, 100), red);
-        // looking again finds none of the fixed things
+
         let again = detect_layer(&l, d.w, d.h, Sens::from_slider(0.4));
         assert!(!kinds(&again).contains(&Kind::Hole) && !kinds(&again).contains(&Kind::Ghost) && !kinds(&again).contains(&Kind::LightFringe), "{:?}", kinds(&again));
     }
@@ -502,7 +485,7 @@ mod tests {
         for (k, t) in snapshot {
             assert!(Arc::ptr_eq(&t, &d.layers[0].tiles[&k]), "looking never touches the pixels");
         }
-        // an empty layer is fine too
+
         let e = d.new_layer("Empty", LayerKind::Raster);
         assert!(detect_layer(&e, d.w, d.h, Sens::from_slider(0.5)).is_empty());
     }
@@ -519,7 +502,7 @@ mod tests {
                 put(&mut l, x, y, Color32::from_rgb(200, 40, 40));
             }
         }
-        // the gap (x 40..44) is open at the top and bottom
+
         let found = detect_layer(&l, d.w, d.h, Sens::from_slider(1.0));
         assert!(!kinds(&found).contains(&Kind::Hole), "{:?}", kinds(&found));
     }

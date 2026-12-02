@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Stream tab: the face from a phone, a program or the camera moves the character live. Tracking sources are switched on here (any mix;
-// the first that is sending wins, then the next), a mapping says which input moves which slider, the character blinks and breathes by
-// itself when nothing tracks the face, and the model goes out to other programs: a window with a see-through background, and a
-// browser source for OBS.
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Color32, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 
@@ -19,7 +14,7 @@ const FRESH: std::time::Duration = std::time::Duration::from_millis(600);
 
 pub struct SourceSlot {
     pub label: &'static str,
-    /// None is the camera program of the app (it sends to its own port).
+
     pub protocol: Option<Protocol>,
     pub port: u16,
     pub enabled: bool,
@@ -32,10 +27,10 @@ pub struct SourceSlot {
 pub struct StreamUi {
     pub sources: Vec<SourceSlot>,
     pub state: TrackState,
-    /// The inputs as they are now, for the meters.
+
     pub inputs: Vec<(&'static str, f32)>,
     pub tracked: bool,
-    /// When the face was lost (seconds of the clock), if a tracker is on and sends nothing: the part named tracking_lost of the animation plays from then.
+
     pub lost_since: Option<f64>,
     pub server: Option<BrowserSource>,
     pub server_port: u16,
@@ -48,37 +43,37 @@ pub struct StreamUi {
     pub add_param: Option<Id>,
     pub add_input: usize,
     pub bg: u8,
-    /// The second virtual camera (Unity Capture): the sender while it is on, and how it is set.
+
     pub ucap: Option<crate::vcam::Sender>,
     pub ucap_upside: bool,
     pub ucap_alpha: bool,
     pub ucap_last: f64,
     pub ucap_status: String,
     pub ucap_registered: Option<bool>,
-    /// The background of the Stream tab when it is a colour of your own (bg 4).
+
     pub bg_color: Color32,
-    /// Where keys, pad buttons and MIDI notes come from, and which expressions are on.
+
     pub hub: Option<crate::hotkeys::Hub>,
     pub expr: crate::expressions::ExprState,
     pub new_expr: String,
     pub hk_action: u8,
     pub hk_expr: String,
     pub hk_input: Option<crate::hotkeys::Input>,
-    /// Emotes: cut to the face, and which sizes.
+
     pub emote_face: bool,
     pub emote_sizes: [bool; 5],
-    /// The test of how the model looks to viewers: the side of the picture, how hard it is squeezed (0 to 2), the result and its size.
+
     pub test_side: u32,
     pub test_quality: u8,
     pub test_pic: Option<(egui::TextureHandle, usize)>,
-    /// OBS Studio remote control: where it is, the connection, and the scene a new hotkey would switch to.
+
     pub obs: Option<crate::obs::Obs>,
-    /// A clip being recorded of the model: the video, its size, the time of the last picture and how many there are.
+
     pub rec: Option<(crate::recorder::Writer, (u32, u32), f64, u64)>,
     pub rec_path: std::path::PathBuf,
     pub link_port: u16,
     pub link_on: bool,
-    /// Sending the face and expressions to VRChat over OSC.
+
     pub vrc: Option<crate::vrchat::VrChat>,
     pub vrc_host: String,
     pub vrc_port: u16,
@@ -86,10 +81,10 @@ pub struct StreamUi {
     pub obs_port: u16,
     pub obs_password: String,
     pub hk_scene: String,
-    /// Where OBS Studio is on this computer (looked for when the panel is first shown), and what the last step of the set up said.
+
     pub obs_exe: Option<Option<std::path::PathBuf>>,
     pub vcam_message: Option<String>,
-    /// Looking for OBS being open, connecting to it by itself when it is (with what its own settings say), and how it is going.
+
     pub obs_watch: Option<crate::obs::Watcher>,
     pub obs_auto: bool,
     obs_tries: u32,
@@ -155,7 +150,7 @@ impl Default for StreamUi {
             obs_exe: None,
             vcam_message: None,
             obs_watch: None,
-            // the tests must not reach for an OBS that happens to be open on the computer
+
             obs_auto: !cfg!(test),
             obs_tries: 0,
             obs_last_try: 0.0,
@@ -204,11 +199,10 @@ impl SeviathApp {
         }
     }
 
-    /// Read the sources, work out the inputs, and move the sliders.
     fn stream_drive(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         let dt = ctx.input(|i| i.unstable_dt).clamp(0.001, 0.1);
-        // a camera program that stopped by itself
+
         for s in &mut self.rigs.stream.sources {
             if let Some(c) = s.child.as_mut() {
                 if let Ok(Some(_)) = c.try_wait() {
@@ -222,7 +216,7 @@ impl SeviathApp {
         let frame = self.rigs.stream.sources.iter().filter(|s| s.enabled).find_map(|s| s.rx.as_ref().and_then(|r| r.latest(FRESH)));
         self.rigs.stream.tracked = frame.is_some();
         let mut ch = frame.as_ref().map(channels).unwrap_or_default();
-        // sticks, triggers and knobs of the pads and MIDI devices are inputs too
+
         let device_axes = self.rigs.stream.hub.as_ref().map(|h| h.axis_values()).unwrap_or_default();
         for (name, v) in &device_axes {
             ch.insert(crate::track::intern(name), *v);
@@ -235,12 +229,12 @@ impl SeviathApp {
         });
         let mut state = std::mem::take(&mut self.rigs.stream.state);
         state.fill_in(&mut ch, map, now, mouse);
-        // what the expressions did last frame is taken off before the face sets the sliders again
+
         self.rigs.stream.expr.undo(&mut self.rigs.values);
         if !map.maps.is_empty() {
             state.apply(map, &ch, &rig, &mut self.rigs.values, dt);
         }
-        // a tracker is on but the face is gone for a second: the part of the animation named tracking_lost plays, as the model was built to
+
         let tracker_on = self.rigs.stream.sources.iter().any(|s| s.enabled);
         if tracker_on && !self.rigs.stream.tracked {
             let since = *self.rigs.stream.lost_since.get_or_insert(now);
@@ -258,7 +252,7 @@ impl SeviathApp {
             self.rigs.stream.lost_since = None;
         }
         self.rigs.stream.state = state;
-        // keys, pad buttons and MIDI notes switch expressions
+
         let events = match self.rigs.stream.hub.as_mut() {
             Some(h) => h.poll(&rig.hotkeys),
             None => Vec::new(),
@@ -313,14 +307,13 @@ impl SeviathApp {
         let mut inputs: Vec<(&'static str, f32)> = CHANNELS.iter().filter_map(|c| ch.get(c.0).map(|v| (c.0, *v))).collect();
         inputs.truncate(40);
         self.rigs.stream.inputs = inputs;
-        // the face moves all the time while a source sends
+
         let any_on = self.rigs.stream.sources.iter().any(|s| s.enabled) || rig.tracking.auto_blink || rig.tracking.breathing || rig.tracking.look_at_mouse;
         if any_on {
             ctx.request_repaint();
         }
     }
 
-    /// Notice OBS being open, and connect to it by itself with what its own WebSocket settings say (while Connect by itself is on).
     fn stream_obs_watch(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         if self.rigs.stream.obs_watch.is_none() {
@@ -332,10 +325,10 @@ impl SeviathApp {
             st.obs_was_running = running;
             st.obs_tries = 0;
             if !running {
-                // OBS was closed: the connection is over
+
                 st.obs = None;
             } else {
-                // OBS was started: look for it again (it may have just been installed)
+
                 st.obs_exe = None;
             }
         }
@@ -360,7 +353,7 @@ impl SeviathApp {
                     st.vcam_message = Some("OBS is open: connecting to it.".into());
                 }
                 _ => {
-                    // its remote control is off: say how to switch it on, once
+
                     st.obs_tries = 8;
                     st.vcam_message = Some("OBS is open, but its remote control is off. Press Let this program control OBS (close OBS first), or switch it on in OBS: Tools, WebSocket Server Settings.".into());
                 }
@@ -368,7 +361,6 @@ impl SeviathApp {
         }
     }
 
-    /// Outside the Stream tab the expressions are not on: the sliders and layers are as they were set.
     pub(super) fn stream_release(&mut self) {
         if self.rigs.stream.expr.has_applied() {
             self.rigs.stream.expr.undo(&mut self.rigs.values);
@@ -405,7 +397,7 @@ impl SeviathApp {
                 return;
             }
         }
-        // the camera: start the program that watches it
+
         if s.protocol.is_none() {
             let python = crate::aisetup::venv_python(&crate::aisetup::root());
             let (port, camera) = (s.port, s.camera);
@@ -507,7 +499,7 @@ impl SeviathApp {
         let now = ui.ctx().input(|i| i.time);
         let mut delete: Option<String> = None;
         let mut fades: Vec<(String, f32)> = Vec::new();
-        // a layer made to show or hide by an expression: (expression, layer, 0 nothing / 1 show / 2 hide)
+
         let mut layer_edit: Option<(String, u64, u8)> = None;
         let layer_names: Vec<(u64, String)> = self.draw.doc.layers.iter().filter(|l| matches!(l.kind, crate::doc::LayerKind::Raster | crate::doc::LayerKind::Vector)).map(|l| (l.id, l.name.clone())).collect();
         for d in &defs {
@@ -598,14 +590,12 @@ impl SeviathApp {
         }
     }
 
-    /// An expression made by hand: what the face does to switch it on, and the value of every slider it moves (any slider can be added, so everything of the
-    /// rig can change with an expression).
     fn stream_expr_edit_ui(&mut self, ui: &mut Ui, name: &str, rig: &crate::rig::Rig, now: f64) {
         let Some(e) = rig.own_exprs.iter().find(|e| e.name == name) else { return };
         let mut e = e.clone();
         let before = e.clone();
         ui.indent(("expr_edit", name), |ui| {
-            // what the face does
+
             ui.label(RichText::new("The face switches it on").size(11.5).color(TEXT_DIM));
             ui.horizontal_wrapped(|ui| {
                 let mut on = e.trigger.is_some();
@@ -628,7 +618,7 @@ impl SeviathApp {
                     ui.add(egui::DragValue::new(&mut t.value).range(lo..=hi).speed((hi - lo) * 0.01));
                 }
             });
-            // the sliders it moves
+
             ui.label(RichText::new("The sliders it moves").size(11.5).color(TEXT_DIM));
             let mut remove: Option<usize> = None;
             for (i, (pid, v)) in e.values.iter_mut().enumerate() {
@@ -686,7 +676,6 @@ impl SeviathApp {
         });
     }
 
-    /// The virtual camera other programs can pick (Discord, Zoom, a browser, a game): OBS Studio makes it, this program sets OBS up.
     fn stream_vcam_ui(&mut self, ui: &mut Ui) {
         section_title(ui, "Virtual camera");
         ui.label(RichText::new("Shows the model as a camera that Discord, Zoom, a browser and other programs can pick, through the free OBS Studio (its OBS Virtual Camera). This program makes the scene in OBS and starts the camera. The camera has no see-through background, so the colour chosen under Show the model in other programs is put behind the model.").size(11.5).color(TEXT_DIM));
@@ -757,7 +746,7 @@ impl SeviathApp {
             let on = self.rigs.stream.obs.as_ref().map(|o| o.snapshot().virtualcam).unwrap_or(false);
             ui.horizontal_wrapped(|ui| {
                 if !on && ui.button("Make the virtual camera").help("Makes the scene in OBS with the model and the background colour, shows it and starts the camera").clicked() {
-                    // the model has to be served for OBS to show it
+
                     if self.rigs.stream.server.is_none() {
                         match BrowserSource::start(self.rigs.stream.server_port) {
                             Ok(s) => self.rigs.stream.server = Some(s),
@@ -790,7 +779,6 @@ impl SeviathApp {
         self.stream_unity_capture_ui(ui);
     }
 
-    /// The second virtual camera: Unity Capture (no OBS needed).
     fn stream_unity_capture_ui(&mut self, ui: &mut Ui) {
         ui.add_space(6.0);
         ui.label(RichText::new("Another virtual camera: Unity Capture").strong());
@@ -922,7 +910,7 @@ impl SeviathApp {
         ui.label(RichText::new("A key, a MIDI note or a pad button switches an expression. Keys work while a game has the focus (Windows). Keep this tab open while streaming.").size(11.5).color(TEXT_DIM));
         let rig = self.draw.doc.rig.clone();
         let now = ui.ctx().input(|i| i.time);
-        // devices
+
         let (ports, current, pads) = match &self.rigs.stream.hub {
             Some(h) => (h.midi_ports.clone(), h.midi_name.clone(), h.pad_names.lock().map(|p| p.clone()).unwrap_or_default()),
             None => (Vec::new(), None, Vec::new()),
@@ -953,7 +941,7 @@ impl SeviathApp {
             }
         });
         ui.label(RichText::new(if pads.is_empty() { "No game pad found (it is looked for every two seconds).".to_string() } else { format!("Game pad: {}", pads.join(", ")) }).size(11.5).color(TEXT_DIM));
-        // what is bound
+
         let mut remove: Option<usize> = None;
         for (i, b) in rig.hotkeys.iter().enumerate() {
             ui.horizontal_wrapped(|ui| {
@@ -971,7 +959,7 @@ impl SeviathApp {
                 }
             });
         }
-        // a new one
+
         let learning = self.rigs.stream.hub.as_ref().is_some_and(|h| h.learn);
         if let Some(h) = self.rigs.stream.hub.as_mut() {
             if let Some(i) = h.learned.take() {
@@ -1052,7 +1040,6 @@ impl SeviathApp {
         });
     }
 
-    /// What follows your face, chosen in one place under Calibrate: the camera of this computer (MediaPipe), or an app that sends it.
     fn stream_tracker_picker(&mut self, ui: &mut Ui) {
         let current = self.rigs.stream.sources.iter().position(|s| s.enabled);
         let names: Vec<String> = self
@@ -1080,7 +1067,7 @@ impl SeviathApp {
                 }
             });
             if let Some(p) = pick {
-                // one tracker at a time here; the list on the left can still mix several
+
                 for i in 0..self.rigs.stream.sources.len() {
                     if Some(i) != p && self.rigs.stream.sources[i].enabled {
                         self.stream_set_source(i, false);
@@ -1173,7 +1160,7 @@ impl SeviathApp {
         if let Some(i) = remove {
             m.maps.remove(i);
         }
-        // add one
+
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             let names: Vec<(Id, String, f32, f32)> = rig.params.iter().map(|p| (p.id, p.name.clone(), p.min, p.max)).collect();
@@ -1187,7 +1174,7 @@ impl SeviathApp {
                 }
             });
             ui.label(RichText::new("from").size(11.5).color(TEXT_DIM));
-            // the face inputs first, then the sticks and knobs that have moved
+
             let total = CHANNELS.len() + device_inputs.len();
             let ci = self.rigs.stream.add_input.min(total - 1);
             let label_of = |i: usize| -> String { if i < CHANNELS.len() { CHANNELS[i].0.to_string() } else { device_inputs[i - CHANNELS.len()].0.clone() } };
@@ -1226,7 +1213,6 @@ impl SeviathApp {
         self.stream_emotes_ui(ui);
     }
 
-    /// What is ready for going live and what is not.
     pub(super) fn stream_checklist(&self) -> Vec<(bool, String)> {
         let rig = &self.draw.doc.rig;
         let st = &self.rigs.stream;
@@ -1258,7 +1244,6 @@ impl SeviathApp {
         ui.label(RichText::new(format!("{done} of {} ready.", list.len())).size(11.5).color(TEXT_DIM));
     }
 
-    /// Make the picture of the model the way viewers get it: a smaller size and squeezed, so what a bad connection does can be seen.
     pub(super) fn stream_test_picture(&mut self, ctx: &egui::Context) -> Option<usize> {
         let (w, h) = (self.draw.doc.w, self.draw.doc.h);
         let side = self.rigs.stream.test_side.clamp(120, 2160);
@@ -1306,7 +1291,6 @@ impl SeviathApp {
         }
     }
 
-    /// Start a clip of the model (video file) at the stream picture rate, or stop the one that is recording.
     fn stream_clip_ui(&mut self, ui: &mut Ui) {
         section_title(ui, "Clip");
         ui.label(RichText::new("Records the model, as it moves with your face, to a video (MP4) on the background colour chosen above.").size(11.5).color(TEXT_DIM));
@@ -1365,7 +1349,6 @@ impl SeviathApp {
         }
     }
 
-    /// Draw the plain face and every expression fully on, cut and shrunk, into a folder. Returns how many pictures were saved.
     pub(super) fn stream_save_emotes(&mut self, dir: &std::path::Path) -> Result<usize, String> {
         let rig = self.draw.doc.rig.clone();
         let defs = crate::expressions::defs(&rig);
@@ -1374,7 +1357,7 @@ impl SeviathApp {
         let (w, h) = (self.draw.doc.w as f32, self.draw.doc.h as f32);
         let k = (1024.0 / w.max(h)).min(1.0);
         let size = (((w * k).round() as u32).max(8), ((h * k).round() as u32).max(8));
-        // the face: the box around the parts that make it
+
         let mut lo = [f32::MAX; 2];
         let mut hi = [f32::MIN; 2];
         for l in &self.draw.doc.layers {
@@ -1440,7 +1423,7 @@ impl SeviathApp {
                 self.rigs.stream.bg = 4;
             }
         });
-        // the window with a see-through background
+
         ui.horizontal_wrapped(|ui| {
             if widgets::chip(ui, "Model window", self.rigs.stream.window).help("A window with only the model on a see-through background: capture it in OBS with Window Capture, or put it over the screen").clicked() {
                 self.rigs.stream.window = !self.rigs.stream.window;
@@ -1448,7 +1431,7 @@ impl SeviathApp {
             ui.checkbox(&mut self.rigs.stream.on_top, "On top").help("Keep this window above the others.");
             ui.checkbox(&mut self.rigs.stream.click_through, "Mouse goes through").help("The mouse clicks pass through this window.");
         });
-        // the browser source
+
         let running = self.rigs.stream.server.is_some();
         ui.horizontal_wrapped(|ui| {
             if widgets::chip(ui, "OBS browser source", running).help("A page on this computer that shows the model with a see-through background. In OBS add a Browser source with the address below").clicked() {
@@ -1495,10 +1478,9 @@ impl SeviathApp {
         p.text(rect.left_top() + vec2(12.0, 10.0), egui::Align2::LEFT_TOP, txt, egui::FontId::proportional(13.0), col);
     }
 
-    /// The model window and the browser source.
     fn stream_outputs(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
-        // a clip of the model
+
         if let Some((_, size, last, _)) = self.rigs.stream.rec.as_ref().map(|r| (0, r.1, r.2, 0)) {
             let fps = self.settings.stream_fps.clamp(5, 60) as f64;
             if now - last >= 1.0 / fps {
@@ -1524,12 +1506,12 @@ impl SeviathApp {
             }
             ctx.request_repaint();
         }
-        // the second virtual camera
+
         if self.rigs.stream.ucap.is_some() && now - self.rigs.stream.ucap_last >= 1.0 / self.settings.stream_fps.clamp(5, 60) as f64 {
             self.rigs.stream.ucap_last = now;
             let (w, h) = (self.draw.doc.w, self.draw.doc.h);
             let k = (self.rigs.stream.server_side.clamp(256, 1080) as f32 / w.max(h) as f32).min(1.0);
-            // an even size, as cameras like it
+
             let size = (((w as f32 * k) as u32 / 2 * 2).max(8), ((h as f32 * k) as u32 / 2 * 2).max(8));
             let paper = if self.rigs.stream.ucap_alpha { None } else { Some(self.stream_bg()) };
             if let Some(img) = self.rig_still(size, paper) {
@@ -1543,7 +1525,7 @@ impl SeviathApp {
             }
             ctx.request_repaint();
         }
-        // the browser source gets a new picture about 30 times a second
+
         if self.rigs.stream.server.is_some() && now - self.rigs.stream.last_sent >= 1.0 / self.settings.stream_fps.clamp(1, 120) as f64 {
             self.rigs.stream.last_sent = now;
             let (w, h) = (self.draw.doc.w, self.draw.doc.h);
@@ -1574,7 +1556,7 @@ impl SeviathApp {
                         let fit = (rect.width() / size.x).min(rect.height() / size.y);
                         ui.painter().image(t.id(), Rect::from_center_size(rect.center(), size * fit), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                     }
-                    // drag the window by the model; double click closes it
+
                     if resp.drag_started() {
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                     }

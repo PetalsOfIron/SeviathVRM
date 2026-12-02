@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The file of a 3D mesh with the rig that was made by hand: a glTF binary (.glb) with the mesh, its picture (and normal map), the bones as nodes,
-// the skin (which bones, where they were at rest, and the weight of every point) and, when asked, animations for the bones that have the names
-// of a humanoid (the ready motions of `motion.rs`). Game engines and Blender open it. And the way back: the rig is read from such a file.
-
 use serde_json::json;
 
 use crate::assetview::AssetMesh;
@@ -17,7 +13,6 @@ fn png_bytes(img: &image::RgbaImage) -> Vec<u8> {
     out.into_inner()
 }
 
-/// The smooth normal of every point (the points that are the same place share it, so a seam does not show in the light).
 pub(crate) fn vertex_normals(verts: &[[f32; 3]], tris: &[[u32; 3]]) -> Vec<[f32; 3]> {
     let key = |p: [f32; 3]| ((p[0] * 4000.0).round() as i32, (p[1] * 4000.0).round() as i32, (p[2] * 4000.0).round() as i32);
     let mut sum: std::collections::HashMap<(i32, i32, i32), [f32; 3]> = std::collections::HashMap::new();
@@ -42,7 +37,6 @@ pub(crate) fn vertex_normals(verts: &[[f32; 3]], tris: &[[u32; 3]]) -> Vec<[f32;
         .collect()
 }
 
-/// Are the arms of the rig hanging down (a relaxed stand) and not out to the sides (a T-pose)? Decides what the ready animations are made relative to.
 pub fn arms_hang_down(rig: &Rig3) -> bool {
     let arm = rig.bones.iter().find(|b| b.name.ends_with("UpperArm") || b.name.starts_with("UpperArm") || b.name.contains("upperarm"));
     arm.is_some_and(|b| {
@@ -51,17 +45,15 @@ pub fn arms_hang_down(rig: &Rig3) -> bool {
     })
 }
 
-/// The glb of a mesh, with a rig (and animations for it) when it has one.
 pub fn write_glb(mesh: &AssetMesh, rig: Option<&Rig3>, clips: &[Clip], fps: f32) -> Vec<u8> {
     let anims = rig.map(|r| crate::take::anims_from_clips(r, clips, fps)).unwrap_or_default();
     write_glb_anims(mesh, rig, &anims)
 }
 
-/// The glb of a mesh with a rig and animations that are already poses (the ready ones and the ones made by hand).
 pub fn write_glb_anims(mesh: &AssetMesh, rig: Option<&Rig3>, anims: &[Anim]) -> Vec<u8> {
     let mut b = Builder::new("SeviathStudio");
     let nb = rig.map(|r| r.bones.len()).unwrap_or(0);
-    // the bones come first: node i is bone i
+
     if let Some(r) = rig {
         for (i, bone) in r.bones.iter().enumerate() {
             let up = bone.parent.map(|p| r.bones[p].head).unwrap_or([0.0; 3]);
@@ -91,7 +83,7 @@ pub fn write_glb_anims(mesh: &AssetMesh, rig: Option<&Rig3>, anims: &[Anim]) -> 
                     x[k] = wt / sum;
                 }
             } else {
-                // nothing moves it: it follows the first bone, so it is still in the file
+
                 x[0] = 1.0;
             }
             joints.push(j);
@@ -124,7 +116,7 @@ pub fn write_glb_anims(mesh: &AssetMesh, rig: Option<&Rig3>, anims: &[Anim]) -> 
     let mut scene: Vec<usize> = roots.clone();
     scene.push(mesh_index);
     b.scenes.push(json!({ "nodes": scene }));
-    // the animations: the turn of every bone that moves, and the move of the figure on the bones that have no parent
+
     if let Some(r) = rig.filter(|r| !anims.is_empty() && !r.bones.is_empty()) {
         for an in anims.iter().filter(|a| !a.poses.is_empty()) {
             let times: Vec<f32> = (0..an.poses.len()).map(|i| i as f32 / an.fps.max(1.0)).collect();
@@ -136,7 +128,7 @@ pub fn write_glb_anims(mesh: &AssetMesh, rig: Option<&Rig3>, anims: &[Anim]) -> 
                     let mut data: Vec<f32> = Vec::with_capacity(an.poses.len() * 4);
                     for p in &an.poses {
                         let mut q = crate::motion::euler_quat(p.rot.get(bi).copied().unwrap_or([0.0; 3]));
-                        // the nearer of the two quaternions of the same turn, so the file does not spin the long way
+
                         if let Some(pq) = prev {
                             if pq[0] * q[0] + pq[1] * q[1] + pq[2] * q[2] + pq[3] * q[3] < 0.0 {
                                 q = [-q[0], -q[1], -q[2], -q[3]];
@@ -165,8 +157,6 @@ pub fn write_glb_anims(mesh: &AssetMesh, rig: Option<&Rig3>, anims: &[Anim]) -> 
     b.glb()
 }
 
-/// The rig that is in a glb (its skin: the bones, and the weight of every point), or None when it has none. The tail of a bone is where its first child is
-/// (a bone with no child points on, a tenth of a metre, the way its parent points).
 pub fn rig_from_glb(bytes: &[u8]) -> Option<Rig3> {
     let g = read_glb(bytes).ok()?;
     let skin = g.json["skins"].get(0)?;
@@ -175,7 +165,7 @@ pub fn rig_from_glb(bytes: &[u8]) -> Option<Rig3> {
     if joints.is_empty() {
         return None;
     }
-    // the place of every node: the translations added up from the top
+
     let mut parent_of = vec![None; nodes.len()];
     for (i, n) in nodes.iter().enumerate() {
         for c in n["children"].as_array().into_iter().flatten().filter_map(|c| c.as_u64()) {
@@ -219,7 +209,7 @@ pub fn rig_from_glb(bytes: &[u8]) -> Option<Rig3> {
             }
         };
     }
-    // the weights of the first mesh that has them
+
     let prim = g.json["meshes"].as_array()?.iter().flat_map(|m| m["primitives"].as_array().cloned().unwrap_or_default()).find(|p| p["attributes"]["JOINTS_0"].is_u64())?;
     let j = g.index_list(prim["attributes"]["JOINTS_0"].as_u64()? as usize).ok()?;
     let w = g.floats(prim["attributes"]["WEIGHTS_0"].as_u64()? as usize).ok()?;
@@ -238,7 +228,6 @@ mod tests {
     use super::*;
     use crate::motion::{Motion, Style};
 
-    /// A tall box with a texture, and a rig of three bones along it.
     pub(crate) fn figure() -> (AssetMesh, Rig3) {
         let mut verts = Vec::new();
         for i in 0..=10 {
@@ -274,14 +263,14 @@ mod tests {
         let g = read_glb(&glb).unwrap();
         assert_eq!(g.json["skins"][0]["joints"].as_array().unwrap().len(), 3);
         assert_eq!(g.json["materials"][0]["normalTexture"]["index"], 1);
-        // every point has four joints and four weights that add up to one
+
         let prim = &g.json["meshes"][0]["primitives"][0];
         let w = g.floats(prim["attributes"]["WEIGHTS_0"].as_u64().unwrap() as usize).unwrap();
         assert_eq!(w.len(), mesh.verts.len() * 4);
         for i in 0..mesh.verts.len() {
             assert!((w[i * 4..i * 4 + 4].iter().sum::<f32>() - 1.0).abs() < 1e-4, "point {i}");
         }
-        // our own viewer reads it back too: the mesh and both pictures
+
         let back = AssetMesh::from_glb(&glb).unwrap();
         assert_eq!(back.verts.len(), mesh.verts.len());
         assert!(back.texture.is_some() && back.normal.is_some());
@@ -315,9 +304,9 @@ mod tests {
         assert_eq!(anims[0]["name"], "Walk");
         let channels = anims[0]["channels"].as_array().unwrap();
         assert!(channels.len() >= 2, "{} channels", channels.len());
-        // only the bones that have a humanoid name are moved (the three here are hips and the left leg)
+
         assert!(channels.iter().all(|c| (c["target"]["node"].as_u64().unwrap() as usize) < 3));
-        // the legs hang down here, so the animation is relative to the relaxed stand: no arm bones, but the flag is read from the arms that are not there
+
         assert!(!arms_hang_down(&rig));
     }
 
@@ -326,7 +315,7 @@ mod tests {
         let (mesh, _) = figure();
         let n = vertex_normals(&mesh.verts, &mesh.tris);
         assert_eq!(n.len(), mesh.verts.len());
-        // a corner of the box points out at a slant
+
         let c = n[8];
         assert!(c[0].abs() > 0.3 && c[2].abs() > 0.3 && c[1].abs() < 0.8, "{c:?}");
     }

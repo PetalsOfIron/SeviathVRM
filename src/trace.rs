@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Auto-trace (port of the first app's trace.ts): turns a pixel drawing into vector lines and
-// color shapes. Lines are traced along their middle ("center line"), so the result is real
-// editable lines with their width kept as pen pressure, not outlines like most tracers make.
-// Colors are traced as flat shapes (like a color trace in a vector program).
-
 use std::collections::{HashMap, HashSet};
 
 use rayon::prelude::*;
@@ -20,7 +15,7 @@ pub enum TraceMode {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LineColor {
-    /// the average color of the pixels under each line
+
     Original,
     Single,
 }
@@ -28,27 +23,27 @@ pub enum LineColor {
 #[derive(Clone, PartialEq, Debug)]
 pub struct TraceOptions {
     pub mode: TraceMode,
-    /// 0..1: how dark (or solid) a pixel must be to count as line
+
     pub threshold: f32,
-    /// 0..1: line smoothness
+
     pub smooth: f32,
-    /// specks smaller than this many pixels are ignored
+
     pub detail: usize,
-    /// pixels: small gaps in lines are closed
+
     pub close_gaps: usize,
-    /// pixels: shorter lines are dropped
+
     pub min_length: f32,
     pub line_color: LineColor,
     pub single_color: [u8; 3],
-    /// thickness changes become pen pressure
+
     pub keep_width: bool,
-    /// number of colors for color shapes
+
     pub colors: usize,
-    /// skip white paper and transparent areas
+
     pub ignore_background: bool,
-    /// smaller color spots are merged into their neighbours
+
     pub min_area: usize,
-    /// 0..1: smoothness of color shape edges
+
     pub color_smooth: f32,
 }
 
@@ -73,7 +68,7 @@ impl Default for TraceOptions {
 }
 
 impl TraceOptions {
-    /// The same settings for a copy of the picture scaled by `k` (pixel sizes shrink with it).
+
     pub fn scaled(&self, k: f32) -> TraceOptions {
         TraceOptions {
             detail: (self.detail as f32 * k * k).round() as usize,
@@ -91,7 +86,6 @@ pub struct Preset {
     pub opts: fn(&TraceOptions) -> TraceOptions,
 }
 
-/// Ready-made settings (the color choices of the current settings are kept).
 pub const PRESETS: [Preset; 5] = [
     Preset {
         name: "Ink lineart",
@@ -126,7 +120,7 @@ fn keep_colors(o: &TraceOptions) -> TraceOptions {
 
 pub struct TracedLine {
     pub pts: Vec<VPt>,
-    /// the width at full pressure
+
     pub size: f32,
     pub color: [u8; 3],
     pub pressure: bool,
@@ -146,9 +140,6 @@ pub struct TraceResult {
 
 type Progress<'a> = &'a (dyn Fn(f32) + Sync);
 
-// ---------- Pixel masks ----------
-
-/// Is this a drawing on a see-through layer (a lineart layer), or a flat picture (scan, photo)?
 fn has_transparency(d: &[u8]) -> bool {
     let (mut clear, mut n) = (0usize, 0usize);
     let mut i = 3;
@@ -163,8 +154,7 @@ fn has_transparency(d: &[u8]) -> bool {
 }
 
 fn line_mask(d: &[u8], w: usize, h: usize, o: &TraceOptions) -> Vec<u8> {
-    // on a see-through layer everything painted counts (lineart layers can be any color);
-    // on a flat picture, dark pixels count (colored areas are not lines)
+
     let only_alpha = matches!(o.mode, TraceMode::Lines | TraceMode::Silhouette) && has_transparency(d);
     (0..w * h)
         .into_par_iter()
@@ -177,7 +167,6 @@ fn line_mask(d: &[u8], w: usize, h: usize, o: &TraceOptions) -> Vec<u8> {
         .collect()
 }
 
-/// Grow (true) or shrink (false) the mask by one pixel, four directions.
 fn morph(m: &[u8], w: usize, h: usize, grow: bool) -> Vec<u8> {
     let mut out = m.to_vec();
     let v = grow as u8;
@@ -195,7 +184,6 @@ fn morph(m: &[u8], w: usize, h: usize, grow: bool) -> Vec<u8> {
     out
 }
 
-/// Remove connected pieces smaller than `min_area`.
 fn despeckle(m: &mut [u8], w: usize, h: usize, min_area: usize) {
     if min_area <= 1 {
         return;
@@ -235,7 +223,6 @@ fn despeckle(m: &mut [u8], w: usize, h: usize, min_area: usize) {
     }
 }
 
-/// Distance from each line pixel to the nearest empty pixel (chamfer 3-4, in pixels).
 fn distance(m: &[u8], w: usize, h: usize) -> Vec<f32> {
     const INF: f32 = 1e9;
     let mut d: Vec<f32> = m.iter().map(|&v| if v != 0 { INF } else { 0.0 }).collect();
@@ -287,7 +274,6 @@ fn distance(m: &[u8], w: usize, h: usize) -> Vec<f32> {
     d
 }
 
-/// Zhang-Suen thinning: shrinks every line to one pixel wide, keeping its middle.
 fn thin(m: &mut [u8], w: usize, h: usize) {
     let mut list: Vec<usize> = Vec::new();
     for p in 0..w * h {
@@ -295,7 +281,7 @@ fn thin(m: &mut [u8], w: usize, h: usize) {
         if m[p] != 0 && x > 0 && y > 0 && x < w - 1 && y < h - 1 {
             list.push(p);
         } else if m[p] != 0 {
-            m[p] = 0; // keep a one pixel empty border
+            m[p] = 0;
         }
     }
     let mut remove: Vec<usize> = Vec::new();
@@ -335,8 +321,6 @@ fn thin(m: &mut [u8], w: usize, h: usize) {
     }
 }
 
-// ---------- Following the one-pixel lines ----------
-
 struct SkelPath {
     path: Vec<usize>,
     ends: [bool; 2],
@@ -348,8 +332,7 @@ fn skeleton_paths(s: &[u8], w: usize, h: usize) -> Vec<SkelPath> {
     let at = |p: usize, o: isize| (p as isize + o) as usize;
     let mut deg = vec![0u8; w * h];
     let mut pix: Vec<usize> = Vec::new();
-    // degree = how many separate branches touch the pixel (not how many neighbours it has:
-    // a diagonal "staircase" pixel has 3 neighbours but is still just part of a line)
+
     let ring: [isize; 8] = [-wi, -wi + 1, 1, wi + 1, wi, wi - 1, -1, -wi - 1];
     for p in w..w * h - w {
         if s[p] == 0 {
@@ -372,7 +355,7 @@ fn skeleton_paths(s: &[u8], w: usize, h: usize) -> Vec<SkelPath> {
     let mut visited = vec![false; w * h];
     let mut out: Vec<SkelPath> = Vec::new();
     let is_node = |deg: &[u8], p: usize| deg[p] != 2;
-    let mut used: HashSet<usize> = HashSet::new(); // edges already walked: from * 8 + direction
+    let mut used: HashSet<usize> = HashSet::new();
 
     let walk = |visited: &mut Vec<bool>, deg: &[u8], start: usize, first: usize| -> Vec<usize> {
         let mut path = vec![start, first];
@@ -380,7 +363,7 @@ fn skeleton_paths(s: &[u8], w: usize, h: usize) -> Vec<SkelPath> {
         while !is_node(deg, cur) {
             visited[cur] = true;
             let mut next = None;
-            // prefer straight neighbours, never step back next to where we came from
+
             for o in [-wi, 1, wi, -1, -wi - 1, -wi + 1, wi - 1, wi + 1] {
                 let q = at(cur, o);
                 if s[q] == 0 || q == prev || (q == start && path.len() < 3) {
@@ -406,7 +389,6 @@ fn skeleton_paths(s: &[u8], w: usize, h: usize) -> Vec<SkelPath> {
         path
     };
 
-    // 1. lines that start or end at line ends or crossings
     for &p in &pix {
         if !is_node(&deg, p) || deg[p] == 0 {
             continue;
@@ -421,7 +403,7 @@ fn skeleton_paths(s: &[u8], w: usize, h: usize) -> Vec<SkelPath> {
             }
             used.insert(p * 8 + k);
             if is_node(&deg, q) {
-                // two crossing pixels next to each other: mark both directions
+
                 if let Some(back) = nb.iter().position(|&o| o == -nb[k]) {
                     used.insert(q * 8 + back);
                 }
@@ -438,7 +420,7 @@ fn skeleton_paths(s: &[u8], w: usize, h: usize) -> Vec<SkelPath> {
             out.push(SkelPath { ends: [deg[p] == 1, deg[end] == 1], path });
         }
     }
-    // 2. closed loops (no ends at all)
+
     for &p in &pix {
         if visited[p] || is_node(&deg, p) {
             continue;
@@ -448,7 +430,7 @@ fn skeleton_paths(s: &[u8], w: usize, h: usize) -> Vec<SkelPath> {
         let path = walk(&mut visited, &deg, p, q);
         out.push(SkelPath { path, ends: [false, false] });
     }
-    // single dots
+
     for &p in &pix {
         if deg[p] == 0 {
             out.push(SkelPath { path: vec![p, p], ends: [true, true] });
@@ -457,7 +439,6 @@ fn skeleton_paths(s: &[u8], w: usize, h: usize) -> Vec<SkelPath> {
     out
 }
 
-/// Douglas-Peucker on parallel x / y lists: the indices of the points to keep.
 fn rdp(xs: &[f32], ys: &[f32], eps: f32) -> Vec<usize> {
     let n = xs.len();
     if n <= 2 {
@@ -512,12 +493,12 @@ fn trace_lines(d: &[u8], w: usize, h: usize, o: &TraceOptions, report: Progress)
             let mut rs: Vec<f32> = sp.path.iter().map(|&p| dist[p].max(0.6)).collect();
             let len: f32 = (1..xs.len()).map(|i| (xs[i] - xs[i - 1]).hypot(ys[i] - ys[i - 1])).sum();
             let avg_r = rs.iter().sum::<f32>() / rs.len() as f32;
-            // little side branches that thinning makes at the ends of thick lines
+
             let spur = (sp.ends[0] || sp.ends[1]) && !(sp.ends[0] && sp.ends[1]) && len < avg_r * 2.2 + 1.0;
             if spur || (len < o.min_length && !(sp.ends[0] && sp.ends[1] && len >= 1.0 && avg_r > o.min_length / 2.0)) {
                 return None;
             }
-            // smooth (the ends stay put)
+
             for _ in 0..(o.smooth * 6.0).round() as usize {
                 let (sx, sy, sr) = (xs.clone(), ys.clone(), rs.clone());
                 for i in 1..xs.len().saturating_sub(1) {
@@ -528,7 +509,7 @@ fn trace_lines(d: &[u8], w: usize, h: usize, o: &TraceOptions, report: Progress)
             }
             let keep = rdp(&xs, &ys, 0.35 + o.smooth * 1.2);
             let max_r = rs.iter().cloned().fold(0.0f32, f32::max);
-            // line color: the average of the original pixels under the line
+
             let mut color = o.single_color;
             if o.line_color == LineColor::Original {
                 let (mut r, mut g, mut b, mut n) = (0u32, 0u32, 0u32, 0u32);
@@ -563,14 +544,12 @@ fn trace_lines(d: &[u8], w: usize, h: usize, o: &TraceOptions, report: Progress)
     results.into_iter().flatten().collect()
 }
 
-// ---------- Color shapes ----------
-
 fn dist2(a: &[f32; 3], b: &[f32; 3]) -> f32 {
     (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
 }
 
 fn kmeans(samples: &[[f32; 3]], k: usize) -> Vec<[f32; 3]> {
-    // k-means++ start: spread-out first colors
+
     let mut centers = vec![samples[samples.len() / 2]];
     while centers.len() < k && centers.len() < samples.len() {
         let (mut best, mut best_d) = (0usize, -1.0f32);
@@ -625,9 +604,9 @@ fn trace_colors(d: &[u8], w: usize, h: usize, o: &TraceOptions, line_m: Option<&
         }
         let mx = d[i].max(d[i + 1]).max(d[i + 2]);
         let mn = d[i].min(d[i + 1]).min(d[i + 2]);
-        mn > 238 && mx - mn < 12 // white paper
+        mn > 238 && mx - mn < 12
     };
-    // 1. pick the colors
+
     let mut samples: Vec<[f32; 3]> = Vec::new();
     let step = (n / 40_000).max(1);
     let mut p = 0;
@@ -644,7 +623,6 @@ fn trace_colors(d: &[u8], w: usize, h: usize, o: &TraceOptions, line_m: Option<&
     let centers = kmeans(&samples, o.colors.clamp(1, 32));
     report(0.3);
 
-    // 2. every pixel gets its nearest color (-1 = background, -2 = under a line)
     let mut label: Vec<i16> = (0..n)
         .into_par_iter()
         .map(|p| {
@@ -667,7 +645,7 @@ fn trace_colors(d: &[u8], w: usize, h: usize, o: &TraceOptions, line_m: Option<&
             bi as i16
         })
         .collect();
-    // colors continue under the lines, so lines and colors fit without gaps
+
     if line_m.is_some() {
         let mut changed = true;
         let mut guard = 0;
@@ -694,7 +672,7 @@ fn trace_colors(d: &[u8], w: usize, h: usize, o: &TraceOptions, line_m: Option<&
             }
         }
     }
-    // 3. smooth: each pixel takes the most common color around it
+
     for _ in 0..(o.color_smooth * 3.0).round() as usize {
         let mut next = label.clone();
         let mut count: HashMap<i16, u8> = HashMap::new();
@@ -723,7 +701,7 @@ fn trace_colors(d: &[u8], w: usize, h: usize, o: &TraceOptions, line_m: Option<&
         label = next;
     }
     report(0.5);
-    // 4. tiny spots join the color around them
+
     let mut seen = vec![false; n];
     let mut stack: Vec<usize> = Vec::new();
     let mut piece: Vec<usize> = Vec::new();
@@ -772,7 +750,6 @@ fn trace_colors(d: &[u8], w: usize, h: usize, o: &TraceOptions, line_m: Option<&
     }
     report(0.65);
 
-    // 5. outlines of every color area, following the pixel edges
     let w1 = w + 1;
     let mut edges_of: Vec<HashMap<u32, Vec<u32>>> = vec![HashMap::new(); centers.len()];
     for y in 0..h {
@@ -822,7 +799,7 @@ fn trace_colors(d: &[u8], w: usize, h: usize, o: &TraceOptions, line_m: Option<&
                         if nexts.is_empty() {
                             break;
                         }
-                        // at a corner where two areas touch diagonally, turn the same way every time
+
                         let mut k = nexts.len() - 1;
                         if nexts.len() > 1 {
                             let (dx, dy) = ((b % w1 as u32) as f32 - (a % w1 as u32) as f32, (b / w1 as u32) as f32 - (a / w1 as u32) as f32);
@@ -840,7 +817,7 @@ fn trace_colors(d: &[u8], w: usize, h: usize, o: &TraceOptions, line_m: Option<&
                     if xs.len() < 4 {
                         continue;
                     }
-                    // ring area (to drop crumbs and to sort)
+
                     let mut ar = 0.0f32;
                     for i in 0..xs.len() {
                         let j = (i + 1) % xs.len();
@@ -850,7 +827,7 @@ fn trace_colors(d: &[u8], w: usize, h: usize, o: &TraceOptions, line_m: Option<&
                     if ar < (o.min_area as f32 / 4.0).max(2.0) {
                         continue;
                     }
-                    // simplify, then round off the pixel steps (Chaikin)
+
                     xs.push(xs[0]);
                     ys.push(ys[0]);
                     let keep = rdp(&xs, &ys, eps);
@@ -888,13 +865,12 @@ fn trace_colors(d: &[u8], w: usize, h: usize, o: &TraceOptions, line_m: Option<&
             Some(TracedFill { rings, color: [ce[0].round().clamp(0.0, 255.0) as u8, ce[1].round().clamp(0.0, 255.0) as u8, ce[2].round().clamp(0.0, 255.0) as u8], area: area_sum })
         })
         .collect();
-    // big areas first, small details on top
+
     fills.sort_by(|a, b| b.area.total_cmp(&a.area));
     report(0.9);
     fills
 }
 
-/// Trace unmultiplied RGBA pixels. `report` gets progress 0..1.
 pub fn trace(d: &[u8], w: usize, h: usize, o: &TraceOptions, report: Progress) -> TraceResult {
     let mut result = TraceResult::default();
     if w < 3 || h < 3 || d.len() < w * h * 4 {
@@ -902,7 +878,7 @@ pub fn trace(d: &[u8], w: usize, h: usize, o: &TraceOptions, report: Progress) -
     }
     match o.mode {
         TraceMode::Silhouette => {
-            // a silhouette is one solid shape: trace it as a color area in a single color
+
             let so = TraceOptions { mode: TraceMode::Colors, colors: 1, ignore_background: true, ..o.clone() };
             let m = line_mask(d, w, h, o);
             let mut solid = vec![0u8; d.len()];
@@ -957,7 +933,7 @@ mod tests {
 
     #[test]
     fn thickness_becomes_pressure() {
-        // a wedge: thin on the left, thick on the right
+
         let d = rgba(200, 60, |x, y| {
             let half = 1.0 + x as f32 / 200.0 * 9.0;
             if (10..190).contains(&x) && (y as f32 - 30.0).abs() < half { [0, 0, 0, 255] } else { [0; 4] }
@@ -973,7 +949,7 @@ mod tests {
 
     #[test]
     fn specks_and_crossings() {
-        // a plus sign and a speck
+
         let d = rgba(120, 120, |x, y| {
             let plus = ((50..56).contains(&x) && (20..100).contains(&y)) || ((50..56).contains(&y) && (20..100).contains(&x));
             let speck = (100..102).contains(&x) && (100..102).contains(&y);
@@ -1017,7 +993,7 @@ mod tests {
         let blue = r.fills.iter().find(|f| f.color[2] > 150).unwrap();
         assert!((red.area - 40.0 * 60.0).abs() < 120.0 && (blue.area - 50.0 * 30.0).abs() < 100.0, "{} {}", red.area, blue.area);
         assert!(r.fills[0].area >= r.fills[1].area, "big areas first");
-        // keeping the paper makes a third shape
+
         let all = trace(&d, 120, 80, &TraceOptions { ignore_background: false, ..o.clone() }, &none);
         assert_eq!(all.fills.len(), 3);
     }
@@ -1035,7 +1011,7 @@ mod tests {
 
     #[test]
     fn both_makes_lines_over_color() {
-        // a blue box with a black outline on white paper
+
         let d = rgba(100, 100, |x, y| {
             let edge = (20..80).contains(&x) && (20..80).contains(&y) && !((24..76).contains(&x) && (24..76).contains(&y));
             if edge {

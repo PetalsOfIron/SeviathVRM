@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Meshes that already exist, opened to be edited: .glb and .gltf (with the skeleton and the weights when there are any), .fbx (the geometry, the texture
-// coordinates, the texture that is inside the file, and the skeleton and weights of the skin when it has one), .obj (and the picture its .mtl names), .stl and
-// .ply. What comes out is a mesh in metres that stands the right way up as far as the file says: Z-up files are turned, and a mesh that is hundreds of units
-// tall is taken to be in centimetres.
-
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
@@ -17,11 +12,10 @@ pub const EXTENSIONS: &[&str] = &["glb", "gltf", "fbx", "obj", "stl", "ply"];
 pub struct Imported {
     pub mesh: AssetMesh,
     pub rig: Option<Rig3>,
-    /// What was done to it on the way in (a unit changed, an axis turned).
+
     pub note: String,
 }
 
-/// Open a file by its kind.
 pub fn load(path: &Path) -> Result<Imported, String> {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let bytes = std::fs::read(path).map_err(|e| format!("The file could not be read: {e}"))?;
@@ -42,7 +36,7 @@ pub fn load(path: &Path) -> Result<Imported, String> {
         return Err("The mesh has points that are not numbers.".into());
     }
     let (lo, hi) = imported.mesh.bounds();
-    // the biggest size (a file does not always say which way is up): a mesh in centimetres (or millimetres) is brought to metres
+
     let height = (0..3).map(|k| hi[k] - lo[k]).fold(0.0f32, f32::max);
     if height > 20.0 {
         let k = if height > 2000.0 { 0.001 } else { 0.01 };
@@ -68,8 +62,6 @@ fn glb(bytes: &[u8]) -> Result<Imported, String> {
     Ok(Imported { mesh, rig, note })
 }
 
-// ------------------------------------------------------------------------------------------------ .gltf
-
 fn base64(s: &str) -> Vec<u8> {
     let val = |c: u8| match c {
         b'A'..=b'Z' => Some(c - b'A'),
@@ -94,7 +86,6 @@ fn base64(s: &str) -> Vec<u8> {
     out
 }
 
-/// A .gltf (a text file that points at its data) as a .glb: the buffers and pictures are read (from the file itself or from the files next to it) and put in one.
 fn gltf_to_glb(bytes: &[u8], dir: &Path) -> Result<Vec<u8>, String> {
     let mut root: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| format!("The .gltf file is not readable: {e}"))?;
     let read = |uri: &str| -> Result<Vec<u8>, String> {
@@ -106,7 +97,7 @@ fn gltf_to_glb(bytes: &[u8], dir: &Path) -> Result<Vec<u8>, String> {
     };
     let mut bin: Vec<u8> = Vec::new();
     let mut views = root["bufferViews"].as_array().cloned().unwrap_or_default();
-    // every buffer is read; the views that point in it are moved to the one binary part
+
     let buffers = root["buffers"].as_array().cloned().unwrap_or_default();
     let mut starts = Vec::new();
     for b in &buffers {
@@ -125,7 +116,7 @@ fn gltf_to_glb(bytes: &[u8], dir: &Path) -> Result<Vec<u8>, String> {
         v["buffer"] = serde_json::json!(0);
         v["byteOffset"] = serde_json::json!(off);
     }
-    // the pictures that are files become views too
+
     if let Some(imgs) = root["images"].as_array().cloned() {
         let mut new = Vec::new();
         for mut im in imgs {
@@ -150,8 +141,6 @@ fn gltf_to_glb(bytes: &[u8], dir: &Path) -> Result<Vec<u8>, String> {
     root["buffers"] = serde_json::json!([{ "byteLength": bin.len() }]);
     Ok(crate::vrm::gltf::pack(&root, &bin))
 }
-
-// ------------------------------------------------------------------------------------------------ .obj
 
 fn obj(text: &str, dir: &Path) -> Result<Imported, String> {
     let (mut pos, mut uv): (Vec<[f32; 3]>, Vec<[f32; 2]>) = (Vec::new(), Vec::new());
@@ -189,7 +178,7 @@ fn obj(text: &str, dir: &Path) -> Result<Imported, String> {
             _ => {}
         }
     }
-    // the picture of the material, when its file is next to the mesh
+
     let mut texture = None;
     if let Some(m) = mtl {
         if let Ok(t) = std::fs::read_to_string(dir.join(&m)) {
@@ -202,9 +191,6 @@ fn obj(text: &str, dir: &Path) -> Result<Imported, String> {
     Ok(Imported { mesh: AssetMesh { verts, uvs, tris, texture, normal: None }, rig: None, note: String::new() })
 }
 
-// ------------------------------------------------------------------------------------------------ .stl and .ply (points and triangles, no texture)
-
-/// Points at the same place are one point (the file repeats them for every triangle).
 fn weld(raw: &[[f32; 3]]) -> (Vec<[f32; 3]>, Vec<[u32; 3]>) {
     let key = |p: [f32; 3]| ((p[0] * 100_000.0).round() as i64, (p[1] * 100_000.0).round() as i64, (p[2] * 100_000.0).round() as i64);
     let mut ids: HashMap<(i64, i64, i64), u32> = HashMap::new();
@@ -364,8 +350,6 @@ fn ply(bytes: &[u8]) -> Result<Imported, String> {
     }
     Ok(Imported { mesh: AssetMesh { verts, uvs, tris, texture: None, normal: None }, rig: None, note: String::new() })
 }
-
-// ------------------------------------------------------------------------------------------------ .fbx
 
 enum Prop {
     Int(i64),
@@ -534,7 +518,7 @@ fn fbx(bytes: &[u8]) -> Result<Imported, String> {
     let roots = fbx_nodes(bytes, 27, bytes.len(), version >= 7500)?;
     let find = |n: &str| roots.iter().find(|r| r.name == n);
     let objects = find("Objects").ok_or("The .fbx file has no objects.")?;
-    // the up axis
+
     let up = find("GlobalSettings").and_then(|g| g.kid("Properties70")).and_then(|p| p.kids.iter().find(|k| k.text(0) == "UpAxis")).map(|k| k.int_at(4)).unwrap_or(1);
     let (mut verts, mut uvs, mut tris): (Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<[u32; 3]>) = (Vec::new(), Vec::new(), Vec::new());
     let mut geometry_ids: Vec<(i64, usize, usize)> = Vec::new();
@@ -556,7 +540,7 @@ fn fbx(bytes: &[u8]) -> Result<Imported, String> {
             if vi as usize * 3 + 2 >= pos.len() {
                 return Err("A face of the .fbx points at a point that is not there.".into());
             }
-            // the texture coordinate of this corner
+
             let ui = if uv_data.is_empty() {
                 -1
             } else if by_polygon_vertex {
@@ -580,12 +564,12 @@ fn fbx(bytes: &[u8]) -> Result<Imported, String> {
         geometry_ids.push((g.id(), v0, verts.len() - v0));
         let _ = t0;
     }
-    // the picture that is inside the file
+
     let texture = objects.kids.iter().filter(|k| k.name == "Video").find_map(|v| match v.kid("Content").and_then(|c| c.props.first()) {
         Some(Prop::Raw(d)) if d.len() > 16 => image::load_from_memory(d).ok().map(|i| i.to_rgba8()),
         _ => None,
     });
-    // the skeleton and the skin: the bones are the models that are limbs, and the clusters say which points each moves
+
     let rig = fbx_rig(objects, find("Connections"), &geometry_ids, verts.len());
     let mut note = String::new();
     if rig.is_some() {
@@ -594,7 +578,7 @@ fn fbx(bytes: &[u8]) -> Result<Imported, String> {
     let mut mesh = AssetMesh { verts, uvs, tris, texture, normal: None };
     let mut rig = rig;
     if up == 2 {
-        // a Z-up file: turned so Y is up
+
         let turn = |p: [f32; 3]| [p[0], p[2], -p[1]];
         for v in &mut mesh.verts {
             *v = turn(*v);
@@ -617,7 +601,7 @@ fn fbx_rig(objects: &FNode, connections: Option<&FNode>, geometries: &[(i64, usi
     if limbs.is_empty() {
         return None;
     }
-    // which model is the parent of which
+
     let mut parent: HashMap<i64, i64> = HashMap::new();
     for c in conns.kids.iter().filter(|c| c.text(0) == "OO") {
         let (child, up) = (c.int_at(1), c.int_at(2));
@@ -625,12 +609,12 @@ fn fbx_rig(objects: &FNode, connections: Option<&FNode>, geometries: &[(i64, usi
             parent.insert(child, up);
         }
     }
-    // the places of the bones: the clusters carry the place of the bone when the mesh was bound
+
     let mut head: HashMap<i64, [f32; 3]> = HashMap::new();
     let clusters: Vec<&FNode> = objects.kids.iter().filter(|k| k.name == "Deformer" && k.text(2) == "Cluster").collect();
     let mut cluster_bone: HashMap<i64, i64> = HashMap::new();
     for c in conns.kids.iter().filter(|c| c.text(0) == "OO") {
-        // a bone is connected to its cluster: (bone, cluster)
+
         if limbs.contains(&c.int_at(1)) && clusters.iter().any(|cl| cl.id() == c.int_at(2)) {
             cluster_bone.insert(c.int_at(2), c.int_at(1));
         }
@@ -643,7 +627,7 @@ fn fbx_rig(objects: &FNode, connections: Option<&FNode>, geometries: &[(i64, usi
             }
         }
     }
-    // a bone with no cluster is placed by adding the local places down from its parent
+
     fn place(id: i64, models: &HashMap<i64, &FNode>, parent: &HashMap<i64, i64>, head: &HashMap<i64, [f32; 3]>, depth: usize) -> [f32; 3] {
         if let Some(h) = head.get(&id) {
             return *h;
@@ -659,7 +643,7 @@ fn fbx_rig(objects: &FNode, connections: Option<&FNode>, geometries: &[(i64, usi
     }
     let mut rig = Rig3::new(point_count);
     let order: Vec<i64> = {
-        // parents first
+
         let mut o = Vec::new();
         let mut left: Vec<i64> = limbs.clone();
         while !left.is_empty() {
@@ -685,7 +669,7 @@ fn fbx_rig(objects: &FNode, connections: Option<&FNode>, geometries: &[(i64, usi
         let p = parent.get(id).and_then(|p| index.get(p)).copied();
         index.insert(*id, rig.add_bone(&name, p, h, h));
     }
-    // the tail of a bone is where its first child starts (a bone with no child points on a little)
+
     for i in 0..rig.bones.len() {
         let kids = rig.children(i);
         rig.bones[i].tail = match kids.first() {
@@ -698,12 +682,12 @@ fn fbx_rig(objects: &FNode, connections: Option<&FNode>, geometries: &[(i64, usi
             }
         };
     }
-    // the weights: a cluster lists the points (of the geometry) and how much the bone moves them
+
     let mut weights: Vec<Vec<(u16, f32)>> = vec![Vec::new(); point_count];
     for cl in &clusters {
         let Some(bone) = cluster_bone.get(&cl.id()).and_then(|b| index.get(b)).copied() else { continue };
         let (idx, w) = (cl.kid("Indexes").map(|n| n.ints()).unwrap_or_default(), cl.kid("Weights").map(|n| n.doubles()).unwrap_or_default());
-        // the geometry this cluster belongs to: the skin that holds it is connected to a geometry
+
         let Some(&(_, v0, _)) = geometries.first() else { continue };
         for (i, x) in idx.iter().zip(&w) {
             let at = v0 + *i as usize;
@@ -712,7 +696,7 @@ fn fbx_rig(objects: &FNode, connections: Option<&FNode>, geometries: &[(i64, usi
             }
         }
     }
-    // a mesh point that came from one fbx point is several points of ours (one for every texture coordinate): the weights of the point are shared by its copies
+
     rig.weights = weights;
     if rig.weights.iter().all(|w| w.is_empty()) {
         return None;
@@ -778,7 +762,7 @@ mod tests {
     fn a_gltf_text_file_with_its_data_inside_opens_like_a_glb() {
         let (mesh, rig) = crate::meshfile::tests_figure();
         let glb_bytes = crate::meshfile::write_glb(&mesh, Some(&rig), &[], 30.0);
-        // the same as a .gltf with the buffer as a data address and the pictures as views of it
+
         let g = crate::vrm::gltf::read_glb(&glb_bytes).unwrap();
         let mut json = g.json.clone();
         let b64 = {
@@ -812,7 +796,7 @@ mod tests {
         assert_eq!(r.bones.len(), rig.bones.len());
         assert_eq!(r.bones[1].name, rig.bones[1].name);
         assert!(r.weights.iter().filter(|w| !w.is_empty()).count() > mesh.verts.len() / 2);
-        // the units: the file is in centimetres, the mesh comes in metres (the figure is 2 m tall)
+
         let (lo, hi) = i.mesh.bounds();
         assert!((hi[1] - lo[1] - (mesh.bounds().1[1] - mesh.bounds().0[1]) * 100.0).abs() < 0.5 || (hi[1] - lo[1]) < 3.0);
     }

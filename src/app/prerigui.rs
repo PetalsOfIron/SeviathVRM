@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The pre-rig improver window: goes through the problems one at a time, zoomed in, with before and after.
-// Nothing changes until you press Fix, and every fix is an undo step.
-
 use crate::widgets::HelpExt;
 use std::collections::HashSet;
 
@@ -25,7 +22,7 @@ pub struct PreRig {
     before: Option<TextureHandle>,
     after: Option<TextureHandle>,
     shown: Option<(usize, u64, usize)>,
-    /// The square of the page that is shown: x, y, side.
+
     crop: (i32, i32, i32),
     message: Option<String>,
 }
@@ -36,7 +33,6 @@ impl Default for PreRig {
     }
 }
 
-/// A square of one layer over a dark checkerboard, so see-through and light edges can be seen.
 fn crop_image(l: &Layer, x0: i32, y0: i32, side: i32) -> ColorImage {
     let mut img = ColorImage::filled([side as usize, side as usize], Color32::TRANSPARENT);
     for y in 0..side {
@@ -74,7 +70,6 @@ impl SeviathApp {
         self.draw.doc.layers.iter().filter(|l| parts::is_part_layer(l) && !l.tiles.is_empty() && (!self.prerig.only_tagged || !any_tag || l.part.is_some())).map(|l| l.id).collect()
     }
 
-    /// Look at the drawing (this only looks).
     pub(super) fn prerig_check(&mut self) {
         let ids = self.prerig_layers();
         let d = &self.draw.doc;
@@ -87,7 +82,6 @@ impl SeviathApp {
         p.message = Some(if p.problems.is_empty() { "Nothing found.".into() } else { format!("{} things found in {} layers.", p.problems.len(), p.problems.iter().map(|x| x.layer).collect::<HashSet<_>>().len()) });
     }
 
-    /// After a fix: look at that layer again.
     fn prerig_recheck_layer(&mut self, id: LayerId) {
         let d = &self.draw.doc;
         let Some(l) = d.layers.iter().find(|l| l.id == id) else {
@@ -214,7 +208,7 @@ impl SeviathApp {
                                 ui.painter().image(t.id(), r, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
                             }
                             if mark {
-                                // the pixels that will change, outlined
+
                                 let (x0, y0, side) = self.prerig.crop;
                                 let k = r.width() / side as f32;
                                 for (x, y) in prob.px.iter().take(4000) {

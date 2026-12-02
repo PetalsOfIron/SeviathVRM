@@ -1,15 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Visual checks: drive the app with simulated input, render offscreen, write PNGs to target/screens/.
-// Run with `cargo test screens -- --nocapture`.
-
 use eframe::egui::{Color32, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 
 use crate::app::SeviathApp;
 use crate::doc::Blend;
 
-/// Only one test at a time uses the graphics card (each one opens its own device, and the computer
-/// may have little video memory). The lock is held until the test ends.
 fn lock_gpu() -> std::sync::MutexGuard<'static, ()> {
     static GPU: std::sync::Mutex<()> = std::sync::Mutex::new(());
     GPU.lock().unwrap_or_else(|e| e.into_inner())
@@ -18,7 +13,7 @@ fn lock_gpu() -> std::sync::MutexGuard<'static, ()> {
 fn save(h: &mut Harness<'_, SeviathApp>, name: &str) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("screens");
     std::fs::create_dir_all(&dir).unwrap();
-    // many tests share the GPU, so a render can time out: try again a few times
+
     let mut tries = 0;
     let img = loop {
         match h.render() {
@@ -40,7 +35,6 @@ fn button(h: &Harness<'_, SeviathApp>, pos: Pos2, pressed: bool) {
     h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
 }
 
-/// A stroke through `pts`, one pointer sample per frame.
 fn stroke(h: &mut Harness<'_, SeviathApp>, pts: &[Pos2]) {
     h.hover_at(pts[0]);
     h.step();
@@ -63,7 +57,6 @@ fn wave(from: Pos2, to: Pos2, amp: f32, n: usize) -> Vec<Pos2> {
         .collect()
 }
 
-/// Open a tool of the top bar of the Rig tab (meshes, skin, new:Warp, changers, glue, shapes) or the 3D page (3d).
 fn rig_tool(h: &mut Harness<'_, SeviathApp>, which: &str) {
     h.state_mut().test_open_tool(which);
     h.run_steps(3);
@@ -83,7 +76,6 @@ fn screens() {
         .build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
 
-    // Paint a few strokes with different sizes and colors.
     h.state_mut().draw_mut().brush_mut().size = 24.0;
     stroke(&mut h, &wave(pos2(520.0, 300.0), pos2(940.0, 300.0), 40.0, 40));
     h.state_mut().draw_mut().brush_mut().size = 60.0;
@@ -92,7 +84,7 @@ fn screens() {
     h.state_mut().draw_mut().brush_mut().size = 8.0;
     h.state_mut().draw_mut().primary = Color32::from_rgb(214, 168, 76);
     stroke(&mut h, &wave(pos2(560.0, 650.0), pos2(900.0, 640.0), 25.0, 60));
-    // Eraser through the green stroke.
+
     h.key_press(Key::E);
     h.state_mut().draw_mut().brush_mut().size = 30.0;
     stroke(&mut h, &[pos2(730.0, 380.0), pos2(730.0, 490.0), pos2(730.0, 600.0)]);
@@ -100,7 +92,6 @@ fn screens() {
     h.run_steps(2);
     save(&mut h, "01_draw");
 
-    // Every stroke became a named history step; Ctrl+Z / Ctrl+Y walk through them.
     let n = h.state().history().entries.len();
     assert_eq!(n, 4, "steps: {:?}", h.state().history().entries.iter().map(|e| e.label.clone()).collect::<Vec<_>>());
     assert!(h.state().history().entries[3].label.starts_with("Erase"), "{}", h.state().history().entries[3].label);
@@ -120,7 +111,6 @@ fn screens() {
     assert_eq!(h.state().history().cursor, n);
     assert_eq!(painted(&h), tiles_before);
 
-    // Zoom in at the pointer with the wheel, mirror with F, rotate with Alt+wheel.
     wheel(&h, pos2(730.0, 480.0), 4.0, Modifiers::NONE);
     h.run_steps(2);
     h.key_press(Key::F);
@@ -131,14 +121,12 @@ fn screens() {
     h.run_steps(3);
     save(&mut h, "02_zoom_rotate_mirror");
 
-    // Fit back (Ctrl+0), straighten, un-mirror.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Num0);
     h.state_mut().draw_mut().straighten();
     h.key_press(Key::F);
     h.run_steps(3);
     save(&mut h, "03_fit");
 
-    // Layers: a purple Multiply layer clipped to the strokes below it.
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::N);
     h.step();
     {
@@ -156,13 +144,11 @@ fn screens() {
     h.run_steps(3);
     save(&mut h, "05_clip_multiply");
 
-    // Put the strokes layer into a folder: the clip now uses the folder and the picture stays the same.
     h.state_mut().draw_mut().select(1);
     h.key_press_modifiers(Modifiers::COMMAND, Key::G);
     h.run_steps(4);
     save(&mut h, "06_folder");
 
-    // Organize: hide the color card, right-click a layer for its menu.
     h.state_mut().draw_mut().set_color_open(false);
     h.run_steps(3);
     let row = h.state().draw_mut_ref().layer_row(0).expect("row of the top layer");
@@ -176,7 +162,6 @@ fn screens() {
     h.key_press(Key::Escape);
     h.run_steps(2);
 
-    // References: a colorful picture in the Sub view, laid over the canvas, color taken by a click.
     {
         let pic = image::RgbaImage::from_fn(320, 240, |x, y| {
             let h = x as f32 / 320.0;
@@ -205,7 +190,6 @@ fn screens() {
     h.run_steps(2);
     assert_ne!(h.state().draw_mut_ref().primary, before, "clicking the reference should take its color");
 
-    // History window and settings pages
     h.state_mut().open_window(true, None);
     h.run_steps(3);
     save(&mut h, "08_history");
@@ -221,7 +205,6 @@ fn screens() {
     save(&mut h, "04_rig");
 }
 
-/// Steps until the background file job is done.
 fn wait_job(h: &mut Harness<'_, SeviathApp>) {
     for _ in 0..600 {
         h.step();
@@ -259,14 +242,12 @@ fn files_screens() {
     h.state_mut().files_mut().new_open = false;
     h.run_steps(2);
 
-    // open a project: the document is replaced and nothing is unsaved
     h.state_mut().test_open(dir.join("Hair study.seviath"));
     wait_job(&mut h);
     assert_eq!(testdoc::shape(&h.state().draw_mut_ref().doc), testdoc::shape(&sample));
     assert!(!h.state().test_dirty());
     assert_eq!(h.state().file_name(), "Hair study");
 
-    // paint: now there are unsaved changes; Ctrl+S saves them in the background
     stroke(&mut h, &wave(pos2(500.0, 400.0), pos2(800.0, 450.0), 30.0, 12));
     assert!(h.state().test_dirty());
     h.key_press_modifiers(Modifiers::COMMAND, Key::S);
@@ -275,7 +256,6 @@ fn files_screens() {
     let back = project::load(&dir.join("Hair study.seviath")).unwrap();
     assert_eq!(back.layers.len(), h.state().draw_mut_ref().doc.layers.len());
 
-    // opening another file with unsaved changes asks first
     stroke(&mut h, &wave(pos2(500.0, 500.0), pos2(800.0, 550.0), 30.0, 8));
     h.state_mut().test_open(dir.join("Night sky.seviath"));
     h.run_steps(3);
@@ -283,7 +263,6 @@ fn files_screens() {
     save(&mut h, "unsaved_changes");
 }
 
-/// Alpha of the layer `li` at a screen position.
 fn alpha_at(h: &Harness<'_, SeviathApp>, li: usize, at: Pos2) -> u8 {
     let d = h.state().draw_mut_ref();
     let p = d.screen_to_doc(at);
@@ -299,7 +278,6 @@ fn selection_screens() {
     h.run_steps(4);
     let labels = |h: &Harness<'_, SeviathApp>| h.state().history().entries.iter().map(|e| e.label.clone()).collect::<Vec<_>>();
 
-    // Rectangle selection, then a brush stroke only paints inside it.
     h.key_press(Key::M);
     stroke(&mut h, &[pos2(560.0, 300.0), pos2(700.0, 450.0), pos2(820.0, 560.0)]);
     h.run_steps(2);
@@ -313,7 +291,6 @@ fn selection_screens() {
     assert_eq!(alpha_at(&h, 0, pos2(880.0, 430.0)), 0, "right of the selection");
     save(&mut h, "sel_01_rectangle_clip");
 
-    // Move & transform the selected paint: Ctrl+T, then drag inside, then Enter.
     h.key_press_modifiers(Modifiers::COMMAND, Key::T);
     h.run_steps(2);
     assert!(h.state().draw_mut_ref().transforming());
@@ -328,7 +305,6 @@ fn selection_screens() {
     assert!(labels(&h).last().unwrap().starts_with("Transform"), "{:?}", labels(&h));
     assert!(alpha_at(&h, 0, pos2(780.0, 530.0)) > 0, "moved paint is at its new place");
 
-    // Quick mask: Q shows the selection as a red layer, Q again turns it back into a selection.
     h.key_press(Key::Q);
     h.run_steps(2);
     assert_eq!(h.state().draw_mut_ref().doc.layers[0].name, "Quick mask");
@@ -345,9 +321,8 @@ fn selection_screens() {
         let p = d.screen_to_doc(pos2(700.0, 680.0));
         d.doc.selection.as_ref().map(|s| s.at(p.x as i32, p.y as i32)).unwrap_or(0)
     };
-    assert!(sel_ok > 200, "the painted quick mask became selection: {sel_ok}"); // brush opacity 95%
+    assert!(sel_ok > 200, "the painted quick mask became selection: {sel_ok}");
 
-    // Deselect, then symmetry: one stroke on the left appears on the right too.
     h.key_press_modifiers(Modifiers::COMMAND, Key::D);
     h.run_steps(2);
     assert!(h.state().draw_mut_ref().doc.selection.is_none());
@@ -370,7 +345,7 @@ fn selection_screens() {
         let d = h.state().draw_mut_ref();
         let p = d.screen_to_doc(pos2(547.0, 258.0));
         let mirrored = (2.0 * center.0 - p.x, p.y);
-        // the most paint near each point (the stabilizer smooths the line a little off the raw path)
+
         let most = |x: f32, y: f32| {
             let img = crate::files::layer_rgba(&d.doc.layers[0], x as i32 - 100, y as i32 - 100, 200, 200);
             img.pixels().map(|p| p.0[3]).max().unwrap()
@@ -380,7 +355,6 @@ fn selection_screens() {
     save(&mut h, "sel_04_symmetry");
     assert!(left > 0 && right > 0, "mirror copy painted: {left} {right}");
 
-    // Lasso fill: draw a shape with the Fill tool in lasso mode.
     h.state_mut().draw_mut().tools_mut().sym.mode = SymMode::Off;
     h.state_mut().draw_mut().tools_mut().sym_open = false;
     h.key_press(Key::G);
@@ -391,7 +365,6 @@ fn selection_screens() {
     assert!(alpha_at(&h, 0, pos2(910.0, 660.0)) > 200, "lasso fill painted");
     assert!(labels(&h).last().unwrap().starts_with("Lasso fill"), "{:?}", labels(&h));
 
-    // Magic wand on the filled shape, then the options panel and selection bar are shown.
     h.key_press(Key::M);
     h.state_mut().draw_mut().tools_mut().sel_shape = crate::tabs::draw::SelShape::Wand;
     h.hover_at(pos2(910.0, 660.0));
@@ -410,7 +383,6 @@ fn selection_screens() {
     assert_eq!(wand_ok, (255, 0));
     save(&mut h, "sel_05_wand");
 
-    // Undo walks back through it all, selection included.
     let n = h.state().history().entries.len();
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Z);
     h.run_steps(2);
@@ -465,7 +437,6 @@ fn organizer_screens() {
         v
     };
 
-    // Filters stack, NOT flips one, saved presets live in the project.
     h.state_mut().draw_mut().layer_ui_mut().filter.query = "hair".into();
     assert_eq!(names(&h), ["Hair back", "Hair front"]);
     h.state_mut().draw_mut().layer_ui_mut().filter.cycle(ChipKind::Locked);
@@ -480,7 +451,6 @@ fn organizer_screens() {
     assert_eq!(names(&h), ["Skin"]);
     h.state_mut().draw_mut().layer_ui_mut().filter.clear();
 
-    // Sorting by name gives a flat, alphabetical list.
     h.state_mut().draw_mut().layer_ui_mut().sort = SortBySafe(SortBy::Name);
     let sorted = h.state().draw_mut_ref().shown_layer_names();
     let mut alpha = sorted.clone();
@@ -488,7 +458,6 @@ fn organizer_screens() {
     assert_eq!(sorted, alpha);
     h.state_mut().draw_mut().layer_ui_mut().sort = SortBySafe(SortBy::Z);
 
-    // Keyboard flow: Alt+L focuses the search box, typing jumps to the match.
     h.key_press_modifiers(Modifiers::ALT, Key::L);
     h.run_steps(3);
     h.event(Event::Text("ski".into()));
@@ -499,11 +468,10 @@ fn organizer_screens() {
     h.run_steps(3);
     assert!(h.state().draw_mut_ref().shown_layer_names().len() > 3, "Escape clears the search");
 
-    // make room for the layer rows
     h.state_mut().draw_mut().set_color_open(false);
     h.state_mut().draw_mut().layouts.working.set_mode(crate::layout::PanelId::SubView, crate::layout::Mode::Hidden);
     h.run_steps(3);
-    // Ctrl + click on rows picks several layers; a batch edit hits all of them and is one history step.
+
     let rows: Vec<Pos2> = ["Hair front", "Skin"]
         .iter()
         .map(|n| {
@@ -540,7 +508,6 @@ fn organizer_screens() {
     }
     h.state_mut().draw_mut().layer_ui_mut().multi.clear();
 
-    // Delete a folder and put it back with "Oops".
     let before: Vec<String> = h.state().draw_mut_ref().doc.layers.iter().map(|l| l.name.clone()).collect();
     h.state_mut().draw_mut().test_delete_layer(folder);
     h.run_steps(2);
@@ -555,7 +522,6 @@ fn organizer_screens() {
         assert_eq!(d.doc.layers.iter().find(|l| l.name == "Eyes").unwrap().parent, Some(f), "folder contents came back inside it");
     }
 
-    // New layers beside one, clipped to it; select the pixels of a layer.
     h.state_mut().draw_mut().test_layer_beside(skin, true, true);
     {
         let d = h.state().draw_mut_ref();
@@ -581,7 +547,6 @@ fn organizer_screens() {
         assert_eq!(d.doc.selection.as_ref().and_then(|s| s.bounds()), Some((300, 400, 420, 480)));
     }
 
-    // Save a filter, look at the drawer, and the quick bar.
     {
         let d = h.state_mut().draw_mut();
         let ui = d.layer_ui_mut();
@@ -621,7 +586,6 @@ fn newproject_screens() {
     h.state_mut().files_mut().new_open = false;
     h.run_steps(2);
 
-    // Create a rig-ready 300 DPI project with a gradient background, thirds guides and tags.
     let np = NewProject {
         name: "Bust sheet".into(),
         w: 2480,
@@ -648,7 +612,6 @@ fn newproject_screens() {
     assert!(!h.state().test_dirty(), "a new project starts clean");
     save(&mut h, "np_02_created");
 
-    // Project info: change DPI, notes and guides as one undoable step; undo brings them back.
     h.state_mut().test_open_info();
     h.run_steps(3);
     save(&mut h, "np_03_info");
@@ -666,7 +629,6 @@ fn newproject_screens() {
     assert_eq!(h.state().draw_mut_ref().doc.meta.dpi, 300, "undo restores the print size");
     assert_eq!(h.state().draw_mut_ref().doc.meta.guides.len(), 4);
 
-    // Saved projects show size, DPI and tags in the manager, and can be found by tag.
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("test-projects-np");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -692,7 +654,7 @@ fn gradient_screens() {
     let _gpu = lock_gpu();
     let mut h = Harness::builder().with_size([1440.0, 900.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
-    // the Gradient tool: drag out a Sunset gradient top to bottom
+
     h.key_press_modifiers(Modifiers::SHIFT, Key::G);
     h.run_steps(2);
     {
@@ -717,7 +679,6 @@ fn gradient_screens() {
     assert!(h.state().history().entries.last().unwrap().label.starts_with("Gradient"));
     save(&mut h, "grad_02_applied");
 
-    // Radial inside a selection, repeated, multiplied over the first gradient
     h.key_press(Key::M);
     stroke(&mut h, &[pos2(560.0, 300.0), pos2(700.0, 400.0), pos2(820.0, 520.0)]);
     h.key_press_modifiers(Modifiers::SHIFT, Key::G);
@@ -739,7 +700,6 @@ fn gradient_screens() {
     assert!(outside[0] != 0 && outside != [0; 4], "outside the selection the first gradient is still there: {outside:?} (was like {before_outside:?})");
     save(&mut h, "grad_03_radial_in_selection");
 
-    // Gradient map turns the layer's colors into the gradient by lightness
     h.key_press_modifiers(Modifiers::COMMAND, Key::D);
     h.run_steps(2);
     {
@@ -761,7 +721,6 @@ fn gradient_screens() {
     assert_eq!(h.state().draw_mut_ref().pixel_rgba(0, pos2(740.0, 790.0)), bottom_after_rainbow_or(bottom, &h), "undo brings the colors back");
     save(&mut h, "grad_04_map_undone");
 
-    // Painting with the gradient: the stroke changes color along its length
     h.key_press(Key::B);
     h.state_mut().draw_mut().brush_mut().size = 40.0;
     {
@@ -788,7 +747,7 @@ fn gradient_screens() {
 }
 
 fn bottom_after_rainbow_or(_bottom: [u8; 4], h: &Harness<'_, SeviathApp>) -> [u8; 4] {
-    // the pixel did not change under the rainbow (it is outside the selection), so it is the sunset's bottom
+
     h.state().draw_mut_ref().pixel_rgba(0, pos2(740.0, 790.0))
 }
 
@@ -797,7 +756,7 @@ fn randomizer_screens() {
     let _gpu = lock_gpu();
     let mut h = Harness::builder().with_size([1440.0, 900.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
-    h.state_mut().draw_mut().test_rand_open(1, 3); // Skin, seed 3
+    h.state_mut().draw_mut().test_rand_open(1, 3);
     h.run_steps(4);
     let palette = h.state().draw_mut_ref().rand_swatches();
     assert_eq!(palette.len(), 5);
@@ -805,7 +764,6 @@ fn randomizer_screens() {
     assert!(lights[4] > lights[0], "dark to light: {palette:?}");
     save(&mut h, "rand_01_window");
 
-    // speckle inside a selection
     h.key_press(Key::M);
     stroke(&mut h, &[pos2(540.0, 200.0), pos2(700.0, 300.0), pos2(860.0, 420.0)]);
     h.state_mut().draw_mut().test_rand_apply(2);
@@ -815,7 +773,6 @@ fn randomizer_screens() {
     assert_eq!(h.state().draw_mut_ref().pixel_rgba(0, pos2(900.0, 700.0))[3], 0);
     save(&mut h, "rand_02_speckle");
 
-    // recolor flats keeps the lineart
     h.key_press_modifiers(Modifiers::COMMAND, Key::D);
     h.run_steps(2);
     {
@@ -864,7 +821,6 @@ fn vector_screens() {
     h.run_steps(4);
     let labels = |h: &Harness<'_, SeviathApp>| h.state().history().entries.iter().map(|e| e.label.clone()).collect::<Vec<_>>();
 
-    // The vector pen on a pixel layer starts a vector layer
     h.key_press(Key::P);
     h.run_steps(2);
     h.state_mut().draw_mut().vec_mut().style.size = 14.0;
@@ -880,7 +836,6 @@ fn vector_screens() {
     assert!(labels(&h).last().unwrap().starts_with("Vector line"), "{:?}", labels(&h));
     assert!(!h.state().draw_mut_ref().doc.layers[0].tiles.is_empty(), "pixels were drawn from the line");
 
-    // A pointed, thick, colored line
     {
         let v = h.state_mut().draw_mut().vec_mut();
         v.style.size = 30.0;
@@ -892,7 +847,6 @@ fn vector_screens() {
     assert_eq!(h.state().draw_mut_ref().vector_strokes(0).len(), 2, "same layer, second line");
     save(&mut h, "vec_01_lines");
 
-    // Hold still at the end of a rough circle: it becomes a clean one
     let center = pos2(730.0, 620.0);
     let circle: Vec<Pos2> = (0..=44).map(|i| {
         let a = i as f32 / 44.0 * 6.2;
@@ -909,7 +863,7 @@ fn vector_screens() {
         h.step();
     }
     for _ in 0..6 {
-        h.step(); // the pen rests
+        h.step();
     }
     button(&h, *circle.last().unwrap(), false);
     h.run_steps(3);
@@ -927,13 +881,12 @@ fn vector_screens() {
     }
     save(&mut h, "vec_02_circle");
 
-    // The eraser cuts the first line into two pieces
     h.key_press(Key::E);
     h.run_steps(2);
     h.state_mut().draw_mut().brush_mut().size = 40.0;
     h.state_mut().draw_mut().vec_mut().erase = EraseMode::Cut;
     let before = h.state().draw_mut_ref().vector_strokes(0).len();
-    // a point of the first line, right where the eraser will cross it
+
     let probe = {
         let d = h.state().draw_mut_ref();
         let dense = crate::vector::densify(&d.vector_strokes(0)[0].pts, 2.0);
@@ -946,17 +899,16 @@ fn vector_screens() {
     assert_eq!(after, before + 1, "the touched line is now two lines");
     assert_eq!(alpha_at(&h, 0, probe), 0, "the gap is empty");
     assert!(labels(&h).last().unwrap().starts_with("Vector erase"), "{:?}", labels(&h));
-    // Cmd+Z brings the line back
+
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
     assert_eq!(h.state().draw_mut_ref().vector_strokes(0).len(), before, "undo restores the lines");
     assert!(alpha_at(&h, 0, probe) > 0, "the line is whole again");
 
-    // Edit lines: drag a node
     h.key_press(Key::P);
     h.run_steps(2);
     h.state_mut().draw_mut().vec_mut().mode = crate::tabs::draw::vector_ui::VecMode::Edit;
-    h.state_mut().draw_mut().test_vec_select(1); // the blue line
+    h.state_mut().draw_mut().test_vec_select(1);
     h.run_steps(2);
     save(&mut h, "vec_03_edit");
     let s = h.state().draw_mut_ref().vector_strokes(0)[1].clone();
@@ -979,7 +931,6 @@ fn vector_screens() {
     assert_eq!(moved.pts.len(), s.pts.len(), "no node was added or lost");
     assert!(labels(&h).last().unwrap().starts_with("Move node"), "{:?}", labels(&h));
 
-    // Delete removes the selected node, then (no node) the line
     let n_before = h.state().draw_mut_ref().vector_strokes(0)[1].pts.len();
     h.key_press(Key::Delete);
     h.run_steps(3);
@@ -991,7 +942,6 @@ fn vector_screens() {
     save(&mut h, "vec_04_after_delete");
 }
 
-/// Step until `ok` holds (a background job finished).
 fn wait_until(h: &mut Harness<'_, SeviathApp>, what: &str, ok: impl Fn(&Harness<'_, SeviathApp>) -> bool) {
     for _ in 0..400 {
         h.step();
@@ -1011,7 +961,7 @@ fn trace_screens() {
     let _gpu = lock_gpu();
     let mut h = Harness::builder().with_size([1440.0, 900.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
-    // a pixel drawing: a thick ring, a bar and a red blob
+
     let id = {
         let d = h.state_mut().draw_mut();
         let (w, hh) = (d.doc.w, d.doc.h);
@@ -1045,7 +995,6 @@ fn trace_screens() {
     }
     save(&mut h, "trace_02_both_preview");
 
-    // trace for real: a new vector layer above, the original hidden
     h.state_mut().draw_mut().trace_mut().set_mode(TraceMode::Both);
     h.state_mut().draw_mut().test_trace_now();
     wait_until(&mut h, "the trace", |h| !h.state().draw_mut_ref().trace_mut_ref().open);
@@ -1057,12 +1006,12 @@ fn trace_screens() {
         assert!(v.strokes.len() >= 2, "the ring and the bar: {}", v.strokes.len());
         assert!(!v.fills.is_empty(), "the red blob");
         assert!(!d.doc.layers[1].visible, "the original is hidden");
-        // the traced drawing lies where the original was
+
         let on_ring = crate::files::layer_rgba(&d.doc.layers[0], 1200 + 520, 1300, 1, 1).get_pixel(0, 0).0;
         assert!(on_ring[3] > 128, "the ring is traced: {on_ring:?}");
         let in_blob = crate::files::layer_rgba(&d.doc.layers[0], 2000, 2200, 1, 1).get_pixel(0, 0).0;
         assert!(in_blob[0] > 150 && in_blob[1] < 120 && in_blob[3] > 200, "the blob is a red shape: {in_blob:?}");
-        // the line keeps its thickness
+
         let width = v.strokes.iter().map(|s| s.style.size).fold(0.0f32, f32::max);
         assert!((width - 40.0).abs() < 8.0 || (width - 50.0).abs() < 8.0, "thickness kept: {width}");
     }
@@ -1070,7 +1019,6 @@ fn trace_screens() {
     h.run_steps(3);
     save(&mut h, "trace_03_result");
 
-    // one undo brings the original back and removes the traced layer
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
     let d = h.state().draw_mut_ref();
@@ -1084,7 +1032,7 @@ fn filter_screens() {
     let _gpu = lock_gpu();
     let mut h = Harness::builder().with_size([1440.0, 900.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
-    // a drawing: a red disc and a black bar on transparent
+
     let (w, hh) = (3000u32, 4000u32);
     {
         let d = h.state_mut().draw_mut();
@@ -1101,7 +1049,6 @@ fn filter_screens() {
     let at = |h: &Harness<'_, SeviathApp>, x: i32, y: i32| crate::files::layer_rgba(&h.state().draw_mut_ref().doc.layers[0], x, y, 1, 1).get_pixel(0, 0).0;
     assert_eq!(at(&h, 1300, 1000)[3], 0, "outside the disc (just above it)");
 
-    // Gaussian blur: the paint spreads past the old edge
     h.state_mut().draw_mut().open_filter("blur");
     h.run_steps(2);
     h.state_mut().draw_mut().filter_ui_mut().set_param("radius", 40.0);
@@ -1121,7 +1068,6 @@ fn filter_screens() {
     h.run_steps(3);
     assert_eq!(at(&h, 1300, 995)[3], 0, "undo takes the blur away");
 
-    // a color adjustment: hue 120 degrees turns red into green
     h.state_mut().draw_mut().open_filter("hsl");
     h.run_steps(2);
     h.state_mut().draw_mut().filter_ui_mut().set_param("hue", 120.0);
@@ -1134,7 +1080,6 @@ fn filter_screens() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
 
-    // the filter only touches the selection
     h.key_press(Key::M);
     stroke(&mut h, &[pos2(540.0, 300.0), pos2(640.0, 400.0), pos2(740.0, 480.0)]);
     h.state_mut().draw_mut().open_filter("invert");
@@ -1151,7 +1096,6 @@ fn filter_screens() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::D);
     h.run_steps(3);
 
-    // curves editor, and the check views
     h.state_mut().draw_mut().open_filter("curves");
     h.run_steps(6);
     save(&mut h, "flt_02_curves");
@@ -1167,7 +1111,7 @@ fn filter_screens() {
     save(&mut h, "flt_04_check_colorblind");
     h.state_mut().draw_mut().check = CheckView::Normal;
     h.run_steps(2);
-    // locked layers and pixel-less layers say why they can't be filtered
+
     h.state_mut().draw_mut().doc.layers[0].locked = true;
     h.state_mut().draw_mut().open_filter("blur");
     assert!(!h.state().draw_mut_ref().filter_open_now());
@@ -1225,7 +1169,6 @@ fn effects_screens() {
     let flat = |h: &Harness<'_, SeviathApp>, x: u32, y: u32| *crate::files::flatten(&h.state().draw_mut_ref().doc).get_pixel(x, y);
     assert_eq!(flat(&h, 2300, 1800).0[..3], [255, 255, 255], "plain paper right of the disc");
 
-    // a shadow and an outline appear around the disc, and the paint itself is untouched
     {
         let d = h.state_mut().draw_mut();
         d.doc.layers[0].fx = vec![
@@ -1242,7 +1185,6 @@ fn effects_screens() {
     save(&mut h, "fx_01_effects_on_canvas");
     assert_eq!(h.state().draw_mut_ref().doc.layers[0].tiles.len(), tiles_before);
 
-    // an adjustment layer: invert turns the paper black and the red cyan, and it undoes in one step
     h.state_mut().draw_mut().apply_external("New adjustment layer", |d| d.add_adjustment("invert"));
     h.run_steps(6);
     assert_eq!(h.state().draw_mut_ref().doc.layers[0].kind, LayerKind::Adjust);
@@ -1291,7 +1233,7 @@ fn reference_window_resizes_from_every_side() {
     let r0 = h.state().draw_mut_ref().ref_window_rect();
     assert!(r0.width() > 300.0 && r0.width() < 450.0, "small by default: {r0:?}");
     save(&mut h, "ref_popout_small");
-    // drag the left edge to the left, the top edge up, the bottom edge down and the right edge right
+
     let c = r0.center();
     stroke(&mut h, &[pos2(r0.left() + 1.0, c.y), pos2(r0.left() - 60.0, c.y), pos2(r0.left() - 120.0, c.y)]);
     h.run_steps(3);
@@ -1353,7 +1295,7 @@ fn light_and_depth_screens() {
     h.run_steps(4);
     {
         let d = h.state_mut().draw_mut();
-        // a flat colored picture, so the shading shows on top of something
+
         let (w, hh) = (d.doc.w, d.doc.h);
         let img = image::RgbaImage::from_pixel(w, hh, image::Rgba([210, 140, 120, 255]));
         d.doc.layers[0].tiles = crate::files::tiles_from_rgba(&img, 0, 0, w, hh);
@@ -1379,18 +1321,18 @@ fn light_and_depth_screens() {
     let li = h.state().draw_mut_ref().doc.layers.iter().position(|l| l.kind == LayerKind::Light).unwrap();
     assert_eq!(li, 0, "the light layer is on top");
     let shown = |h: &mut Harness<'_, SeviathApp>, x: u32| h.render().expect("render").get_pixel(x, 760).0;
-    // the dome fills the middle of the page on screen; sample its left and right sides
+
     let (l1, r1) = (shown(&mut h, 575), shown(&mut h, 925));
     save(&mut h, "light_01_from_the_left");
     assert!(l1[0] as i32 - l1[2] as i32 > r1[0] as i32 - r1[2] as i32 + 20, "lit warm on the left, cool shade on the right: {l1:?} {r1:?}");
-    // turn the sun around
+
     h.state_mut().draw_mut().doc.layers[li].light.as_mut().unwrap().dir = [0.6, 0.0];
     h.state_mut().draw_mut().doc.mark_all_dirty();
     h.run_steps(6);
     let (l2, r2) = (shown(&mut h, 575), shown(&mut h, 925));
     save(&mut h, "light_02_from_the_right");
     assert!(r2[0] as i32 - r2[2] as i32 > l2[0] as i32 - l2[2] as i32 + 20, "now the right side is lit: {l2:?} {r2:?}");
-    // selecting the depth layer shows it as a gray picture
+
     let di = h.state().draw_mut_ref().doc.layers.iter().position(|l| l.depth).unwrap();
     let did = h.state().draw_mut_ref().doc.layers[di].id;
     h.state_mut().draw_mut().set_active(did);
@@ -1449,7 +1391,6 @@ fn material_screens() {
     assert_eq!(h.state().history().entries.len(), 0);
 }
 
-
 #[test]
 fn my_brushes_save_import_and_stamp() {
     let _gpu = lock_gpu();
@@ -1459,19 +1400,19 @@ fn my_brushes_save_import_and_stamp() {
     std::fs::create_dir_all(&dir).unwrap();
     {
         let d = h.state_mut().draw_mut();
-        // save the brush in hand under a new name, with its credit
+
         d.lib_meta_mut().name = format!("Test brush {}", std::process::id());
         d.lib_meta_mut().author = "Seviath".into();
         d.lib_meta_mut().license = "CC0".into();
         d.save_current_brush();
         assert!(d.brush_list_has(&format!("Test brush {}", std::process::id())), "it shows up in the brush list");
-        // a picture becomes a stamp brush
+
         let pic = dir.join("Star dust.png");
         image::RgbaImage::from_fn(40, 40, |x, y| if (x as i32 - 20).abs() + (y as i32 - 20).abs() < 14 { image::Rgba([255, 200, 0, 255]) } else { image::Rgba([0, 0, 0, 0]) }).save(&pic).unwrap();
         d.import_brushes(&[pic]);
         assert!(d.brush_list_has("Star dust"));
         assert_eq!(d.brush().tip, crate::brush::Tip::Image, "and it is the brush in hand now");
-        // a stamp from what is selected
+
         let (w, hh) = (d.doc.w, d.doc.h);
         let blob = image::RgbaImage::from_fn(w, hh, |x, y| if (x as f32 - 400.0).hypot(y as f32 - 400.0) < 120.0 { image::Rgba([30, 120, 60, 255]) } else { image::Rgba([0, 0, 0, 0]) });
         d.doc.layers[0].tiles = crate::files::tiles_from_rgba(&blob, 0, 0, w, hh);
@@ -1480,7 +1421,7 @@ fn my_brushes_save_import_and_stamp() {
         d.brush_mut().tip = crate::brush::Tip::Round;
         d.tip_from_selection();
         assert_eq!(d.brush().tip, crate::brush::Tip::Image, "the selection is the stamp");
-        // clean up what the test saved
+
         for n in [format!("Test brush {}", std::process::id()), "Star dust".to_string()] {
             crate::brush::userlib::delete_in(&crate::brush::userlib::dir(), &n);
         }
@@ -1510,7 +1451,7 @@ fn text_screens() {
     h.key_press(Key::T);
     h.run_steps(2);
     let before = h.state().draw_mut_ref().doc.layers.len();
-    // a click on the canvas starts a text
+
     stroke(&mut h, &[pos2(560.0, 520.0)]);
     h.run_steps(4);
     let (i, n) = {
@@ -1518,12 +1459,12 @@ fn text_screens() {
         (d.doc.index_of(d.active_id()).unwrap(), d.doc.layers.len())
     };
     assert_eq!(n, before + 1, "a text layer was made");
-    // the words box has the keyboard now (typing is one undo step); Escape lets go of it
+
     h.key_press(Key::Escape);
     h.run_steps(3);
     assert!(h.state().draw_mut_ref().doc.layers[i].text.is_some() && h.state().draw_mut_ref().doc.layers[i].kind == LayerKind::Vector);
     assert!(h.state().history().entries.last().unwrap().label.contains("text"), "{:?}", h.state().history().entries.last().map(|e| e.label.clone()));
-    // the words, in Latvian too, bent along an arch
+
     {
         let d = h.state_mut().draw_mut();
         let t = d.doc.layers[i].text.as_mut().unwrap();
@@ -1539,13 +1480,13 @@ fn text_screens() {
     let sample = h.state().draw_mut_ref().doc.layers[i].tiles.values().flat_map(|t| t.iter()).find(|c| c.a() == 255).copied().unwrap();
     assert!(sample.r() > 150 && sample.g() < 100, "in the chosen color: {sample:?}");
     save(&mut h, "text_01_bent_latvian");
-    // dragging the text with the Text tool moves it
+
     let x0 = h.state().draw_mut_ref().doc.layers[i].text.as_ref().unwrap().x;
     stroke(&mut h, &[pos2(600.0, 570.0), pos2(640.0, 590.0), pos2(680.0, 610.0)]);
     h.run_steps(3);
     let x1 = h.state().draw_mut_ref().doc.layers[i].text.as_ref().unwrap().x;
     assert!(x1 > x0 + 50.0, "dragged to the right: {x0} -> {x1}");
-    // a font kept in the project survives saving and opening
+
     {
         let d = h.state_mut().draw_mut();
         let bytes = crate::fonts::load(crate::fonts::MONO, &[]).unwrap();
@@ -1561,7 +1502,7 @@ fn text_screens() {
         assert_eq!(back.meta.fonts.len(), 1, "the font file is inside the project");
         assert!(back.layers[bi].tiles.values().flat_map(|t| t.iter()).any(|c| c.a() == 255), "and the text is painted after opening");
     }
-    // undo takes the last change away
+
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
 }
@@ -1576,7 +1517,7 @@ fn signature_screens() {
     h.run_steps(4);
     let (rect, _) = h.state().test_sign_pad();
     assert!(rect.width() > 400.0, "the pad is there: {rect:?}");
-    // two lines: a wavy name and an underline
+
     let a = rect.min + vec2(40.0, 100.0);
     let name: Vec<Pos2> = (0..24).map(|i| a + vec2(i as f32 * 14.0, (i as f32 * 0.9).sin() * 40.0)).collect();
     stroke(&mut h, &name);
@@ -1586,12 +1527,12 @@ fn signature_screens() {
     assert_eq!(sig.strokes.len(), 2, "two lines");
     assert!(sig.strokes[0].pts.len() >= 15, "{} points", sig.strokes[0].pts.len());
     assert!(sig.strokes[1].pts[0][3] >= sig.strokes[0].pts.last().unwrap()[3], "times go forward");
-    // keep it in the Full slot
+
     h.get_by_label("Save in this slot").click();
     h.run_steps(3);
     let kept = crate::signature::load_in(&crate::signature::dir(), crate::signature::Slot::Full).expect("saved");
     assert_eq!(kept.strokes.len(), 2);
-    // stamp it
+
     let n = h.state().draw_mut_ref().doc.layers.len();
     h.get_by_label("Stamp it").click();
     h.run_steps(4);
@@ -1602,12 +1543,12 @@ fn signature_screens() {
         assert!(!d.doc.layers[0].tiles.is_empty(), "the stamp is painted");
     }
     assert!(h.state().history().entries.last().unwrap().label.contains("Stamp"));
-    // the export rule
+
     h.get_by_label_contains("Add my signature to exports").click();
     h.run_steps(3);
     let r = h.state().draw_mut_ref().doc.meta.auto_sign;
     assert!(r.on && r.slot == crate::signature::Slot::Full);
-    // write it live
+
     let n = h.state().draw_mut_ref().doc.layers.len();
     h.get_by_label("Write it live").click();
     h.run_steps(2);
@@ -1635,7 +1576,7 @@ fn font_maker_screens() {
     assert_eq!(h.state().test_font_maker().order[0], 'A', "starts with the first letter");
     let rect = h.state().test_font_maker().pad_rect;
     assert!(rect.width() > 300.0);
-    // a gothic-ish A: two slanted strokes and a bar, then B as a ring
+
     let at = |x: f32, y: f32| rect.min + vec2(x, y);
     stroke(&mut h, &[at(60.0, 288.0), at(120.0, 120.0), at(160.0, 80.0)]);
     stroke(&mut h, &[at(160.0, 80.0), at(220.0, 200.0), at(260.0, 288.0)]);
@@ -1652,7 +1593,7 @@ fn font_maker_screens() {
     stroke(&mut h, &ring);
     h.run_steps(2);
     assert!(h.state().test_font_maker().font.glyphs.contains_key(&'B'));
-    // in the project, and used as text
+
     h.get_by_label("Use in this project").click();
     h.run_steps(3);
     assert_eq!(h.state().draw_mut_ref().doc.meta.fonts.len(), 1);
@@ -1684,13 +1625,13 @@ fn recorder_screens() {
     h.get_by_label("Start recording").click();
     h.run_steps(3);
     assert!(h.state().test_recording().is_some(), "recording started");
-    // draw on the canvas behind the window: every finished stroke is a frame
+
     stroke(&mut h, &[pos2(560.0, 300.0), pos2(700.0, 330.0), pos2(820.0, 300.0)]);
     h.run_steps(3);
     stroke(&mut h, &[pos2(560.0, 900.0), pos2(700.0, 930.0), pos2(820.0, 900.0)]);
     wait_until(&mut h, "frames are encoded", |h| h.state().test_recording().is_some_and(|r| r.0 >= 3));
     save(&mut h, "rec_01_recording");
-    // pause: new strokes are not filmed
+
     h.get_by_label("Pause").click();
     h.run_steps(3);
     let frozen = h.state().test_recording().unwrap().0;
@@ -1707,7 +1648,7 @@ fn recorder_screens() {
     let bytes = std::fs::read(&out).unwrap();
     assert_eq!(&bytes[4..8], b"ftyp");
     assert!(bytes.windows(4).any(|w| w == b"avc1"));
-    // 3000 x 4000 picture, 1080p: portrait 810 x 1080
+
     let a = bytes.windows(4).position(|w| w == b"avc1").unwrap();
     assert_eq!((u16::from_be_bytes([bytes[a + 28], bytes[a + 29]]), u16::from_be_bytes([bytes[a + 30], bytes[a + 31]])), (810, 1080), "the video is the picture");
     assert!(h.state().test_recording().is_none());
@@ -1723,7 +1664,7 @@ fn work_history_screens() {
     h.run_steps(3);
     stroke(&mut h, &[pos2(560.0, 500.0), pos2(700.0, 530.0), pos2(820.0, 500.0)]);
     h.run_steps(3);
-    // an imported picture counts too
+
     h.state_mut().draw_mut().import_picture_layer(&image::RgbaImage::from_pixel(40, 40, image::Rgba([200, 30, 30, 255])), "my photo");
     h.run_steps(4);
     {
@@ -1736,7 +1677,7 @@ fn work_history_screens() {
     h.state_mut().test_open_work_history();
     h.run_steps(4);
     save(&mut h, "log_01_work_history");
-    // a reference that stays on show is counted, and written down when it is hidden
+
     {
         let mut png = Vec::new();
         image::RgbaImage::from_pixel(32, 32, image::Rgba([10, 120, 200, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
@@ -1749,15 +1690,14 @@ fn work_history_screens() {
         h.step();
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
-    h.state_mut().test_open_work_history(); // writes the time so far into the log
+    h.state_mut().test_open_work_history();
     h.run_steps(3);
     let log = &h.state().draw_mut_ref().doc.log;
     let r = log.entries.iter().find(|e| e.kind == "reference").expect("the reference time is in the log");
     assert_eq!(r.layer, "pose sheet");
-    assert!(r.secs >= 2.0, "{}", r.secs); // the test clock runs faster than the wall clock
+    assert!(r.secs >= 2.0, "{}", r.secs);
     assert_eq!(log.verify(), Ok(()));
 }
-
 
 #[test]
 fn palette_and_shortcut_screens() {
@@ -1765,7 +1705,7 @@ fn palette_and_shortcut_screens() {
     let _gpu = lock_gpu();
     let mut h = Harness::builder().with_size([1440.0, 1300.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
-    // Ctrl+K opens the palette, typing narrows it, Enter runs the first match
+
     h.key_press_modifiers(Modifiers::COMMAND, Key::K);
     h.run_steps(3);
     let before = h.state().draw_mut_ref().doc.layers.len();
@@ -1775,7 +1715,7 @@ fn palette_and_shortcut_screens() {
     h.key_press(Key::Enter);
     h.run_steps(4);
     assert_eq!(h.state().draw_mut_ref().doc.layers.len(), before + 1, "the palette made a layer");
-    // keys still work: B / E pick tools, Ctrl+Shift+N makes a layer
+
     h.key_press(Key::E);
     h.run_steps(2);
     assert_eq!(h.state().draw_mut_ref().tool_name(), "Eraser");
@@ -1783,7 +1723,7 @@ fn palette_and_shortcut_screens() {
     h.run_steps(3);
     assert_eq!(h.state().draw_mut_ref().doc.layers.len(), before + 2);
     assert_eq!(h.state().draw_mut_ref().doc.layers[0].kind, LayerKind::Raster);
-    // change the Brush key to Shift+B: the old key stops, the new one works
+
     h.state_mut().test_set_shortcut("tool.brush", "Shift+B");
     h.run_steps(2);
     h.key_press(Key::B);
@@ -1792,15 +1732,15 @@ fn palette_and_shortcut_screens() {
     h.key_press_modifiers(Modifiers::SHIFT, Key::B);
     h.run_steps(2);
     assert_eq!(h.state().draw_mut_ref().tool_name(), "Brush");
-    // moving a key to an action that has it takes it away from the other one
+
     h.state_mut().test_set_shortcut("tool.eraser", "Shift+B");
     assert_eq!(h.state().test_shortcut("tool.brush"), "");
     assert_eq!(h.state().test_shortcut("tool.eraser"), "Shift+B");
-    // Alt+L is the layer search, not the Lasso tool (it takes the keyboard, so it goes last)
+
     h.key_press_modifiers(Modifiers::ALT, Key::L);
     h.run_steps(2);
     assert_ne!(h.state().draw_mut_ref().tool_name(), "Lasso");
-    // the Shortcuts page
+
     h.state_mut().test_open_shortcuts_page();
     h.run_steps(4);
     save(&mut h, "keys_02_shortcuts_page");
@@ -1815,40 +1755,40 @@ fn panel_and_workspace_screens() {
     h.run_steps(4);
     let width_with_panels = h.state().draw_mut_ref().test_canvas_width();
     assert_eq!(h.state().draw_mut_ref().layouts.working.column(Side::Right), [PanelId::Color, PanelId::SubView, PanelId::Layers]);
-    // the little buttons above a panel: Float turns a docked panel into a window over the canvas
+
     let n = h.get_all_by_label("Float").count();
     assert!(n >= 3, "every docked panel has a Float button: {n}");
     h.get_all_by_label("Float").nth(2).unwrap().click();
     h.run_steps(4);
     let floating: Vec<PanelId> = PanelId::ALL.iter().copied().filter(|p| h.state().draw_mut_ref().layouts.working.get(*p).mode == Mode::Floating).collect();
     assert_eq!(floating.len(), 1, "{floating:?}");
-    // "Dock" in that window puts it back
+
     h.get_by_label("Dock").click();
     h.run_steps(4);
     assert!(PanelId::ALL.iter().all(|p| h.state().draw_mut_ref().layouts.working.get(*p).mode == Mode::Docked));
-    // its own window (shown inside this window when the computer can't make a second one)
+
     h.state_mut().draw_mut().layouts.working.set_mode(PanelId::SubView, Mode::Window);
     h.run_steps(4);
     assert_eq!(h.state().draw_mut_ref().layouts.working.column(Side::Right), [PanelId::Color, PanelId::Layers]);
     save(&mut h, "panels_01_window_mode");
     h.state_mut().draw_mut().layouts.working.dock(PanelId::SubView, Side::Right);
-    // Layers on the left of the brush
+
     h.state_mut().draw_mut().layouts.working.dock(PanelId::Layers, Side::Left);
     h.run_steps(4);
     assert_eq!(h.state().draw_mut_ref().layouts.working.column(Side::Left), [PanelId::Brush, PanelId::Layers]);
     save(&mut h, "panels_02_layers_left");
-    // workspaces: Focus hides everything and the canvas grows
+
     assert!(h.state().draw_mut_ref().layouts.changed());
     h.state_mut().draw_mut().layouts.switch("Focus");
     h.run_steps(4);
     let focus_w = h.state().draw_mut_ref().test_canvas_width();
     assert!(focus_w > width_with_panels + 300.0, "{focus_w} vs {width_with_panels}");
     save(&mut h, "panels_03_focus");
-    // the palette brings a panel back
+
     h.state_mut().test_run_action_now("panel.layers");
     h.run_steps(4);
     assert_eq!(h.state().draw_mut_ref().layouts.working.get(PanelId::Layers).mode, Mode::Docked);
-    // keep my own layout, switch away and back
+
     h.state_mut().draw_mut().layouts.save_as("My layout").unwrap();
     h.state_mut().test_run_action_now("ws.next");
     h.run_steps(2);
@@ -1866,7 +1806,7 @@ fn prerig_screens() {
     let _gpu = lock_gpu();
     let mut h = Harness::builder().with_size([1440.0, 1100.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
-    // a red disc with a white fringe, a 2x2 hole, a stray speck and a few nearly invisible pixels
+
     {
         let d = h.state_mut().draw_mut();
         let (w, h2) = (d.doc.w, d.doc.h);
@@ -1904,21 +1844,21 @@ fn prerig_screens() {
         assert!(n >= 4, "stray, hole, ghost and fringe are found: {n}");
     }
     save(&mut h, "prerig_01_found");
-    // nothing has changed yet
+
     let steps = h.state().history().entries.len();
     let px_before = {
         let l = h.state().draw_mut_ref().doc.layers.iter().find(|l| l.name == "Eye L").unwrap().clone();
         (crate::prerig::px_get(&l, 1350, 1650).a(), crate::prerig::px_get(&l, 1205, 1790).a())
     };
     assert_eq!(px_before.0, 0, "the hole is still there");
-    // Fix the first one: one undo step, and the list gets shorter
+
     let n0 = h.state_mut().test_prerig().problems.len();
     h.get_by_label("Fix").click();
     h.run_steps(4);
     assert_eq!(h.state().history().entries.len(), steps + 1);
     assert!(h.state().history().entries.last().unwrap().label.starts_with("Fix ·"));
     assert!(h.state_mut().test_prerig().problems.len() < n0);
-    // Ignore one, fix the rest
+
     h.get_by_label("Ignore").click();
     h.run_steps(3);
     h.get_by_label("Fix everything").click();
@@ -1926,7 +1866,7 @@ fn prerig_screens() {
     assert!(h.state_mut().test_prerig().problems.is_empty(), "nothing left to fix");
     let hole_after = crate::prerig::px_get(&h.state().draw_mut_ref().doc.layers.iter().find(|l| l.name == "Eye L").unwrap().clone(), 1350, 1650).a();
     assert!(hole_after == 255 || h.state_mut().test_prerig().problems.is_empty());
-    // undo takes the last fix back
+
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
     save(&mut h, "prerig_02_after");
@@ -1939,7 +1879,7 @@ fn rig_tab_screens() {
     let _gpu = lock_gpu();
     let mut h = Harness::builder().with_size([1440.0, 2400.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
-    // a head (a disc) and an arm (a bar) on the 3000 x 4000 page
+
     let (head, arm) = {
         let d = h.state_mut().draw_mut();
         let (w, h2) = (d.doc.w, d.doc.h);
@@ -1969,7 +1909,7 @@ fn rig_tab_screens() {
     };
     h.state_mut().test_run_action_now("tab.3");
     h.run_steps(5);
-    // meshes for everything that is tagged
+
     rig_tool(&mut h, "meshes");
     h.get_by_label("Mesh all parts").click();
     h.run_steps(4);
@@ -1978,7 +1918,7 @@ fn rig_tab_screens() {
         assert_eq!(rig.meshes.len(), 2, "a mesh for the head and one for the arm");
         assert!(rig.meshes.iter().all(|m| m.tris.len() >= 8), "{:?}", rig.meshes.iter().map(|m| m.tris.len()).collect::<Vec<_>>());
     }
-    // a Rotation changer for the head, a slider, and the binding
+
     h.state_mut().test_rig().selected = vec![head];
     h.run_steps(2);
     rig_tool(&mut h, "new:Rotation");
@@ -2002,7 +1942,7 @@ fn rig_tab_screens() {
     assert!(h.state_mut().test_moved(head) > 100.0, "the head turns with the slider");
     assert_eq!(h.state_mut().test_moved(arm), 0.0, "the arm has no changer and stays");
     save(&mut h, "rig_02_turned");
-    // undo takes the binding away (undo in this tab)
+
     let steps = h.state().history().entries.len();
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
@@ -2011,7 +1951,7 @@ fn rig_tab_screens() {
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
     h.run_steps(3);
     assert_eq!(h.state().draw_mut_ref().doc.rig.bindings.len(), 1, "redo brings it back");
-    // a Warp changer for the arm with a keyform made from a dragged shape
+
     h.state_mut().test_rig().selected = vec![arm];
     h.run_steps(2);
     rig_tool(&mut h, "new:Warp");
@@ -2025,7 +1965,7 @@ fn rig_tab_screens() {
     {
         let w = h.state_mut().test_rig().test_warp_edit().expect("editing");
         let n = w.len();
-        w[n - 1] = [0.0, 150.0]; // the last corner goes down
+        w[n - 1] = [0.0, 150.0];
     }
     rig_tool(&mut h, "shapes");
     h.get_by_label("Save the shape at this value").click();
@@ -2085,13 +2025,12 @@ fn rig_tab_more_changers_screens() {
     h.get_by_label("Make mesh for the picked parts").click();
     h.run_steps(4);
     assert_eq!(h.state().draw_mut_ref().doc.rig.meshes.len(), 5);
-    // a slider for everything, set to its far end while the shapes are made
+
     h.get_by_label("Add slider").click();
     h.run_steps(3);
     let pid = h.state_mut().test_rig().sel_param.unwrap();
     h.state_mut().test_rig().values.set(pid, 30.0);
 
-    // Line changer on the hair: the tip swings
     h.state_mut().test_rig().selected = vec![hair];
     h.run_steps(2);
     rig_tool(&mut h, "new:Line");
@@ -2115,7 +2054,6 @@ fn rig_tab_more_changers_screens() {
     assert!(h.state_mut().test_moved(hair) < 1.0, "and is straight in the middle");
     h.state_mut().test_rig().values.set(pid, 30.0);
 
-    // Soft changer on the cheek: pushed and grown
     h.state_mut().test_rig().selected = vec![cheek];
     h.run_steps(2);
     rig_tool(&mut h, "new:Soft");
@@ -2134,7 +2072,6 @@ fn rig_tab_more_changers_screens() {
     h.run_steps(3);
     assert!(h.state_mut().test_moved(cheek) > 20.0, "the cheek is pushed");
 
-    // glue the two touching parts
     h.state_mut().test_rig().selected = vec![left, right];
     h.run_steps(2);
     rig_tool(&mut h, "glue");
@@ -2146,7 +2083,6 @@ fn rig_tab_more_changers_screens() {
         assert!(rig.glues[0].pairs.len() >= 2, "{} pairs", rig.glues[0].pairs.len());
     }
 
-    // a second slider and a grid shape for the head
     rig_tool(&mut h, "");
     h.state_mut().test_rig().new_param = ("Head up".into(), -30.0, 30.0);
     h.get_by_label("Add slider").click();
@@ -2191,7 +2127,7 @@ fn rig_tab_uncut_skin_screens() {
     let _gpu = lock_gpu();
     let mut h = Harness::builder().with_size([1440.0, 1900.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
-    // one layer with the whole figure on it: a head, a body and an arm. Nothing is cut apart.
+
     {
         let d = h.state_mut().draw_mut();
         let (w, h2) = (d.doc.w, d.doc.h);
@@ -2227,7 +2163,7 @@ fn rig_tab_uncut_skin_screens() {
         assert!(!sk.layers.is_empty());
         assert!(sk.bones.is_empty());
     }
-    // a spine bone, and an arm bone inside it
+
     h.state_mut().test_add_bone([1500.0, 2600.0], [1500.0, 1500.0]);
     h.run_steps(3);
     let spine = h.state_mut().test_rig().sel_changer.unwrap();
@@ -2249,7 +2185,7 @@ fn rig_tab_uncut_skin_screens() {
         let w = sk.weights_at(1500.0, 2200.0);
         assert!(w[0] > 0.9, "the body follows the spine: {w:?}");
     }
-    // a slider for each bone
+
     rig_tool(&mut h, "skin");
     h.get_by_label("Slider for this bone").click();
     h.run_steps(3);
@@ -2273,7 +2209,7 @@ fn rig_tab_uncut_skin_screens() {
     let both = h.state_mut().test_moved(u64::MAX);
     assert!(both > arm_only, "the spine moves everything that follows it: {both} vs {arm_only}");
     save(&mut h, "rig_06_skin_posed");
-    // undo walks back through the edits (the last one was the second slider)
+
     h.state_mut().test_rig().values = crate::rig::Values::default();
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
@@ -2288,7 +2224,7 @@ fn rig_tab_manual_weights_screens() {
     let _gpu = lock_gpu();
     let mut h = Harness::builder().with_size([1440.0, 2300.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
-    // the figure on one layer, plus a separate arm layer that is tagged as an arm
+
     {
         let d = h.state_mut().draw_mut();
         let (w, h2) = (d.doc.w, d.doc.h);
@@ -2322,16 +2258,16 @@ fn rig_tab_manual_weights_screens() {
     h.run_steps(2);
     let arm_bone = h.state_mut().test_rig().sel_changer.unwrap();
     let weight = |h: &Harness<'_, SeviathApp>, bone: usize, x: f32, y: f32| h.state().draw_mut_ref().doc.rig.skin.as_ref().unwrap().weight_at(bone, x, y);
-    // no automatic weights: everything is loose until you paint
+
     assert_eq!(weight(&h, 1, 2100.0, 1625.0), 0.0);
-    // paint the arm bone over the arm, by hand
+
     let before = h.state().history().entries.len();
     h.state_mut().test_paint([2100.0, 1625.0], Brush::Add, BrushOpts { radius: 400.0, strength: 1.0, hardness: 1.0, keep_normalized: true });
     h.run_steps(3);
     assert!(weight(&h, 1, 2100.0, 1625.0) > 0.99, "painted");
     assert_eq!(weight(&h, 1, 1500.0, 2400.0), 0.0, "and only there");
     assert_eq!(h.state().history().entries.len(), before + 1, "one step for the stroke");
-    // the weights from a tag: the layer tagged as an arm gives the arm bone its shape
+
     h.state_mut().test_rig().sel_changer = Some(arm_bone);
     h.state_mut().test_rig().sel_changer = Some(spine);
     h.run_steps(2);
@@ -2353,7 +2289,7 @@ fn rig_tab_manual_weights_screens() {
     h.run_steps(3);
     assert!(weight(&h, 1, 2100.0, 1625.0) > 0.95, "the arm layer's paint is the arm bone's weight");
     assert_eq!(weight(&h, 1, 1500.0, 2200.0), 0.0, "the body is not");
-    // mirror the arm bone's weights onto the spine bone across the page's middle
+
     h.state_mut().test_rig().mirror_to = Some(spine);
     h.state_mut().test_rig().mirror_axis = 1500.0;
     h.run_steps(2);
@@ -2361,7 +2297,7 @@ fn rig_tab_manual_weights_screens() {
     h.get_by_label("Mirror").click();
     h.run_steps(3);
     assert!(weight(&h, 0, 900.0, 1625.0) > 0.9, "the arm's weights are on the other side now: {}", weight(&h, 0, 900.0, 1625.0));
-    // painting shows the picture at rest, even with a slider moved
+
     rig_tool(&mut h, "skin");
     h.get_by_label("Slider for this bone").click();
     h.run_steps(3);
@@ -2376,7 +2312,7 @@ fn rig_tab_manual_weights_screens() {
     h.state_mut().test_weight_mode(false);
     h.run_steps(2);
     assert!(h.state_mut().test_moved(u64::MAX) > 50.0);
-    // undo takes back the last weight step
+
     let arm_after = weight(&h, 0, 900.0, 1625.0);
     h.state_mut().test_rig().values = crate::rig::Values::default();
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
@@ -2391,7 +2327,7 @@ fn rig_tab_auto_face_screens() {
     let _gpu = lock_gpu();
     let mut h = Harness::builder().with_size([1440.0, 1500.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
-    // a simple face with named layers and nothing tagged
+
     {
         let d = h.state_mut().draw_mut();
         let (w, h2) = (d.doc.w, d.doc.h);
@@ -2421,7 +2357,7 @@ fn rig_tab_auto_face_screens() {
     }
     h.state_mut().test_run_action_now("tab.3");
     h.run_steps(5);
-    // beginner mode: only the automatic rig and the sliders are shown
+
     h.state_mut().test_auto_face();
     h.run_steps(5);
     {
@@ -2435,7 +2371,7 @@ fn rig_tab_auto_face_screens() {
         assert!(rig.auto.is_some());
     }
     assert!(h.state().history().entries.iter().any(|e| e.label.starts_with("Rig the face")));
-    // the sliders move the drawing
+
     let (ax, eyes, a) = {
         let r = h.state().draw_mut_ref().doc.rig.clone();
         let id = |n: &str| r.params.iter().find(|p| p.name == n).unwrap().id;
@@ -2451,7 +2387,7 @@ fn rig_tab_auto_face_screens() {
     assert!(h.state_mut().test_moved(eye_layer) > 30.0, "the eye closes and slides");
     assert!(h.state_mut().test_moved(mouth_layer) > 30.0, "the mouth opens");
     save(&mut h, "rig_09_face_posed");
-    // the test motion plays by itself
+
     h.state_mut().test_rig().values = crate::rig::Values::default();
     h.get_by_label("Test motion").click();
     h.run_steps(8);
@@ -2459,7 +2395,7 @@ fn rig_tab_auto_face_screens() {
     h.get_by_label("Stop the test motion").click();
     h.run_steps(3);
     assert!(h.state_mut().test_rig().values.0.is_empty());
-    // undo takes the whole rig back in one step
+
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
     assert!(h.state().draw_mut_ref().doc.rig.params.is_empty(), "one undo step for the whole face rig");
@@ -2512,7 +2448,7 @@ fn rig_tab_body_hair_and_checker_screens() {
     }
     assert_eq!(rig.iks.len(), 2, "both hands can reach");
     assert_eq!(rig.auto.as_ref().unwrap().groups.len(), 3, "face, body and hair");
-    // the sliders work together: the head leans with the body, the hair swings
+
     let id = |n: &str| rig.params.iter().find(|p| p.name == n).unwrap().id;
     let layer = |h: &Harness<'_, SeviathApp>, n: &str| h.state().draw_mut_ref().doc.layers.iter().find(|l| l.name == n).unwrap().id;
     let (face, hair, hand, torso) = (layer(&h, "face"), layer(&h, "hair front"), layer(&h, "hand L"), layer(&h, "torso"));
@@ -2531,7 +2467,7 @@ fn rig_tab_body_hair_and_checker_screens() {
     assert!(h.state_mut().test_moved(hand) > 100.0, "the hand is brought up by the reach sliders");
     save(&mut h, "rig_10_body");
     h.state_mut().test_rig().values = crate::rig::Values::default();
-    // the quality checker: gaps found, glued with one click each, until it is quiet
+
     h.get_by_label("Check the rig").click();
     h.run_steps(5);
     for _ in 0..80 {
@@ -2545,7 +2481,7 @@ fn rig_tab_body_hair_and_checker_screens() {
     assert_eq!(h.state_mut().test_rig().issues.iter().filter(|i| matches!(i.kind, IssueKind::Gap { .. })).count(), 0, "no gaps are left");
     assert!(!h.state().draw_mut_ref().doc.rig.glues.is_empty() || h.state_mut().test_check() == 0);
     save(&mut h, "rig_11_checked");
-    // undo goes back one fix at a time; the whole body rig is one step too
+
     let steps = h.state().history().entries.len();
     assert!(steps >= 4);
 }
@@ -2585,7 +2521,7 @@ fn rig_tab_gizmo_screens() {
         (id("Angle X"), id("Angle Y"), id("Angle Z"))
     };
     let (centre, radius) = h.state_mut().test_rig().gizmo_geom.expect("the rings are drawn");
-    // drag the left-right ring to the right: the head turns
+
     let start = centre + vec2(radius * 0.3, 0.0);
     h.hover_at(start);
     h.step();
@@ -2599,7 +2535,7 @@ fn rig_tab_gizmo_screens() {
     h.run_steps(3);
     let x = h.state_mut().test_rig().values.0.get(&ax).copied().unwrap_or(0.0);
     assert!((x - 15.0).abs() < 1.0, "50 px on the ring moves it a quarter of the range: {x}");
-    // the up-down ring: drag it up
+
     let (centre, radius) = h.state_mut().test_rig().gizmo_geom.unwrap();
     let start = centre + vec2(radius, 0.0);
     h.hover_at(start);
@@ -2612,7 +2548,7 @@ fn rig_tab_gizmo_screens() {
     h.run_steps(3);
     let y = h.state_mut().test_rig().values.0.get(&ay).copied().unwrap_or(0.0);
     assert!(y > 5.0, "dragging up raises it: {y}");
-    // the tilt ring: a quarter turn around
+
     let (centre, radius) = h.state_mut().test_rig().gizmo_geom.unwrap();
     let start = centre + vec2(radius * 0.707, radius * 0.707);
     h.hover_at(start);
@@ -2628,11 +2564,11 @@ fn rig_tab_gizmo_screens() {
     let z = h.state_mut().test_rig().values.0.get(&az).copied().unwrap_or(0.0);
     assert!((z - 15.0).abs() < 1.5, "a quarter turn around the ring is a quarter of the range: {z}");
     save(&mut h, "rig_12_gizmo");
-    // snapping and limits from the rig
+
     h.state_mut().test_rig().snap = 15.0;
     let before = h.state_mut().test_rig().values.clone();
     let _ = before;
-    // Key this pose: kept, and K does it too in the Rig tab
+
     let n = h.state().draw_mut_ref().doc.rig.poses.len();
     h.get_by_label("Key this pose (K)").click();
     h.run_steps(3);
@@ -2642,14 +2578,14 @@ fn rig_tab_gizmo_screens() {
     assert_eq!(h.state().draw_mut_ref().doc.rig.poses.len(), n + 2, "K keys a pose in the Rig tab");
     let pose = h.state().draw_mut_ref().doc.rig.poses[0].clone();
     assert!(pose.values.iter().any(|(id, v)| *id == ax && (*v - 15.0).abs() < 1.0), "the pose holds the turn: {:?}", pose.values);
-    // going back to rest and then to the pose
+
     h.state_mut().test_rig().values = crate::rig::Values::default();
     h.run_steps(2);
     h.get_all_by_label("Go to").next().unwrap().click();
     h.run_steps(3);
     let back = h.state_mut().test_rig().values.0.get(&ax).copied().unwrap_or(0.0);
     assert!((back - 15.0).abs() < 1.0, "{back}");
-    // recording while posing makes a motion
+
     h.get_by_label("Record while posing").click();
     h.run_steps(2);
     for i in 0..12 {
@@ -2662,12 +2598,12 @@ fn rig_tab_gizmo_screens() {
     let clips = h.state().draw_mut_ref().doc.rig.clips.clone();
     assert_eq!(clips.len(), 1, "one motion");
     assert!(clips[0].frames.len() >= 4, "{} frames", clips[0].frames.len());
-    // it plays back: the sliders follow the recording
+
     h.state_mut().test_rig().values = crate::rig::Values::default();
     h.get_by_label("Play").click();
     h.run_steps(6);
     assert!(h.state_mut().test_rig().values.0.contains_key(&ax) || clips[0].frames.iter().any(|f| f.is_empty()));
-    // K in the Draw tab does nothing to the rig
+
     h.get_by_label("Stop").click();
     h.run_steps(2);
     h.state_mut().test_run_action_now("tab.1");
@@ -2716,7 +2652,7 @@ fn rig_tab_joined_sliders_screens() {
     assert!(rig.params.iter().any(|p| p.name == "Eyeball X") && rig.params.iter().any(|p| p.name == "Mouth form"));
     let areas = h.state_mut().test_rig().pad_areas.clone();
     assert_eq!(areas.len(), 3, "three squares are shown");
-    // drag in the eyeball square to the top right crossing: both sliders move
+
     let area = areas.iter().find(|a| a.0 == "Eyeballs").unwrap().1;
     let at = area.right_top();
     h.hover_at(at - vec2(1.0, -1.0));
@@ -2731,9 +2667,9 @@ fn rig_tab_joined_sliders_screens() {
     let iris = h.state().draw_mut_ref().doc.layers.iter().find(|l| l.name == "iris L").unwrap().id;
     assert!(h.state_mut().test_moved(iris) > 10.0, "the iris looks up and right");
     save(&mut h, "rig_13_pads");
-    // the mouth square: smile and open
+
     let area = h.state_mut().test_rig().pad_areas.iter().find(|a| a.0 == "Mouth").unwrap().1;
-    // the right end of the form line, with the mouth closed (the bottom of the open line)
+
     let corner = area.right_bottom() - vec2(1.0, 1.0);
     h.hover_at(corner);
     h.step();
@@ -2744,7 +2680,7 @@ fn rig_tab_joined_sliders_screens() {
     let form = h.state_mut().test_rig().values.0.get(&id("Mouth form")).copied();
     assert_eq!(form, Some(1.0), "the right end of the mouth line is the smile");
     assert_eq!(h.state_mut().test_rig().values.0.get(&id("Mouth open")).copied(), Some(0.0), "and the mouth stays closed");
-    // joining by hand and splitting
+
     let n = h.state().draw_mut_ref().doc.rig.pads.len();
     h.state_mut().test_rig_edit(|r| {
         let (a, b) = (r.params.iter().find(|p| p.name == "Mouth A").unwrap().id, r.params.iter().find(|p| p.name == "Mouth I").unwrap().id);
@@ -2793,7 +2729,7 @@ fn physics_tab_screens() {
     h.run_steps(5);
     let layer = |h: &Harness<'_, SeviathApp>, n: &str| h.state().draw_mut_ref().doc.layers.iter().find(|l| l.name == n).unwrap().id;
     let (back, ring) = (layer(&h, "hair back"), layer(&h, "earring"));
-    // before: nothing moves
+
     save(&mut h, "phys_1_before");
     h.state_mut().test_rig().selected = vec![back];
     h.run_steps(2);
@@ -2812,12 +2748,12 @@ fn physics_tab_screens() {
     h.get_by_label("Make it move").click();
     h.run_steps(5);
     assert_eq!(h.state().draw_mut_ref().doc.rig.physics.len(), 2);
-    // at rest nothing is moved, even after some time
+
     for _ in 0..120 {
         h.state_mut().phys_advance(1.0 / 60.0);
     }
     assert!(h.state_mut().test_moved(back) < 2.0, "as drawn at rest: {}", h.state_mut().test_moved(back));
-    // the head shakes: the hair follows with a delay
+
     let ax = h.state().draw_mut_ref().doc.rig.params.iter().find(|p| p.name == "Angle X").unwrap().id;
     h.state_mut().test_rig().values.set(ax, 28.0);
     let mut worst: f32 = 0.0;
@@ -2827,7 +2763,7 @@ fn physics_tab_screens() {
     worst = worst.max(h.state_mut().test_moved(back));
     assert!(worst > 5.0, "the hair moves: {worst}");
     save(&mut h, "phys_2_moving");
-    // wind pushes
+
     h.state_mut().test_rig().values = crate::rig::Values::default();
     h.state_mut().test_rig_edit(|r| r.world.wind = crate::rig::physics::Wind::Storm);
     h.run_steps(3);
@@ -2836,7 +2772,7 @@ fn physics_tab_screens() {
         h.state_mut().phys_advance(1.0 / 60.0);
     }
     assert!(h.state_mut().test_moved(ring) > 5.0, "the earring blows: {}", h.state_mut().test_moved(ring));
-    // a test motion runs and ends
+
     h.get_by_label("Shake the head").click();
     h.run_steps(3);
     assert!(h.state_mut().test_phys().motion.is_some());
@@ -2845,11 +2781,11 @@ fn physics_tab_screens() {
     }
     assert!(h.state_mut().test_phys().motion.is_none(), "the motion ends");
     save(&mut h, "phys_3_storm");
-    // physics off: the sliders alone
+
     h.state_mut().test_phys().on = false;
     h.run_steps(3);
     assert!(h.state_mut().test_moved(ring) < 1.0);
-    // removing puts the part back
+
     h.state_mut().test_phys().on = true;
     h.state_mut().test_phys().sel = Some(1);
     h.run_steps(3);
@@ -2858,7 +2794,7 @@ fn physics_tab_screens() {
     let rig = h.state().draw_mut_ref().doc.rig.clone();
     assert_eq!(rig.physics.len(), 1);
     assert!(rig.mesh_of(ring).unwrap().parent.is_none(), "back to where it was");
-    // undo brings it back
+
     h.state_mut().test_run_action_now("edit.undo");
     h.run_steps(3);
     assert_eq!(h.state().draw_mut_ref().doc.rig.physics.len(), 2);
@@ -2880,13 +2816,13 @@ fn live2d_import_and_layer_eye_screens() {
     h.state_mut().test_run_action_now("tab.3");
     h.run_steps(6);
     assert_eq!(h.state().draw_mut_ref().doc.rig.meshes.len(), 1);
-    // the picture is drawn through the imported rig: turning the head moves the eye
+
     let z = h.state().draw_mut_ref().doc.rig.params.iter().find(|p| p.name == "Angle Z").unwrap().id;
     h.state_mut().test_rig().values.set(z, 30.0);
     h.run_steps(3);
     assert!(h.state_mut().test_moved(layer) > 5.0, "the imported eye turns with the head");
     save(&mut h, "import_1_live2d");
-    // hide the layer with the eye: it is no longer drawn, and shows again
+
     h.state_mut().toggle_layer_visible_for_test(layer);
     h.run_steps(3);
     assert!(!h.state().draw_mut_ref().doc.layers.iter().find(|l| l.id == layer).unwrap().visible);
@@ -2919,7 +2855,7 @@ fn sharp_curves_and_smooth_warp_screens() {
     }
     h.state_mut().test_run_action_now("tab.3");
     h.run_steps(5);
-    // a mesh with a few big triangles, in a warp that is pushed hard in the middle
+
     h.state_mut().test_rig_edit(|r| {
         let id = r.fresh_id();
         r.meshes.push(crate::rig::ArtMesh { id, layer, verts: vec![[700.0, 700.0], [1300.0, 700.0], [1300.0, 1300.0], [700.0, 1300.0]], tris: vec![[0, 1, 2], [0, 2, 3]], parent: None });
@@ -2935,7 +2871,7 @@ fn sharp_curves_and_smooth_warp_screens() {
     });
     h.run_steps(3);
     let p = h.state().draw_mut_ref().doc.rig.params.iter().find(|p| p.name == "Bend").unwrap().id;
-    // at rest: two triangles. bent: many, so the picture follows the curve
+
     assert_eq!(h.state_mut().test_tris(layer), 2);
     h.state_mut().test_rig().values.set(p, 1.0);
     h.run_steps(3);
@@ -2986,7 +2922,7 @@ fn new_changers_screens() {
         });
     }
     h.run_steps(3);
-    // the buttons make the changers
+
     h.state_mut().test_rig().selected = vec![a];
     h.run_steps(2);
     for kind in ["Pins", "Move", "Scale", "Flip", "Fade", "Order", "Wave"] {
@@ -3002,7 +2938,7 @@ fn new_changers_screens() {
         assert!(kinds.iter().any(|k| matches!(k, Kind::Flip { .. })) && kinds.iter().any(|k| matches!(k, Kind::Fade)));
         assert!(kinds.iter().any(|k| matches!(k, Kind::Order)) && kinds.iter().any(|k| matches!(k, Kind::Wave { .. })));
     }
-    // a path drawn on the picture makes a Path changer around the picked part; a second stroke adds a curve
+
     h.state_mut().test_rig().selected = vec![b];
     h.state_mut().test_rig().sel_changer = None;
     h.state_mut().test_stroke(vec![[1100.0, 960.0], [1250.0, 940.0], [1400.0, 960.0]]);
@@ -3015,14 +2951,14 @@ fn new_changers_screens() {
         Kind::Paths { paths } => assert_eq!(paths.len(), 2, "two spots on one part"),
         _ => unreachable!(),
     }
-    // closing the eyelid: a slider drags the first path down; fading hides the cloth; order moves it to the front
+
     let (fade, order, pins) = {
         let rig = &h.state().draw_mut_ref().doc.rig;
         let f = |pred: fn(&Kind) -> bool| rig.changers.iter().find(|c| pred(&c.kind)).unwrap().id;
         (f(|k| matches!(k, Kind::Fade)), f(|k| matches!(k, Kind::Order)), f(|k| matches!(k, Kind::Pins { .. })))
     };
     h.state_mut().test_rig_edit(|r| {
-        // the cloth sits inside order, inside fade, inside the pins
+
         r.changers.iter_mut().find(|c| c.id == fade).unwrap().parent = Some(pins);
         r.changers.iter_mut().find(|c| c.id == order).unwrap().parent = Some(fade);
         r.meshes.iter_mut().find(|m| m.layer == a).unwrap().parent = Some(order);
@@ -3050,7 +2986,7 @@ fn new_changers_screens() {
     assert!((op_a - 0.3).abs() < 0.01, "faded: {op_a}");
     assert!(pos_a > h.state_mut().test_stack(b).unwrap().0, "moved forward past the eyelid");
     save(&mut h, "changers_1_new");
-    // numbers of a numeric changer can be typed and saved at the slider value
+
     h.state_mut().test_rig().values = crate::rig::Values::default();
     h.run_steps(2);
 }
@@ -3096,7 +3032,7 @@ fn path_turns_and_turn_the_whole_shape_screens() {
     h.get_by_label("Edit the shape").click();
     h.run_steps(3);
     assert!(h.state_mut().test_rig().test_warp_edit().is_some());
-    // turn the whole shape: the points go round
+
     let before = h.state_mut().test_rig().test_warp_edit().unwrap().clone();
     rig_tool(&mut h, "shapes");
     h.get_by_label("the whole shape").click();
@@ -3104,7 +3040,7 @@ fn path_turns_and_turn_the_whole_shape_screens() {
     let after = h.state_mut().test_rig().test_warp_edit().unwrap().clone();
     assert_ne!(before, after, "the points moved round");
     save(&mut h, "path_turn_1_edit");
-    // saved: the shape has turns, and the picture shows them
+
     rig_tool(&mut h, "shapes");
     h.get_by_label("Save the shape at this value").click();
     h.run_steps(3);
@@ -3113,7 +3049,6 @@ fn path_turns_and_turn_the_whole_shape_screens() {
     assert!(h.state_mut().test_moved(layer) > 20.0);
 }
 
-/// The Live2D files section of the Physics tab, and the swinging of a Live2D model moving sliders.
 #[test]
 fn live2d_runtime_physics_screens() {
     let _gpu = lock_gpu();
@@ -3132,7 +3067,7 @@ fn live2d_runtime_physics_screens() {
     h.state_mut().test_run_action_now("tab.physics");
     h.run_steps(4);
     save(&mut h, "physics_live2d_files");
-    // the head turns: the hair swings and gives values to its slider; the values the user set are not changed
+
     h.state_mut().test_rig().values.set(x, 25.0);
     let mut peak = 0.0f32;
     for _ in 0..40 {
@@ -3142,13 +3077,12 @@ fn live2d_runtime_physics_screens() {
     assert!(peak > 0.02, "the hair slider was driven: {peak}");
     assert_eq!(h.state_mut().test_rig().values.0.get(&hair), None, "what the user set is untouched");
     assert!(h.state_mut().test_rig().effective_values().0.contains_key(&hair), "what is shown has the swing");
-    // switched off: no swing
+
     h.state_mut().test_rig_edit(|r| r.param_physics.on = false);
     h.state_mut().phys_advance(1.0 / 60.0);
     assert!(h.state_mut().test_phys().param_out.is_empty());
 }
 
-/// The Animate tab: tracks with keys move the sliders, the playhead applies them, and the animation is saved as pictures.
 #[test]
 fn animate_tab_screens() {
     use crate::anim::{Ease, Target};
@@ -3157,7 +3091,7 @@ fn animate_tab_screens() {
     let mut h = Harness::builder().with_size([1440.0, 1000.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
     h.state_mut().draw_mut().replace_document(doc);
-    // the sliders of the character: the first two that move something
+
     let params: Vec<(u32, String, f32, f32)> = h.state().draw_mut_ref().doc.rig.params.iter().map(|p| (p.id, p.name.clone(), p.min, p.max)).collect();
     assert!(params.len() >= 2, "the test character has sliders: {}", params.len());
     let mut layer = 0;
@@ -3177,7 +3111,7 @@ fn animate_tab_screens() {
     let _ = layer;
     h.state_mut().test_run_action_now("tab.animate");
     h.run_steps(5);
-    // at frame 0 and at frame 12 the character looks different
+
     h.state_mut().test_anim().frame = 0.0;
     h.run_steps(3);
     let a = h.state_mut().test_still(300).expect("a picture");
@@ -3186,7 +3120,7 @@ fn animate_tab_screens() {
     let b = h.state_mut().test_still(300).expect("a picture");
     assert_ne!(a.as_raw(), b.as_raw(), "the sliders were moved by the tracks");
     save(&mut h, "animate_1_timeline");
-    // playing moves the playhead and stops at the end when it does not loop
+
     h.state_mut().test_rig_edit(|r| r.anim.looping = false);
     h.state_mut().test_anim().frame = 20.0;
     h.state_mut().test_anim().playing = true;
@@ -3195,7 +3129,7 @@ fn animate_tab_screens() {
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
     assert!(!h.state_mut().test_anim().playing && h.state_mut().test_anim().frame >= 22.9, "played to the end: {}", h.state_mut().test_anim().frame);
-    // saved as pictures: one for every frame, and the first and the middle differ
+
     let dir = std::env::temp_dir().join(format!("seviath_anim_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -3215,7 +3149,6 @@ fn animate_tab_screens() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Keying by keyboard, auto key from a slider, deleting, and undo of timeline edits.
 #[test]
 fn animate_tab_keys_autokey_and_undo() {
     use crate::anim::Target;
@@ -3230,7 +3163,7 @@ fn animate_tab_keys_autokey_and_undo() {
     });
     h.state_mut().test_run_action_now("tab.animate");
     h.run_steps(4);
-    // K puts a key on the picked track at the playhead, with the value of the slider
+
     h.state_mut().test_anim().sel_track = Some(0);
     h.state_mut().test_anim().frame = 6.0;
     h.state_mut().test_rig().values.set(id, 5.0);
@@ -3241,11 +3174,11 @@ fn animate_tab_keys_autokey_and_undo() {
     let k = keys(&mut h);
     assert_eq!(k.len(), 1, "{k:?}");
     assert_eq!((k[0].frame, k[0].value), (6.0, 5.0));
-    // that was one undo step: undo takes it away
+
     h.key_press_modifiers(eframe::egui::Modifiers::COMMAND, eframe::egui::Key::Z);
     h.run_steps(3);
     assert!(keys(&mut h).is_empty(), "undone");
-    // Delete takes the picked key away
+
     h.state_mut().test_anim().frame = 8.0;
     h.state_mut().test_rig().values.set(id, 2.0);
     h.state_mut().test_rig_edit(|r| { r.anim.tracks[0].set_key(8.0, 2.0, crate::anim::Ease::Linear); });
@@ -3254,7 +3187,7 @@ fn animate_tab_keys_autokey_and_undo() {
     h.key_press(eframe::egui::Key::Delete);
     h.run_steps(3);
     assert!(keys(&mut h).is_empty());
-    // space plays and pauses
+
     h.key_press(eframe::egui::Key::Space);
     h.run_steps(2);
     assert!(h.state_mut().test_anim().playing);
@@ -3263,7 +3196,6 @@ fn animate_tab_keys_autokey_and_undo() {
     assert!(!h.state_mut().test_anim().playing);
 }
 
-/// The animation saved as a GIF and as an MP4 video.
 #[test]
 fn animation_is_saved_as_gif_and_mp4() {
     use crate::anim::{Ease, Target};
@@ -3309,7 +3241,6 @@ fn animation_is_saved_as_gif_and_mp4() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The Stream tab: a face sent over the network moves a slider, the browser source serves the picture, and the screen is saved.
 #[test]
 fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
     use crate::track::net::{Arg, tests::{osc_bundle, osc_message}};
@@ -3339,7 +3270,7 @@ fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
     assert!(h.state_mut().test_stream().tracked, "the face is heard");
     let v = h.state_mut().test_rig().values.0.get(&id).copied().unwrap_or(f32::NAN);
     assert!((v - hi).abs() < (hi - lo) * 0.1, "the open mouth moved the slider to its top: {v} of {lo}..{hi}");
-    // the browser source serves the newest picture
+
     h.state_mut().test_stream().server = crate::outputs::BrowserSource::start(48_734).ok();
     if h.state_mut().test_stream().server.is_some() {
         for _ in 0..8 {
@@ -3354,7 +3285,7 @@ fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
         assert!(all.starts_with(b"HTTP/1.1 200"), "{}", String::from_utf8_lossy(&all[..all.len().min(80)]));
         assert!(all.windows(4).any(|w| w == b"\x89PNG"));
     }
-    // a pad button switches an expression on and off, on top of the tracked face
+
     let (e_id, e_lo, e_hi, e_def) = { let p = h.state().draw_mut_ref().doc.rig.params[1].clone(); (p.id, p.min, p.max, p.default) };
     h.state_mut().test_rig_edit(|r| {
         r.own_exprs.push(crate::expressions::OwnExpr { name: "Happy".into(), values: vec![(e_id, e_hi)], fade_in: 0.0, fade_out: 0.0, ..Default::default() });
@@ -3374,7 +3305,7 @@ fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
     assert!((val(&mut h) - e_def).abs() < 1e-3, "off again: {}", val(&mut h));
     h.state_mut().test_stream().hub.as_ref().unwrap().push(crate::hotkeys::InputEvent { input: crate::hotkeys::Input::Pad { button: "South".into() }, pressed: true });
     h.run_steps(3);
-    // an expression that hides a layer (a prop or accessory): the picture changes while it is on and comes back when it is off
+
     let hidden_layer = h.state().draw_mut_ref().doc.rig.meshes.last().unwrap().layer;
     h.state_mut().test_rig_edit(|r| r.own_exprs.push(crate::expressions::OwnExpr { name: "NoLayer".into(), fade_in: 0.0, fade_out: 0.0, hide: vec![hidden_layer], ..Default::default() }));
     h.run_steps(3);
@@ -3386,7 +3317,7 @@ fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
     h.state_mut().test_stream().expr.set("NoLayer", false);
     h.run_steps(4);
     assert_eq!(h.state_mut().test_still(300).unwrap().as_raw(), with_layer.as_raw(), "and shown again");
-    // a stick of a game pad moves a slider (here a stand-in for the stick)
+
     let (s_id, s_lo, s_hi) = { let p = h.state().draw_mut_ref().doc.rig.params[2].clone(); (p.id, p.min, p.max) };
     h.state_mut().test_rig_edit(|r| r.tracking.maps.push(crate::track::Map { param: s_id, input: "Pad LeftStickX".into(), in_lo: -1.0, in_hi: 1.0, out_lo: s_lo, out_hi: s_hi, clamp: true, smoothing: 0.0, invert: false }));
     h.state_mut().test_stream().hub.as_ref().unwrap().set_axis("Pad LeftStickX", 1.0);
@@ -3397,7 +3328,7 @@ fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
     h.run_steps(4);
     let v = h.state_mut().test_rig().values.0.get(&s_id).copied().unwrap_or(f32::NAN);
     assert!((v - (s_lo + s_hi) / 2.0).abs() < (s_hi - s_lo) * 0.05, "and in the middle it is in the middle: {v}");
-    // emotes: the plain face and the expression, at three sizes each, cut to the face
+
     let dir = std::env::temp_dir().join(format!("seviath_emotes_{}", std::process::id()));
     let n = h.state_mut().test_stream_emotes(&dir).unwrap();
     assert_eq!(n, 9, "three looks (plain, Happy, NoLayer) at three sizes");
@@ -3410,7 +3341,7 @@ fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
     assert_eq!(image::open(dir.join("Happy_28.png")).unwrap().to_rgba8().dimensions(), (28, 28));
     assert!((h.state_mut().test_rig().values.0.get(&e_id).copied().unwrap_or(e_def) - e_hi).abs() < 1e-3, "the sliders are as they were");
     let _ = std::fs::remove_dir_all(&dir);
-    // Seviath Link: a web address call presses an input that clears the expressions
+
     assert!(h.state_mut().test_stream().expr.is_on("Happy"), "Happy is still on from the pad");
     let link_port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     h.state_mut().test_stream().hub.as_mut().unwrap().set_link(Some(link_port)).unwrap();
@@ -3426,7 +3357,7 @@ fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
     h.run_steps(4);
     assert!(!h.state_mut().test_stream().expr.is_on("Happy"), "the call cleared the expressions");
     h.state_mut().test_stream().hub.as_mut().unwrap().set_link(None).unwrap();
-    // the checklist for going live knows what is done, and the test picture is squeezed smaller when asked to be
+
     let list = h.state_mut().test_checklist();
     assert!(list.iter().find(|(_, t)| t.contains("parts that move")).unwrap().0 && list.iter().find(|(_, t)| t.contains("tracking source is on")).unwrap().0, "{list:?}");
     assert!(!list.iter().find(|(_, t)| t.contains("calibrated")).unwrap().0, "not calibrated yet");
@@ -3437,7 +3368,7 @@ fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
     h.state_mut().test_stream().test_quality = 0;
     let bad = h.state_mut().test_stream_test_picture(&ctx).unwrap();
     assert!(bad < good, "squeezed hard is smaller: {bad} against {good} bytes");
-    // a clip of the model is recorded to an MP4 file
+
     let clip = std::env::temp_dir().join(format!("seviath_clip_{}.mp4", std::process::id()));
     h.state_mut().test_stream_clip(&clip).unwrap();
     for _ in 0..12 {
@@ -3449,11 +3380,11 @@ fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
     h.state_mut().test_stop_clip();
     assert!(std::fs::metadata(&clip).map(|m| m.len() > 500).unwrap_or(false), "the video file was written");
     let _ = std::fs::remove_file(&clip);
-    // the virtual camera panel knows if OBS is installed (it says so either way)
+
     h.run_steps(3);
     assert!(h.state_mut().test_stream().obs_exe.is_some(), "the panel looked for OBS");
     save(&mut h, "stream_3_virtual_camera");
-    // VRChat: the face goes out over OSC
+
     let vrc_rx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     vrc_rx.set_read_timeout(Some(std::time::Duration::from_millis(1500))).unwrap();
     h.state_mut().test_stream().vrc = Some(crate::vrchat::VrChat::new("127.0.0.1", vrc_rx.local_addr().unwrap().port()).unwrap());
@@ -3462,7 +3393,7 @@ fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
     let n = vrc_rx.recv(&mut pkt).expect("a message reached the port");
     assert!(crate::track::net::parse_osc(&pkt[..n]).iter().any(|(a, _)| a.starts_with("/avatar/parameters/")));
     h.state_mut().test_stream().vrc = None;
-    // OBS is not running here: the panel says so in words
+
     let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     h.state_mut().test_stream().obs = Some(crate::obs::Obs::connect("127.0.0.1", free, ""));
     for _ in 0..200 {
@@ -3476,13 +3407,12 @@ fn stream_tab_follows_a_sent_face_and_serves_the_picture() {
     assert!(matches!(h.state_mut().test_stream().obs.as_ref().unwrap().snapshot().status, crate::obs::Status::Failed(_)));
     save(&mut h, "stream_2_expressions");
     save(&mut h, "stream_1");
-    // switched off again
+
     h.state_mut().test_stream_source(1, false);
     h.run_steps(2);
     assert!(h.state_mut().test_stream().sources[1].rx.is_none());
 }
 
-/// A sound on the timeline: it is read, drawn above the tracks, and the mouth is made from how loud it is.
 #[test]
 fn animate_tab_sound_waveform_and_mouth() {
     let _gpu = lock_gpu();
@@ -3505,7 +3435,7 @@ fn animate_tab_sound_waveform_and_mouth() {
     h.state_mut().test_run_action_now("tab.animate");
     h.run_steps(6);
     assert!(h.state_mut().test_anim().audio.is_some(), "the sound was read: {:?}", h.state_mut().test_anim().message);
-    // the mouth from the sound: open in the loud first second (24 frames), shut in the quiet second
+
     let au = h.state_mut().test_anim().audio.clone().unwrap().1;
     let curve = au.mouth_open(24.0, 0.0, 48);
     h.state_mut().test_rig_edit(|r| {
@@ -3518,7 +3448,7 @@ fn animate_tab_sound_waveform_and_mouth() {
     assert!(t.keys.len() < 40, "only the keys that matter: {}", t.keys.len());
     h.run_steps(4);
     save(&mut h, "animate_2_sound");
-    // playing starts the sound player (silent when there is no sound card) and stopping cuts it
+
     h.state_mut().test_anim().playing = true;
     for _ in 0..5 {
         h.run_steps(1);
@@ -3531,7 +3461,6 @@ fn animate_tab_sound_waveform_and_mouth() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// Frame by frame: a cel track with two drawings, the drawings show at their frames, the preview and the saved pictures follow.
 #[test]
 fn animate_tab_cels_show_by_frame_and_save() {
     use crate::doc::Document;
@@ -3545,7 +3474,7 @@ fn animate_tab_cels_show_by_frame_and_save() {
         r.anim.length = 6;
         r.anim.fps = 6.0;
     });
-    // a red square on the first drawing, a blue one on the second (from frame 3)
+
     let square = |col: [u8; 4], x: i32, y: i32| {
         let mut img = image::RgbaImage::new(60, 60);
         for p in img.pixels_mut() {
@@ -3566,7 +3495,7 @@ fn animate_tab_cels_show_by_frame_and_save() {
     }
     let a = h.state().draw_mut_ref().doc.rig.anim.clone();
     assert_eq!((a.cel_tracks[0].shown_at(0), a.cel_tracks[0].shown_at(2), a.cel_tracks[0].shown_at(3), a.cel_tracks[0].shown_at(5)), (Some(cel1), Some(cel1), Some(cel2), Some(cel2)));
-    // the layers follow the playhead
+
     let vis = |h: &mut Harness<'_, SeviathApp>, id: u64| h.state().draw_mut_ref().doc.layers.iter().find(|l| l.id == id).unwrap().visible;
     h.state_mut().test_anim().frame = 1.0;
     h.run_steps(3);
@@ -3575,19 +3504,19 @@ fn animate_tab_cels_show_by_frame_and_save() {
     h.state_mut().test_anim().frame = 4.0;
     h.run_steps(3);
     assert!(!vis(&mut h, cel1) && vis(&mut h, cel2), "the second shows at frame 4");
-    // in the Draw tab the frame before shows faintly (the red drawing), and the held blue drawings are not put again
+
     h.state_mut().test_run_action_now("tab.1");
     h.run_steps(4);
     assert_eq!(h.state().draw_mut_ref().onion.len(), 1, "one ghost: the red drawing of frame 3");
     save(&mut h, "animate_4_onion_in_draw");
     h.state_mut().test_run_action_now("tab.animate");
     h.run_steps(3);
-    // the pictures put together: red at frame 1, blue at frame 4, see-through around
+
     let ctx = h.ctx.clone();
     let red = h.state_mut().test_cel_preview_picture(&ctx, 1).unwrap();
     let blue = h.state_mut().test_cel_preview_picture(&ctx, 4).unwrap();
     assert_ne!(red.id(), blue.id(), "two different pictures");
-    // saved as pictures: six frames, red in the first three and blue in the last three, on white paper
+
     let dir = std::env::temp_dir().join(format!("seviath_cels_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -3605,14 +3534,14 @@ fn animate_tab_cels_show_by_frame_and_save() {
     assert_eq!(f1.get_pixel(280, 180).0, [255, 255, 255, 255], "the blue one is not there yet: white paper");
     assert_eq!(f5.get_pixel(280, 180).0, [30, 30, 220, 255], "the blue square at frame 5");
     assert_eq!(f5.get_pixel(80, 80).0, [255, 255, 255, 255]);
-    // the X-sheet shows the timing as a table
+
     h.state_mut().test_anim().xsheet = true;
     h.state_mut().test_anim().sel_x = Some((0, 3));
     h.run_steps(4);
     save(&mut h, "animate_5_xsheet");
     h.state_mut().test_anim().xsheet = false;
     h.run_steps(2);
-    // a camera zoomed to twice as close: the red square, which was at 50..110, is cut by the edge of the view
+
     h.state_mut().test_rig_edit(|r| {
         let t = r.anim.track_for(crate::anim::Target::CameraZoom, "Zoom");
         r.anim.tracks[t].set_key(0.0, 200.0, crate::anim::Ease::Linear);
@@ -3634,7 +3563,6 @@ fn animate_tab_cels_show_by_frame_and_save() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Views: layers put in views, one slider shows one view at a time.
 #[test]
 fn rig_tab_views_switch_the_drawings() {
     let _gpu = lock_gpu();
@@ -3666,7 +3594,6 @@ fn rig_tab_views_switch_the_drawings() {
     save(&mut h, "rig_views");
 }
 
-/// Pictures (the frames of a GIF) become the drawings of a cel track, one after the other.
 #[test]
 fn animate_tab_pictures_become_drawings() {
     use crate::doc::Document;
@@ -3676,7 +3603,7 @@ fn animate_tab_pictures_become_drawings() {
     h.state_mut().draw_mut().replace_document(Document::new(400, 300));
     h.state_mut().test_run_action_now("tab.animate");
     h.run_steps(3);
-    // a GIF of three frames, read back as three pictures
+
     let path = std::env::temp_dir().join(format!("seviath_frames_{}.gif", std::process::id()));
     {
         let mut enc = image::codecs::gif::GifEncoder::new(std::fs::File::create(&path).unwrap());
@@ -3696,7 +3623,7 @@ fn animate_tab_pictures_become_drawings() {
     assert_eq!(t.cels.len(), 3);
     assert_eq!(t.exposures.iter().map(|e| e.frame).collect::<Vec<_>>(), [2, 3, 4], "one drawing a frame from the playhead");
     assert!(a.length >= 5, "the animation is long enough: {}", a.length);
-    // every drawing shows at its frame, fitted in the middle of the canvas (40 x 20 grows to 400 x 200)
+
     let (l1, l3) = (t.cels[0], t.cels[2]);
     let color_at = |h: &mut Harness<'_, SeviathApp>, frame: f32, x: i32, y: i32| {
         h.state_mut().test_anim().frame = frame;
@@ -3710,7 +3637,6 @@ fn animate_tab_pictures_become_drawings() {
     save(&mut h, "animate_7_pictures");
 }
 
-/// The AI helper: an AI on this computer (a stand-in that answers like Ollama) makes a brush and colours from words.
 #[test]
 fn ai_helper_makes_a_brush_and_colours_from_words() {
     use std::io::{Read, Write};
@@ -3769,7 +3695,6 @@ fn ai_helper_makes_a_brush_and_colours_from_words() {
     save(&mut h, "ai_helper");
 }
 
-/// A rigged character and frame by frame drawings together: the drawings are over the posed character.
 #[test]
 fn animate_tab_rig_and_cels_together() {
     let _gpu = lock_gpu();
@@ -3805,9 +3730,9 @@ fn animate_tab_rig_and_cels_together() {
     }
     let f = image::open(dir.join("frame_0001.png")).unwrap().to_rgba8();
     assert_eq!(f.dimensions(), (267, 400));
-    // doc (100..300, 100..300) is about (13..40) at this size: red, the drawing
+
     assert_eq!(f.get_pixel(25, 25).0, [220, 30, 30, 255], "the drawing is in the picture");
-    // the middle of the body is the rigged character, not white paper and not red
+
     let body = f.get_pixel(133, 220).0;
     assert!(body != [255, 255, 255, 255] && body[0] != 220, "the character is in the picture: {body:?}");
     h.run_steps(2);
@@ -3815,7 +3740,6 @@ fn animate_tab_rig_and_cels_together() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The Stream and Animate tabs in a small window (laptop size): nothing may be cut off or overlap badly; the screens are looked at.
 #[test]
 fn small_window_screens_of_the_new_tabs() {
     let _gpu = lock_gpu();
@@ -3834,7 +3758,6 @@ fn small_window_screens_of_the_new_tabs() {
     }
 }
 
-/// Changing the brush size with its slider must leave the Brush tool on: a click or a stroke on the page paints.
 #[test]
 fn after_the_size_slider_is_used_the_brush_still_paints_and_does_not_zoom() {
     use egui_kittest::kittest::Queryable;
@@ -3842,7 +3765,7 @@ fn after_the_size_slider_is_used_the_brush_still_paints_and_does_not_zoom() {
     let mut h = Harness::builder().with_size([1440.0, 900.0]).wgpu().build_eframe(|cc| SeviathApp::new(cc));
     h.run_steps(4);
     let before = h.state().draw_mut_ref().view_zoom_for_test();
-    // the size slider of the brush panel: click it, then use its keys
+
     let sliders: Vec<_> = h.get_all_by_role(eframe::egui::accesskit::Role::Slider).collect();
     eprintln!("sliders in the Draw tab: {}", sliders.len());
     let size_slider = sliders.into_iter().next();
@@ -3861,8 +3784,6 @@ fn after_the_size_slider_is_used_the_brush_still_paints_and_does_not_zoom() {
     assert!(h.state().history().entries.iter().any(|e| e.label.starts_with("Brush") || e.label.starts_with("Stroke") || e.label.starts_with("Draw")), "a stroke was made: {:?}", h.state().history().entries.iter().map(|e| e.label.clone()).collect::<Vec<_>>());
 }
 
-/// The workbench: the tools along the top, the parts and the parameters on the left, the automatic rig on the right, in the Rig, Physics and
-/// Animate tabs, and the 3D character on a page of its own.
 #[test]
 fn the_rig_workbench_is_the_same_in_the_rig_physics_and_animate_tabs() {
     use egui_kittest::kittest::Queryable;
@@ -3872,7 +3793,7 @@ fn the_rig_workbench_is_the_same_in_the_rig_physics_and_animate_tabs() {
     h.run_steps(4);
     h.state_mut().draw_mut().replace_document(doc);
     let first = h.state().draw_mut_ref().doc.layers.iter().find(|l| l.kind == crate::doc::LayerKind::Raster && !l.tiles.is_empty()).map(|l| l.id).unwrap();
-    // the Rig tab: the tools on top, a tool window open, no tags needed
+
     h.state_mut().test_run_action_now("tab.3");
     h.run_steps(5);
     h.state_mut().test_rig().selected = vec![first];
@@ -3885,14 +3806,14 @@ fn the_rig_workbench_is_the_same_in_the_rig_physics_and_animate_tabs() {
     h.get_by_label("Make the Warp changer").click();
     h.run_steps(4);
     assert!(h.state().draw_mut_ref().doc.rig.changers.iter().any(|c| matches!(c.kind, crate::rig::Kind::Warp { .. })), "the warp changer is made by the window");
-    // the Physics tab has the same tools and the physics window
+
     h.state_mut().test_run_action_now("tab.physics");
     h.run_steps(5);
     rig_tool(&mut h, "check");
     h.get_by_label("Check the physics");
     h.get_by_label("Parameters");
     save(&mut h, "workbench_2_physics");
-    // the Animate tab too, and the rig can be edited on the picture there
+
     h.state_mut().test_run_action_now("tab.animate");
     h.run_steps(5);
     h.state_mut().test_open_tool("changers");
@@ -3902,7 +3823,6 @@ fn the_rig_workbench_is_the_same_in_the_rig_physics_and_animate_tabs() {
     save(&mut h, "workbench_3_animate");
 }
 
-/// Black paint at full opacity on a Normal layer must be fully black where the brush went over.
 #[test]
 fn black_paint_at_full_opacity_is_fully_opaque() {
     let _gpu = lock_gpu();
@@ -3916,7 +3836,7 @@ fn black_paint_at_full_opacity_is_fully_opaque() {
         stroke(&mut h, &wave(pos2(520.0, 300.0 + k as f32 * 10.0), pos2(900.0, 300.0 + k as f32 * 10.0), 20.0, 40));
     }
     h.run_steps(3);
-    // look at the pixels of the layer along the middle of the stroke
+
     let d = h.state().draw_mut_ref();
     let layer = d.doc.layers.iter().find(|l| l.kind == crate::doc::LayerKind::Raster).unwrap();
     let (mut n, mut full, mut min_a) = (0usize, 0usize, 255u8);
@@ -3936,7 +3856,6 @@ fn black_paint_at_full_opacity_is_fully_opaque() {
     assert!(full as f32 / n as f32 > 0.97, "{full} of {n} are fully opaque");
 }
 
-/// The points of a changer are moved with the mouse as soon as a slider is picked, and the shape is saved when the pointer is let go.
 #[test]
 fn dragging_a_point_of_a_warp_changer_saves_the_shape() {
     use egui_kittest::kittest::Queryable;
@@ -3963,7 +3882,7 @@ fn dragging_a_point_of_a_warp_changer_saves_the_shape() {
     let spots = h.state_mut().test_rig().test_spots();
     assert!(spots.len() >= 4, "the grid of the warp has handles: {}", spots.len());
     let before = h.state().draw_mut_ref().doc.rig.bindings.len();
-    // drag the first handle with the mouse
+
     let from = spots[0];
     h.hover_at(from);
     h.step();
@@ -3982,7 +3901,6 @@ fn dragging_a_point_of_a_warp_changer_saves_the_shape() {
     assert!(!h.state_mut().test_rig().test_editing(), "the edit is over");
 }
 
-/// A physics group made in the window: the head turning pushes a chain, and the chain moves a slider.
 #[test]
 fn a_physics_group_made_by_hand_moves_its_output_slider() {
     use egui_kittest::kittest::Queryable;
@@ -4003,7 +3921,7 @@ fn a_physics_group_made_by_hand_moves_its_output_slider() {
     let g = &rig.param_physics.settings[0];
     assert!(!g.inputs.is_empty(), "the head sliders push it");
     assert_eq!(g.outputs.len(), 1);
-    // turn the head, let it swing: the output slider moves
+
     let ax = rig.params.iter().find(|p| p.name == "Angle X").map(|p| p.id).unwrap();
     h.state_mut().test_rig().values.set(ax, 25.0);
     for _ in 0..40 {
@@ -4011,12 +3929,11 @@ fn a_physics_group_made_by_hand_moves_its_output_slider() {
     }
     let out = h.state().test_physics_out();
     assert!(out.iter().any(|(n, v)| n == "Hair sway" && v.abs() > 0.01), "the hair sway slider is moved by the swing: {out:?}");
-    // a second group works together with the first
+
     h.state_mut().test_add_physics_group(1);
     assert_eq!(h.state().draw_mut_ref().doc.rig.param_physics.settings.len(), 2);
 }
 
-/// The push brush moves the points of a warp under it and saves the shape at the slider value.
 #[test]
 fn the_push_brush_moves_the_points_under_it_and_saves_the_shape() {
     use egui_kittest::kittest::Queryable;
@@ -4060,7 +3977,6 @@ fn the_push_brush_moves_the_points_under_it_and_saves_the_shape() {
     assert!(moved < offsets.len(), "points far from the brush did not move");
 }
 
-/// A stray Z key turns the Zoom tool on, but only for one click: the brush comes back after it.
 #[test]
 fn the_zoom_key_zooms_one_click_and_gives_the_brush_back() {
     let _gpu = lock_gpu();
@@ -4079,7 +3995,6 @@ fn the_zoom_key_zooms_one_click_and_gives_the_brush_back() {
     assert_eq!(h.state().draw_mut_ref().tool, crate::tabs::draw::Tool::Brush, "the brush is back");
 }
 
-/// The Parameters column lists the usual Live2D sliders in their folders; one button makes them all.
 #[test]
 fn the_parameters_column_lists_every_standard_slider() {
     use egui_kittest::kittest::Queryable;
@@ -4100,7 +4015,6 @@ fn the_parameters_column_lists_every_standard_slider() {
     save(&mut h, "rig_14_standard_after");
 }
 
-/// The 3D tab: the two pages that make a mesh, with a mesh in the viewer (the real lantern the AI helper made, when it is there).
 #[test]
 fn mesh_tab_screens() {
     let _gpu = lock_gpu();
@@ -4135,7 +4049,6 @@ fn mesh_tab_screens() {
     save(&mut h, "mesh_4_image_page");
 }
 
-/// A mesh is rigged by hand without any AI: the bones of a person are put in, the weights are made, a bone is turned, and the file keeps all of it.
 #[test]
 fn a_mesh_is_rigged_by_hand_and_saved_with_its_bones_weights_and_animations() {
     use egui_kittest::kittest::Queryable;
@@ -4171,8 +4084,6 @@ fn a_mesh_is_rigged_by_hand_and_saved_with_its_bones_weights_and_animations() {
     assert!(crate::meshfile::rig_from_glb(&bytes).is_some_and(|r| r.bones.len() >= 22), "the rig is in the file");
 }
 
-/// Rigging without weights and animating by hand: the bones are put in, every point goes to its nearest bone as a whole part, a take gets keys and plays, and
-/// the files carry the take.
 #[test]
 fn a_mesh_is_rigged_in_parts_and_animated_by_hand() {
     let _gpu = lock_gpu();
@@ -4197,7 +4108,7 @@ fn a_mesh_is_rigged_in_parts_and_animated_by_hand() {
     save(&mut h, "mesh_8_parts");
     let rig = h.state_mut().test_mesh().hand.rig.clone();
     assert!(rig.weights.iter().all(|w| w.len() == 1 && (w[0].1 - 1.0).abs() < 1e-6), "every point is one whole part");
-    // an animation by hand
+
     h.state_mut().test_mesh().page = crate::app::mesh_page_animate();
     h.run_steps(4);
     {
@@ -4219,7 +4130,6 @@ fn a_mesh_is_rigged_in_parts_and_animated_by_hand() {
     assert_eq!(anims[0]["name"], "Take 1");
 }
 
-/// The Bases page with a real base of the user (when the bases are on this computer): the woman, and the man made from her.
 #[test]
 fn bases_page_screens() {
     let _gpu = lock_gpu();
@@ -4257,7 +4167,7 @@ fn bases_page_screens() {
         h.run_steps(5);
         save(&mut h, "bases_4_human_mesh_brush");
     }
-    // horns and wings with numbers on a real base
+
     if h.state_mut().test_bases_load_named("Midlanderbasefemale") {
         h.state_mut().test_mesh_add_part(crate::app::MeshPart::Horns);
         h.state_mut().test_mesh_keep_part();
@@ -4266,7 +4176,7 @@ fn bases_page_screens() {
         h.state_mut().test_mesh().hand.yaw = 140.0;
         h.run_steps(5);
         save(&mut h, "bases_5_horns_wings");
-        // the hair brush: one line is a rigged strand, and the picture of the hair can be drawn
+
         h.state_mut().test_mesh_drop_part();
         h.state_mut().test_mesh().hand.tool = crate::app::MeshTool::Mesh;
         h.state_mut().test_mesh().hand.hair = true;
@@ -4274,7 +4184,7 @@ fn bases_page_screens() {
         h.state_mut().test_open_hair_editor();
         h.run_steps(5);
         save(&mut h, "bases_6_hair_brush");
-        // presets with bones: a fox tail, angel wings, ram horns, seen from behind
+
         h.state_mut().test_mesh().hand.tool = crate::app::MeshTool::Turn;
         h.state_mut().test_preset_part(crate::app::MeshPart::Tail, "Fox");
         h.state_mut().test_preset_part(crate::app::MeshPart::Wings, "Angel");
@@ -4286,7 +4196,6 @@ fn bases_page_screens() {
     }
 }
 
-/// Linked rigging: the other changers are ticked first, and what is done to the picked one is done to them as it is done (here mirrored).
 #[test]
 fn rigging_a_changer_rigs_the_ticked_ones_at_the_same_time() {
     let _gpu = lock_gpu();
@@ -4299,7 +4208,7 @@ fn rigging_a_changer_rigs_the_ticked_ones_at_the_same_time() {
         p = r.add_param("Wave", -1.0, 1.0, 0.0);
     });
     h.state_mut().test_link(a, vec![b], true);
-    // the picked one is rigged: the other one gets the same, the other way round
+
     h.state_mut().test_rig_edit(|r| r.bind_rotation(a, p, 25.0));
     let rig = h.state().draw_mut_ref().doc.rig.clone();
     let deg = |c: u32| rig.bindings.iter().find(|x| x.changer == c).and_then(|x| x.forms.iter().filter_map(|f| if let crate::rig::Form::Rot { deg } = f { Some(*deg) } else { None }).find(|d| d.abs() > 0.0));
@@ -4307,12 +4216,11 @@ fn rigging_a_changer_rigs_the_ticked_ones_at_the_same_time() {
     assert!((da + db).abs() < 1e-4 && da.abs() > 1.0, "{da} {db}");
 }
 
-/// A mesh from another program (an .obj in centimetres, Z up) is opened on the Redraw and sculpt page and edited: turned, scaled, coloured, sculpted.
 #[test]
 fn an_imported_mesh_is_turned_scaled_coloured_and_sculpted() {
     let _gpu = lock_gpu();
     let (mesh, _) = crate::meshfile::tests_figure();
-    // as another program would save it: centimetres, z up
+
     let mut m = mesh.clone();
     m.texture = None;
     for v in &mut m.verts {
@@ -4364,11 +4272,11 @@ fn the_animation_rows_can_be_reversed_copied_and_pasted() {
         r.anim.range = Some([0, 20]);
     });
     let first_values = |h: &Harness<'_, SeviathApp>, row: usize| -> Vec<f32> { h.state().draw_mut_ref().doc.rig.anim.tracks[row].keys.iter().map(|k| k.value).collect() };
-    // nothing is picked or ticked: every row is reversed, inside the part that plays
+
     h.state_mut().test_keys("reverse", false);
     assert_eq!(first_values(&h, 0), vec![3.0, 1.0, 0.0]);
     assert_eq!(first_values(&h, 1), vec![3.0, 1.0, 0.0]);
-    // copy both rows, paste at frame 20: they go on their own tracks, and the animation grows to hold them
+
     h.state_mut().test_keys("copy", false);
     assert_eq!(h.state().test_anim_clip_len(), 2);
     h.state_mut().test_anim().frame = 30.0;
@@ -4379,7 +4287,7 @@ fn the_animation_rows_can_be_reversed_copied_and_pasted() {
     };
     assert_eq!(frames, vec![0.0, 10.0, 20.0, 30.0, 40.0, 50.0]);
     assert!(length >= 51, "{length}");
-    // the second row is ticked: a paste to the ticked rows puts the first copied track there
+
     let id = h.state().draw_mut_ref().doc.rig.anim.tracks[1].id;
     h.state_mut().test_anim().rows = vec![id];
     h.state_mut().test_anim().frame = 0.0;
@@ -4441,7 +4349,7 @@ fn the_points_tool_picks_welds_and_shows_the_points() {
     h.run_steps(4);
     h.get_by_label("Weld the picked");
     save(&mut h, "rig_points_tool");
-    // pick the points in a corner of the page and weld them
+
     let all = h.state().draw_mut_ref().doc.rig.meshes.iter().find(|m| m.layer == first).cloned().unwrap();
     let v0 = all.verts[0];
     let near = all.verts.iter().skip(1).map(|v| (v[0] - v0[0]).hypot(v[1] - v0[1])).fold(f32::MAX, f32::min) + 1.0;
@@ -4452,7 +4360,7 @@ fn the_points_tool_picks_welds_and_shows_the_points() {
     assert_eq!(after.verts.len(), n - (picked - 1), "{picked} points became one");
     assert!(after.tris.len() <= nt);
     assert!(after.tris.iter().all(|t| t.iter().all(|k| (*k as usize) < after.verts.len())));
-    // undo brings the old mesh back
+
     h.state_mut().test_run_action_now("edit.undo");
     h.run_steps(3);
     let undone = h.state().draw_mut_ref().doc.rig.meshes.iter().find(|m| m.layer == first).cloned().unwrap();
@@ -4469,7 +4377,7 @@ fn a_shape_keyed_by_hand_changes_the_picture_at_its_frame_only() {
     h.state_mut().draw_mut().replace_document(doc);
     h.state_mut().test_run_action_now("tab.animate");
     h.run_steps(5);
-    // a warp over the face, and a squeezed shape of it keyed at frame 10, normal at 0 and 20
+
     let face = h.state().draw_mut_ref().doc.layers.iter().find(|l| l.name == "Face").map(|l| l.id).expect("a face layer");
     let mut warp = 0;
     h.state_mut().test_rig_edit(|r| {
@@ -4600,7 +4508,7 @@ fn dragging_a_point_without_a_slider_makes_one_and_moves_the_point() {
     let spot = h.state_mut().test_rig().test_spots().first().copied().expect("the handles of the warp are on the picture");
     stroke(&mut h, &[spot, spot + vec2(20.0, 0.0), spot + vec2(40.0, 0.0)]);
     h.run_steps(2);
-    // no slider was picked: the changer got one of its own, and the shape that was dragged is saved on it
+
     let rig = h.state().draw_mut_ref().doc.rig.clone();
     let warp = h.state_mut().test_rig().sel_changer.unwrap();
     let b = rig.bindings.iter().find(|b| b.changer == warp).expect("the changer has a slider now");
@@ -4629,7 +4537,7 @@ fn dragging_the_picture_turns_a_turning_changer_through_a_slider_of_its_own() {
     h.state_mut().test_rig().sel_param = None;
     h.run_steps(4);
     let before = h.state().draw_mut_ref().doc.rig.params.len();
-    // drag round the middle of the picture
+
     let c = pos2(720.0, 520.0);
     stroke(&mut h, &[c + vec2(120.0, 0.0), c + vec2(110.0, 50.0), c + vec2(80.0, 90.0), c + vec2(40.0, 115.0)]);
     h.run_steps(2);

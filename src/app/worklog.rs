@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Keeps the process log of the open picture (see processlog.rs) and shows it in the Work history window.
-
 use eframe::egui::{self, Align2, RichText};
 
 use super::SeviathApp;
@@ -11,9 +9,9 @@ use crate::widgets::{HelpExt, section_title};
 #[derive(Default)]
 pub struct WorkClock {
     pub open: bool,
-    /// Time (egui seconds) of the last logged step.
+
     last_step: Option<f64>,
-    /// The reference being shown and for how long so far.
+
     shown: Option<(String, f64)>,
     last_frame: Option<f64>,
 }
@@ -33,8 +31,6 @@ impl SeviathApp {
         self.open_work_history();
     }
 
-    /// A finished step becomes a line in the log. The work time is the time since the last step,
-    /// but breaks longer than a minute don't count.
     pub(super) fn log_step(&mut self, label: &str, now: f64) {
         let gap = self.work.last_step.map(|t| (now - t).clamp(0.0, MAX_GAP_SECS)).unwrap_or(5.0);
         self.work.last_step = Some(now);
@@ -42,7 +38,6 @@ impl SeviathApp {
         self.draw.doc.log.add(unix_now(), kind, &layer, label, gap as f32);
     }
 
-    /// Adds up how long a reference picture is on show; it becomes one log line when it stops being shown.
     pub(super) fn reference_clock(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         let dt = self.work.last_frame.replace(now).map(|t| (now - t).clamp(0.0, 0.5)).unwrap_or(0.0);
@@ -65,7 +60,6 @@ impl SeviathApp {
         }
     }
 
-    /// Puts the reference time counted so far into the log (before saving or looking at the history).
     pub(super) fn flush_reference_time(&mut self) {
         if let Some((name, secs)) = self.work.shown.take() {
             self.log_reference(&name, secs);
@@ -150,7 +144,6 @@ fn date_text(t: u64) -> String {
     chrono::DateTime::from_timestamp(t as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default()
 }
 
-/// The history as plain text (to paste next to a picture).
 pub fn summary_text(name: &str, s: &processlog::Summary, intact: bool) -> String {
     let mut t = format!("{name}: drawn in SeviathStudio\nWork time {}, {} strokes, {} imported pictures\n", duration_text(s.work_secs), s.strokes, s.imports.len());
     if !s.references.is_empty() {

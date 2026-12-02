@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The FBX file of a mesh with the rig that was made by hand (binary FBX 7.4, the kind Unreal, Unity, Maya and Blender read): the mesh with its normals and
-// texture coordinates, the picture of the texture inside the file, the bones as a skeleton, the skin (the weights of every bone), the bind pose, and the
-// animations (one take for each) for the bones that have the names of a person. Lengths are written in centimetres (the unit of FBX), the up axis is y.
-
 use std::collections::HashMap;
 
 use crate::assetview::AssetMesh;
@@ -10,7 +6,6 @@ use crate::motion::Clip;
 use crate::rig3d::Rig3;
 use crate::take::Anim;
 
-/// One value of a node.
 enum P {
     I(i32),
     L(i64),
@@ -37,7 +32,6 @@ fn s(x: &str) -> P {
     P::S(x.to_owned())
 }
 
-/// A property row of a `Properties70`: name, type, then either the flag `A` (it can be animated) or a label, and the values.
 fn prop(name: &str, ty: &str, flag_or_label: &str, values: Vec<P>) -> Node {
     let (label, flags) = if flag_or_label == "A" { ("", "A") } else { (flag_or_label, "") };
     let mut props = vec![s(name), s(ty), s(label), s(flags)];
@@ -148,24 +142,20 @@ fn png(img: &image::RgbaImage) -> Vec<u8> {
     out.into_inner()
 }
 
-/// What goes with an FBX file: the texture as a file next to it (its name is in the FBX file, and the picture is also inside it).
 pub struct Export {
     pub fbx: Vec<u8>,
     pub texture_name: Option<String>,
 }
 
-/// The FBX of a mesh with its rig and animations. `name` is the name of the object (and of the texture file: `<name>_color.png`).
 pub fn write_fbx(mesh: &AssetMesh, rig: Option<&Rig3>, clips: &[Clip], fps: f32, name: &str) -> Export {
     let anims = rig.map(|r| crate::take::anims_from_clips(r, clips, fps)).unwrap_or_default();
     write_fbx_anims(mesh, rig, &anims, fps, name)
 }
 
-/// The same with animations that are already poses (the ready ones and the ones made by hand).
 pub fn write_fbx_anims(mesh: &AssetMesh, rig: Option<&Rig3>, anims: &[Anim], fps: f32, name: &str) -> Export {
     write_fbx_polys(mesh, rig, anims, fps, name, None)
 }
 
-/// The same, with the faces as quads where triangles were paired (`quads`, and the triangles that were left): a file with fewer, bigger faces.
 pub fn write_fbx_polys(mesh: &AssetMesh, rig: Option<&Rig3>, anims: &[Anim], fps: f32, name: &str, quads: Option<(Vec<[u32; 4]>, Vec<[u32; 3]>)>) -> Export {
     let cm = 100.0f32;
     let mut next_id = 1_000_000i64;
@@ -182,9 +172,8 @@ pub fn write_fbx_polys(mesh: &AssetMesh, rig: Option<&Rig3>, anims: &[Anim], fps
     let link = |kind: &'static str, a: i64, b: i64| n("C", vec![s(kind), P::L(a), P::L(b)], vec![]);
     let link_p = |a: i64, b: i64, p: &str| n("C", vec![s("OP"), P::L(a), P::L(b), s(p)], vec![]);
 
-    // the geometry: triangles, with the last index of each one turned over (FBX's way of ending a polygon)
     let verts: Vec<f64> = mesh.verts.iter().flat_map(|v| [(v[0] * cm) as f64, (v[1] * cm) as f64, (v[2] * cm) as f64]).collect();
-    // the faces: quads and triangles, or only triangles
+
     let polygons: Vec<Vec<u32>> = match &quads {
         Some((q, t)) => q.iter().map(|q| q.to_vec()).chain(t.iter().map(|t| t.to_vec())).collect(),
         None => mesh.tris.iter().map(|t| t.to_vec()).collect(),
@@ -218,7 +207,6 @@ pub fn write_fbx_polys(mesh: &AssetMesh, rig: Option<&Rig3>, anims: &[Anim], fps
     ));
     objects.push(n("Model", vec![P::L(mesh_id), name_of(name, "Model"), s("Mesh")], vec![n("Version", vec![P::I(232)], vec![]), props70(vec![prop("Lcl Translation", "Lcl Translation", "A", vec![P::D(0.0), P::D(0.0), P::D(0.0)])]), n("Shading", vec![P::I(1)], vec![]), n("Culling", vec![s("CullingOff")], vec![])]));
 
-    // the material and the texture
     let mut material = vec![n("Version", vec![P::I(102)], vec![]), n("ShadingModel", vec![s("phong")], vec![]), n("MultiLayer", vec![P::I(0)], vec![])];
     material.push(props70(vec![prop("DiffuseColor", "Color", "A", vec![P::D(1.0), P::D(1.0), P::D(1.0)]), prop("SpecularFactor", "Number", "A", vec![P::D(0.0)]), prop("Shininess", "Number", "A", vec![P::D(10.0)])]));
     objects.push(n("Material", vec![P::L(mat_id), name_of("Surface", "Material"), s("")], material));
@@ -237,7 +225,6 @@ pub fn write_fbx_polys(mesh: &AssetMesh, rig: Option<&Rig3>, anims: &[Anim], fps
     links.push(link("OO", geo_id, mesh_id));
     links.push(link("OO", mat_id, mesh_id));
 
-    // the skeleton, the skin and the bind pose
     let mut pose_nodes = vec![n("PoseNode", vec![], vec![n("Node", vec![P::L(mesh_id)], vec![]), n("Matrix", vec![P::Dd(identity())], vec![])])];
     if let Some(r) = rig {
         for (i, b) in r.bones.iter().enumerate() {
@@ -282,7 +269,6 @@ pub fn write_fbx_polys(mesh: &AssetMesh, rig: Option<&Rig3>, anims: &[Anim], fps
         objects.push(n("Pose", vec![P::L(pose_id), name_of("BindPose", "Pose"), s("BindPose")], vec![n("Type", vec![s("BindPose")], vec![]), n("Version", vec![P::I(100)], vec![]), n("NbPoseNodes", vec![P::I(pose_nodes.len() as i32)], vec![])].into_iter().chain(pose_nodes).collect()));
     }
 
-    // the animations: one take for each, the turns of the bones that move, and the move of the figure on the bones that have no parent
     if let Some(r) = rig.filter(|_| !anims.is_empty()) {
         for an in anims.iter().filter(|a| !a.poses.is_empty()) {
             let afps = an.fps.max(1.0) as f64;
@@ -373,7 +359,6 @@ mod tests {
     use super::*;
     use crate::motion::{Motion, Style};
 
-    /// The names of the nodes in the file, to see what is in it (only the ones whose kids are read).
     fn read_names(bytes: &[u8], at: usize, end: usize, out: &mut Vec<String>) {
         let mut pos = at;
         while pos + 13 <= end {
@@ -423,7 +408,6 @@ mod tests {
         assert!(!names.iter().any(|n| n == "Pose" || n == "AnimationStack"));
     }
 
-    /// A file to open in Blender or Unreal by hand: a person-shaped mesh with the bones of a person, every weight, the texture and some animations.
     #[test]
     #[ignore]
     fn write_a_sample_fbx() {
@@ -448,7 +432,7 @@ mod tests {
         let plain = write_fbx_polys(&ball, None, &[], 30.0, "box", None);
         let quad = write_fbx_polys(&ball, None, &[], 30.0, "box", Some((q, left)));
         assert!(quad.fbx.len() < plain.fbx.len(), "{} {}", quad.fbx.len(), plain.fbx.len());
-        // it is read back as triangles again: the same number of them, the same points
+
         let (a, b) = (crate::meshimport::load_fbx_for_test(&plain.fbx).unwrap(), crate::meshimport::load_fbx_for_test(&quad.fbx).unwrap());
         assert_eq!(a.tris.len(), b.tris.len());
         assert_eq!(a.verts.len(), b.verts.len());

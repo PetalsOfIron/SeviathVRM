@@ -1,21 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A picture used as the stamp of a brush (a leaf you drew, a lasso'd object, a PNG): a square
-// of alpha values, kept small so it can travel inside the brush file as a tiny PNG.
-
 use std::fmt;
 use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// Biggest side of a stored tip (pixels).
 pub const MAX_SIDE: u32 = 192;
 
 #[derive(Clone)]
 pub struct TipImage {
     pub n: u32,
-    /// `n`×`n` alpha values: 255 = full paint.
+
     pub a: Arc<Vec<u8>>,
-    /// A fingerprint, so brushes with the same picture share one tip.
+
     pub id: u64,
 }
 
@@ -49,7 +45,6 @@ impl TipImage {
         Some(TipImage { n, a: Arc::new(a), id })
     }
 
-    /// From any picture: paint where it is opaque, or where it is dark when it has no transparency.
     pub fn from_picture(img: &image::RgbaImage) -> Option<TipImage> {
         let (w, h) = img.dimensions();
         if w == 0 || h == 0 {
@@ -63,14 +58,14 @@ impl TipImage {
                 1.0 - (0.299 * p.0[0] as f32 + 0.587 * p.0[1] as f32 + 0.114 * p.0[2] as f32) / 255.0
             }
         };
-        // fit inside a square, centered, scaled down if it is big
+
         let side = w.max(h);
         let n = side.min(MAX_SIDE);
         let k = side as f32 / n as f32;
         let mut a = vec![0u8; (n * n) as usize];
         for y in 0..n {
             for x in 0..n {
-                // the picture's own pixel under this square pixel (box average when shrinking)
+
                 let (sx, sy) = (x as f32 * k - (side - w) as f32 / 2.0, y as f32 * k - (side - h) as f32 / 2.0);
                 let (mut acc, mut cnt) = (0.0f32, 0.0f32);
                 let r = k.ceil().max(1.0) as i32;
@@ -86,14 +81,13 @@ impl TipImage {
                 a[(y * n + x) as usize] = (acc / cnt * 255.0).round().clamp(0.0, 255.0) as u8;
             }
         }
-        // a picture with nothing in it is not a brush
+
         if a.iter().all(|v| *v < 8) {
             return None;
         }
         TipImage::from_square(n, a)
     }
 
-    /// Bilinear sample at `x`, `y` in 0..n.
     pub fn at(&self, x: f32, y: f32) -> f32 {
         let (fx, fy) = ((x - 0.5).clamp(0.0, self.n as f32 - 1.0), (y - 0.5).clamp(0.0, self.n as f32 - 1.0));
         let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
@@ -105,7 +99,6 @@ impl TipImage {
         top + (bot - top) * ty
     }
 
-    /// The picture as PNG bytes (gray, 8 bit).
     pub fn to_png(&self) -> Vec<u8> {
         let mut png = Vec::new();
         {
@@ -123,7 +116,6 @@ impl TipImage {
         base64_encode(&self.to_png())
     }
 
-    /// From PNG bytes written by `to_png` (any gray or color square picture up to the size limit).
     pub fn from_png(bytes: Vec<u8>) -> Option<TipImage> {
         let mut limits = image::Limits::default();
         limits.max_image_width = Some(MAX_SIDE);
@@ -141,8 +133,6 @@ impl TipImage {
         TipImage::from_png(base64_decode(t)?)
     }
 
-    /// A version that repeats without a visible seam: four copies of the picture, each shifted by half,
-    /// are blended so that every seam of one copy lies where another copy has full weight.
     pub fn seamless(&self) -> TipImage {
         let n = self.n as usize;
         let h = n / 2;
@@ -226,7 +216,7 @@ mod tests {
 
     #[test]
     fn a_picture_becomes_a_square_tip_and_travels_as_text() {
-        // a wide picture: a dark bar on white
+
         let mut img = image::RgbaImage::from_pixel(120, 40, image::Rgba([255, 255, 255, 255]));
         for y in 10..30 {
             for x in 20..100 {
@@ -241,7 +231,7 @@ mod tests {
         let back: TipImage = serde_json::from_str(&j).unwrap();
         assert_eq!(back, t);
         assert_eq!(*back.a, *t.a);
-        // transparency wins over darkness
+
         let mut cut = image::RgbaImage::from_pixel(50, 50, image::Rgba([255, 255, 255, 0]));
         for y in 10..40 {
             for x in 10..40 {
@@ -250,7 +240,7 @@ mod tests {
         }
         let t2 = TipImage::from_picture(&cut).unwrap();
         assert!(t2.at(25.0, 25.0) > 0.9 && t2.at(2.0, 2.0) < 0.1);
-        // empty and oversized input
+
         assert!(TipImage::from_picture(&image::RgbaImage::from_pixel(10, 10, image::Rgba([255, 255, 255, 255]))).is_none(), "white on white is nothing");
         let big = image::RgbaImage::from_pixel(1000, 600, image::Rgba([0, 0, 0, 255]));
         assert!(TipImage::from_picture(&big).unwrap().n <= MAX_SIDE);
@@ -259,14 +249,14 @@ mod tests {
 
     #[test]
     fn a_seamless_texture_has_no_edge() {
-        // a smooth ramp: its left and right edges are very different, so it shows a seam when repeated
+
         let n = 64usize;
         let ramp: Vec<u8> = (0..n * n).map(|i| ((i % n) * 255 / (n - 1)) as u8).collect();
         let t = TipImage::from_square(n as u32, ramp).unwrap();
         let edge = |t: &TipImage| (0..n).map(|y| (t.a[y * n + n - 1] as i32 - t.a[y * n] as i32).abs()).sum::<i32>() as f32 / n as f32;
         let s = t.seamless();
         assert!(edge(&t) > 200.0 && edge(&s) < 25.0, "the jump across the repeat edge: {} -> {}", edge(&t), edge(&s));
-        // the same going down
+
         let vedge = |t: &TipImage| (0..n).map(|x| (t.a[(n - 1) * n + x] as i32 - t.a[x] as i32).abs()).sum::<i32>() as f32 / n as f32;
         assert!(vedge(&s) < 25.0);
         assert_eq!(TipImage::from_png(t.to_png()).unwrap(), t, "png bytes round trip");

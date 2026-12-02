@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Filters and color adjustments (port of the first app's filters.ts and AdjustColors). They all
-// work on plain RGBA pictures (not premultiplied, 8 bit), so the same code runs on a small
-// preview copy and on the real layer, on a background thread.
-
 use std::collections::HashMap;
 
 use image::RgbaImage;
@@ -37,7 +33,7 @@ impl Group {
 }
 
 pub enum Kind {
-    Slider { min: f32, max: f32, step: f32, def: f32, /** a size in canvas pixels: scales with the preview */ px: bool, suffix: &'static str },
+    Slider { min: f32, max: f32, step: f32, def: f32,  px: bool, suffix: &'static str },
     Choice { options: &'static [&'static str], def: usize },
     Check { def: bool },
     Color { def: [u8; 3] },
@@ -55,7 +51,7 @@ pub struct FilterDef {
     pub label: &'static str,
     pub about: &'static str,
     pub params: &'static [ParamDef],
-    /// Has an editable tone curve.
+
     pub curve: bool,
 }
 
@@ -260,12 +256,11 @@ pub fn find(id: &str) -> Option<&'static FilterDef> {
     FILTERS.iter().find(|f| f.id == id)
 }
 
-/// The values of a filter's settings.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Params {
     pub v: HashMap<&'static str, f32>,
     pub colors: HashMap<&'static str, [u8; 3]>,
-    /// Tone curve points (x, y in 0..1), sorted by x.
+
     pub curve: Vec<[f32; 2]>,
 }
 
@@ -304,8 +299,6 @@ impl Params {
     }
 }
 
-// ---------- helpers ----------
-
 fn clamp8(v: f32) -> u8 {
     v.clamp(0.0, 255.0).round() as u8
 }
@@ -342,7 +335,6 @@ fn from_premul(f: &Planes, out: &mut RgbaImage) {
     }
 }
 
-/// One box blur pass (horizontal then vertical), radius `r`, on one channel.
 fn box_pass(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     if r < 1 {
         return src.to_vec();
@@ -358,7 +350,7 @@ fn box_pass(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
             acc += at(x as isize + r as isize + 1) - at(x as isize - r as isize);
         }
     });
-    // vertical: walk columns
+
     let mut out = vec![0f32; src.len()];
     let cols: Vec<Vec<f32>> = (0..w)
         .into_par_iter()
@@ -381,7 +373,6 @@ fn box_pass(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     out
 }
 
-/// Gaussian blur of one channel, as three box blurs.
 pub(crate) fn gauss_channel(c: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
     if sigma < 0.3 {
         return c.to_vec();
@@ -425,9 +416,6 @@ fn rng(seed: u32) -> impl FnMut() -> f32 {
     }
 }
 
-// ---------- the filters ----------
-
-/// Run a filter. `scale` = how much smaller this copy is than the canvas (sizes in pixels shrink with it).
 pub fn run(id: &str, src: &RgbaImage, p: &Params, scale: f32) -> RgbaImage {
     let def = find(id);
     let s = |k: &str| {
@@ -566,7 +554,6 @@ fn apply_lut(img: &mut RgbaImage, lut: &[u8]) {
     }
 }
 
-/// A smooth tone curve through the points (monotone cubic, so it never overshoots), as 256 values.
 pub fn curve_lut(points: &[[f32; 2]]) -> Vec<u8> {
     let mut pts: Vec<[f32; 2]> = points.iter().map(|p| [p[0].clamp(0.0, 1.0), p[1].clamp(0.0, 1.0)]).collect();
     pts.sort_by(|a, b| a[0].total_cmp(&b[0]));
@@ -614,8 +601,6 @@ pub fn curve_lut(points: &[[f32; 2]]) -> Vec<u8> {
         })
         .collect()
 }
-
-// ---- colors
 
 fn rgb_to_hsl(r: f32, g: f32, b: f32) -> [f32; 3] {
     let (r, g, b) = (r / 255.0, g / 255.0, b / 255.0);
@@ -680,7 +665,7 @@ fn recolor(img: &mut RgbaImage, target: [u8; 3], strength: f32) {
             return;
         }
         let hsl = rgb_to_hsl(px[0] as f32, px[1] as f32, px[2] as f32);
-        // keep the light and shade: mid-tones match the new color, black stays black, white stays white
+
         let big_l = hsl[2];
         let l = if big_l <= 0.5 { big_l / 0.5 * t[2] } else { t[2] + (big_l - 0.5) / 0.5 * (1.0 - t[2]) };
         let c = hsl_to_rgb(t[0], t[1], l);
@@ -689,8 +674,6 @@ fn recolor(img: &mut RgbaImage, target: [u8; 3], strength: f32) {
         }
     });
 }
-
-// ---- blurs and friends
 
 fn motion_blur(src: &RgbaImage, dist: f32, ang: f32) -> RgbaImage {
     let f = to_premul(src);
@@ -724,7 +707,6 @@ fn motion_blur(src: &RgbaImage, dist: f32, ang: f32) -> RgbaImage {
     out
 }
 
-/// Kuwahara: each pixel takes the mean of the calmest of its four neighbouring squares.
 fn kuwahara(src: &RgbaImage, r: usize) -> RgbaImage {
     let (w, h) = (src.width() as usize, src.height() as usize);
     let w1 = w + 1;
@@ -821,10 +803,10 @@ fn halftone(src: &RgbaImage, size: f32, ang: f32, color: bool) -> RgbaImage {
     let mut out = src.clone();
     out.as_mut().par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
         for x in 0..w {
-            // position in the rotated dot grid
+
             let (u, v) = ((x as f32 * ca + y as f32 * sa) / size, (-(x as f32) * sa + y as f32 * ca) / size);
             let (fu, fv) = (u - u.floor() - 0.5, v - v.floor() - 0.5);
-            // center of this dot, back in picture coordinates, to read the tone there
+
             let (cu, cv) = ((u.floor() + 0.5) * size, (v.floor() + 0.5) * size);
             let sx = ((cu * ca - cv * sa).round()).clamp(0.0, w as f32 - 1.0) as usize;
             let sy = ((cu * sa + cv * ca).round()).clamp(0.0, h as f32 - 1.0) as usize;
@@ -858,7 +840,7 @@ fn glow(src: &RgbaImage, radius: f32, strength: f32, threshold: f32) -> RgbaImag
     for (i, px) in out.pixels_mut().enumerate() {
         for c in 0..3 {
             let g = (f.c[c][i] / f.c[3][i].max(0.01)) * f.c[3][i] * strength;
-            px.0[c] = clamp8(255.0 - (255.0 - px.0[c] as f32) * (255.0 - g.clamp(0.0, 255.0)) / 255.0); // screen
+            px.0[c] = clamp8(255.0 - (255.0 - px.0[c] as f32) * (255.0 - g.clamp(0.0, 255.0)) / 255.0);
         }
     }
     out
@@ -873,16 +855,13 @@ fn line_art(src: &RgbaImage, thick: f32, detail: f32) -> Vec<f32> {
     l.iter().enumerate().map(|(i, _)| (((b[i] - a[i]) - sens * 0.4) / sens).clamp(0.0, 1.0)).collect()
 }
 
-/// The lightness (OKLab L) of a color 0..255, handy for tests and gradient maps.
 #[allow(dead_code)]
 pub fn lightness(rgb: [u8; 3]) -> f32 {
     rgb_to_oklab([rgb[0] as f32 / 255.0, rgb[1] as f32 / 255.0, rgb[2] as f32 / 255.0])[0]
 }
 
-// ---------- shape filters: the picture rebuilt out of blocks, cubes, triangles or spheres ----------
-
 fn background(bg: usize, light_first: bool) -> [u8; 4] {
-    // dark / light / clear (or for spheres: picture, white, dark, clear: handled by the caller)
+
     let _ = light_first;
     match bg {
         0 => [22, 22, 28, 255],
@@ -921,7 +900,6 @@ fn set_px(d: &mut [u8], i: usize, r: f32, g: f32, b: f32, a: f32, mix: f32) {
     }
 }
 
-/// Squares: flat mosaic, beveled tiles, or isometric 3D cubes.
 fn mosaic(src: &RgbaImage, size: f32, mode: usize, depth: f32, gap: f32, bg: usize) -> RgbaImage {
     let (w, h) = (src.width() as usize, src.height() as usize);
     let raw = src.as_raw();
@@ -950,10 +928,10 @@ fn mosaic(src: &RgbaImage, size: f32, mode: usize, depth: f32, gap: f32, bg: usi
                     if mode == 1 {
                         let (lx, ly, s) = (x - x0 - g, y - y0 - g, size_i - 2 * g);
                         if lx < bev || ly < bev {
-                            k = depth * 0.45; // lit edge
+                            k = depth * 0.45;
                         }
                         if s - 1 - lx.min(s - 1) < bev || s - 1 - ly.min(s - 1) < bev {
-                            k = -depth * 0.45; // shaded edge
+                            k = -depth * 0.45;
                         }
                     }
                     let f = |c: f32| if k >= 0.0 { c + (255.0 - c) * k } else { c * (1.0 + k) };
@@ -965,12 +943,11 @@ fn mosaic(src: &RgbaImage, size: f32, mode: usize, depth: f32, gap: f32, bg: usi
     out
 }
 
-/// 3D cubes in isometric view: every hexagon is a cube with a light top, a mid left and a dark right face.
 fn iso_cubes(src: &RgbaImage, mut out: RgbaImage, size: f32, depth: f32, gap: f32) -> RgbaImage {
     let (w, h) = (src.width() as usize, src.height() as usize);
     let raw = src.as_raw();
-    let r = size / 2.0; // hexagon radius
-    let hw = r * 3f32.sqrt(); // hexagon width
+    let r = size / 2.0;
+    let hw = r * 3f32.sqrt();
     let shrink = 1.0 - gap;
     let s3 = 3f32.sqrt();
     let d = out.as_mut();
@@ -995,7 +972,7 @@ fn iso_cubes(src: &RgbaImage, mut out: RgbaImage, size: f32, depth: f32, gap: f3
                 for x in xa..xb {
                     let (dx, dy) = ((x as f32 + 0.5 - cx) / rad, (y as f32 + 0.5 - cy) / rad);
                     let (ax, ay) = (dx.abs(), dy.abs());
-                    // inside the hexagon (pointy top)
+
                     if ax > s3 / 2.0 || ay + ax / s3 > 1.0 {
                         continue;
                     }
@@ -1030,7 +1007,6 @@ fn split_blocks(cells: &mut Vec<[usize; 4]>, rand: &mut impl FnMut() -> f32, x: 
     }
 }
 
-/// City blocks: rectangles split again and again, flat-ish, with thin lines and pixel blocks.
 fn blocks(src: &RgbaImage, p: &Params, line_w: f32, size: f32) -> RgbaImage {
     let (w, h) = (src.width() as usize, src.height() as usize);
     let raw = src.as_raw();
@@ -1040,7 +1016,7 @@ fn blocks(src: &RgbaImage, p: &Params, line_w: f32, size: f32) -> RgbaImage {
     let mut out = src.clone();
     let (flatten, pixels, glitch) = (p.f("flatten"), p.f("pixels"), p.f("glitch"));
     for &[x0, y0, cw, ch] in &cells {
-        // some blocks show a shifted part of the picture
+
         let shift = if rand() < glitch * 0.5 { ((rand() - 0.5) * cw as f32 * 0.6).round() as isize } else { 0 };
         let [mr, mg, mb, _] = avg_rect_step(raw, w, h, x0 as f32, y0 as f32, (x0 + cw) as f32, (y0 + ch) as f32, 3);
         let pix = if rand() < pixels { ((cw.min(ch) as f32 / (4 + (rand() * 8.0).floor() as usize) as f32).round() as usize).max(3) } else { 0 };
@@ -1061,7 +1037,7 @@ fn blocks(src: &RgbaImage, p: &Params, line_w: f32, size: f32) -> RgbaImage {
             }
         }
     }
-    // thin lines on part of the block edges
+
     let lw = line_w.max(1.0).round() as usize;
     let lines = p.f("lines");
     let mode = p.f("lineColor") as usize;
@@ -1070,7 +1046,7 @@ fn blocks(src: &RgbaImage, p: &Params, line_w: f32, size: f32) -> RgbaImage {
             if rand() > lines {
                 continue;
             }
-            let len = if rand() < 0.4 { 1.0 } else { 0.35 + rand() * 0.65 }; // the whole edge or a part of it
+            let len = if rand() < 0.4 { 1.0 } else { 0.35 + rand() * 0.65 };
             let horiz = side == 0;
             let start = rand() * (1.0 - len);
             let total = (if horiz { cw } else { ch }) as f32;
@@ -1101,7 +1077,6 @@ fn blocks(src: &RgbaImage, p: &Params, line_w: f32, size: f32) -> RgbaImage {
     out
 }
 
-/// Triangles: a jittered grid split into triangles, each one flat color.
 fn triangles(src: &RgbaImage, p: &Params, size: f32, outline: f32) -> RgbaImage {
     let (w, h) = (src.width() as usize, src.height() as usize);
     let raw = src.as_raw();
@@ -1122,7 +1097,7 @@ fn triangles(src: &RgbaImage, p: &Params, size: f32, outline: f32) -> RgbaImage 
     let mono = p.f("colors") > 0.5;
     let facets = p.f("facets");
     let mut fill_tri = |a: [f32; 2], b: [f32; 2], c: [f32; 2], rand: &mut dyn FnMut() -> f32| {
-        // color: a few samples inside the triangle
+
         let (mut rr, mut gg, mut bb, mut aa, mut n) = (0f32, 0f32, 0f32, 0f32, 0f32);
         for (u, v) in [(1.0 / 3.0, 1.0 / 3.0), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)] {
             let (x, y) = ((a[0] + (b[0] - a[0]) * u + (c[0] - a[0]) * v).round(), (a[1] + (b[1] - a[1]) * u + (c[1] - a[1]) * v).round());
@@ -1145,7 +1120,7 @@ fn triangles(src: &RgbaImage, p: &Params, size: f32, outline: f32) -> RgbaImage 
             let v = if l < 0.45 { 8.0 } else if l < 0.8 { 100.0 } else { 238.0 };
             (rr, gg, bb) = (v, v, v);
         }
-        // facet shading: each face turned a little toward or away from the light
+
         let s = (rand() - 0.5) * 2.0 * facets;
         let sh = |v: f32| if s >= 0.0 { v + (255.0 - v) * s * 0.35 } else { v * (1.0 + s * 0.45) };
         let (rr, gg, bb) = (sh(rr), sh(gg), sh(bb));
@@ -1167,7 +1142,7 @@ fn triangles(src: &RgbaImage, p: &Params, size: f32, outline: f32) -> RgbaImage 
                     continue;
                 }
                 let j = (y * w + x) * 4;
-                // distance to the nearest edge, for the outline
+
                 let d = (w0 * (area.abs() / lens[1])).min(w1 * (area.abs() / lens[2])).min(w2 * (area.abs() / lens[0]));
                 let dst = out.as_mut();
                 if outline > 0.0 && d < outline / 2.0 {
@@ -1193,7 +1168,6 @@ fn triangles(src: &RgbaImage, p: &Params, size: f32, outline: f32) -> RgbaImage 
     out
 }
 
-/// Spheres: matte balls, glass balls (the picture upside down inside), or flat dots.
 fn spheres(src: &RgbaImage, mode: usize, size: f32, gloss: f32, gap: f32, bg: usize) -> RgbaImage {
     let (w, h) = (src.width() as usize, src.height() as usize);
     let raw = src.as_raw();
@@ -1205,7 +1179,7 @@ fn spheres(src: &RgbaImage, mode: usize, size: f32, gloss: f32, gap: f32, bg: us
             px.0 = [clamp8(raw[k] as f32 * 0.35 + 165.0), clamp8(raw[k + 1] as f32 * 0.35 + 165.0), clamp8(raw[k + 2] as f32 * 0.35 + 165.0), raw[k + 3]];
         }
     } else {
-        // white, dark, transparent
+
         let c = match bg {
             1 => [246, 245, 240, 255],
             2 => [22, 22, 28, 255],
@@ -1232,23 +1206,23 @@ fn spheres(src: &RgbaImage, mode: usize, size: f32, gloss: f32, gap: f32, bg: us
                         if d2 > 1.0 {
                             continue;
                         }
-                        let edge_a = ((1.0 - d2.sqrt()) * rad).min(1.0); // smooth rim
+                        let edge_a = ((1.0 - d2.sqrt()) * rad).min(1.0);
                         let z = (1.0 - d2).sqrt();
                         let (mut r, mut g, mut b) = (mr, mg, mb);
                         if mode == 1 {
-                            // matte: light from the upper left
+
                             let lit = (-0.5 * dx - 0.6 * dy + 0.62 * z).max(0.0);
                             let k = 0.35 + 0.75 * lit;
                             let spec = lit.max(0.0).powf(30.0) * gloss * 255.0;
                             (r, g, b) = (r * k + spec, g * k + spec, b * k + spec);
                         } else if mode == 0 {
-                            // glass: inside, the world looks upside down and squeezed toward the middle
+
                             let k = 0.55 + 0.45 * (1.0 - z);
                             let sx = (cx - dx * rad * k * 1.6).round().clamp(0.0, w as f32 - 1.0) as usize;
                             let sy = (cy - dy * rad * k * 1.6).round().clamp(0.0, h as f32 - 1.0) as usize;
                             let q = (sy * w + sx) * 4;
                             (r, g, b) = (raw[q] as f32, raw[q + 1] as f32, raw[q + 2] as f32);
-                            // darker rim, rainbow fringe near the bottom edge
+
                             let rim = (1.0 - z).powf(2.2);
                             (r, g, b) = (r * (1.0 - rim * 0.55), g * (1.0 - rim * 0.55), b * (1.0 - rim * 0.55));
                             if dy > 0.3 && 1.0 - z > 0.35 {
@@ -1258,7 +1232,7 @@ fn spheres(src: &RgbaImage, mode: usize, size: f32, gloss: f32, gap: f32, bg: us
                                 g += ((hue + 2.1).sin() * 0.5 + 0.5) * 255.0 * t;
                                 b += ((hue + 4.2).sin() * 0.5 + 0.5) * 255.0 * t;
                             }
-                            // window reflection (a soft oval highlight) and a sharp sparkle
+
                             let (hx, hy) = (dx + 0.35, dy + 0.45);
                             let hl = (1.0 - (hx * hx * 6.0 + hy * hy * 14.0)).max(0.0) * gloss;
                             let sp = (1.0 - (dx + 0.55).hypot(dy + 0.55) * 7.0).max(0.0).powi(2) * gloss;
@@ -1276,7 +1250,6 @@ fn spheres(src: &RgbaImage, mode: usize, size: f32, gloss: f32, gap: f32, bg: us
     out
 }
 
-/// Illustration: simplify, a limited palette (k-means), optional cel shading, then line art on the edges.
 fn illustrate(src: &RgbaImage, p: &Params, smooth_r: usize, thickness: f32) -> RgbaImage {
     let (w, h) = (src.width() as usize, src.height() as usize);
     let smooth = kuwahara(src, smooth_r.max(1));
@@ -1310,7 +1283,7 @@ fn illustrate(src: &RgbaImage, p: &Params, smooth_r: usize, thickness: f32) -> R
             }
         }
     }
-    // color lift: a bit more saturation in the palette
+
     let vivid = p.f("vivid");
     for c in cents.iter_mut() {
         let l = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
@@ -1325,7 +1298,7 @@ fn illustrate(src: &RgbaImage, p: &Params, smooth_r: usize, thickness: f32) -> R
         let bi = (0..k).min_by(|&a, &b| dist(&s, &cents[a]).total_cmp(&dist(&s, &cents[b]))).unwrap_or(0);
         let [mut r, mut g, mut b] = cents[bi];
         if cel {
-            // two-tone cel shading: darker pixels of a color area get a cool shadow tone
+
             let ls = 0.299 * s[0] + 0.587 * s[1] + 0.114 * s[2];
             let lc = 0.299 * r + 0.587 * g + 0.114 * b;
             if ls < lc - 18.0 {
@@ -1352,10 +1325,6 @@ fn illustrate(src: &RgbaImage, p: &Params, smooth_r: usize, thickness: f32) -> R
     out
 }
 
-// ---------- putting the result on a layer ----------
-
-/// Write a filtered picture (covering `(x0, y0)` and on) back onto the layer: limited by the
-/// selection (soft edges blend), and by "lock alpha". Returns the changed tiles.
 pub fn put_back(layer: &mut Layer, img: &RgbaImage, x0: i32, y0: i32, sel: Option<&Selection>) -> Vec<TileKey> {
     let t = TILE as i32;
     let (w, h) = (img.width() as i32, img.height() as i32);
@@ -1526,7 +1495,7 @@ mod tests {
         b.v.insert("contrast", 60.0);
         let out = run("brightness", &img, &b, 1.0);
         assert!(out.get_pixel(60, 0).0[0] < 60 && out.get_pixel(200, 0).0[0] > 200, "darks darker, lights lighter");
-        // a straight curve changes nothing; a bent one lifts the middle
+
         assert!(curve_lut(&[[0.0, 0.0], [1.0, 1.0]]).iter().enumerate().all(|(i, v)| (*v as i32 - i as i32).abs() <= 1));
         let lut = curve_lut(&[[0.0, 0.0], [0.5, 0.75], [1.0, 1.0]]);
         assert!(lut[128] > 185 && lut[0] == 0 && lut[255] == 255);
@@ -1568,7 +1537,7 @@ mod tests {
         let img = crate::files::layer_rgba(&d.layers[0], 0, 0, 200, 200);
         assert_eq!(img.get_pixel(30, 30).0, [10, 200, 10, 255]);
         assert_eq!(img.get_pixel(80, 30).0[3], 0, "outside the selection");
-        // lock alpha: colors change, transparent stays transparent
+
         let mut e = Document::new(100, 100);
         e.layers[0].tiles = crate::files::tiles_from_rgba(&RgbaImage::from_fn(100, 100, |x, _| if x < 50 { image::Rgba([200, 0, 0, 255]) } else { image::Rgba([0, 0, 0, 0]) }), 0, 0, 100, 100);
         e.layers[0].lock_alpha = true;
@@ -1578,12 +1547,11 @@ mod tests {
         assert_eq!(img.get_pixel(80, 10).0[3], 0);
     }
 
-
     #[test]
     fn shape_filters_rebuild_the_picture() {
         let img = RgbaImage::from_fn(160, 120, |x, y| image::Rgba([(x * 255 / 159) as u8, (y * 255 / 119) as u8, 120, 255]));
         let distinct = |i: &RgbaImage| i.pixels().map(|p| p.0).collect::<std::collections::HashSet<_>>().len();
-        // flat squares: few colors, and gaps can be transparent
+
         let mut p = defaults("cubes");
         p.v.insert("mode", 2.0);
         p.v.insert("size", 20.0);
@@ -1591,16 +1559,16 @@ mod tests {
         p.v.insert("bg", 2.0);
         let m = run("cubes", &img, &p, 1.0);
         assert!(distinct(&m) < 100 && m.pixels().any(|p| p.0[3] == 0), "a mosaic with see-through gaps: {}", distinct(&m));
-        // 3D cubes: three shades of each hexagon
+
         let c = run("cubes", &img, &defaults("cubes"), 1.0);
         assert_ne!(c.as_raw(), img.as_raw());
         assert!(c.pixels().any(|p| p.0 == [22, 22, 28, 255]), "dark gaps between the cubes");
-        // triangles: a handful of flat colors with the outline in ink
+
         let mut t = defaults("triangles");
         t.v.insert("outline", 2.0);
         let tri = run("triangles", &img, &t, 1.0);
         assert!(tri.pixels().any(|p| p.0 == [10, 10, 12, 255]), "ink outlines");
-        // spheres on transparent: round dots, and corners stay empty
+
         let mut sp = defaults("spheres");
         sp.v.insert("bg", 3.0);
         sp.v.insert("size", 40.0);
@@ -1608,13 +1576,13 @@ mod tests {
         let s = run("spheres", &img, &sp, 1.0);
         assert_eq!(s.get_pixel(0, 0).0[3], 0, "the corner between the balls is empty");
         assert_eq!(s.get_pixel(20, 20).0[3], 255, "the middle of the first ball");
-        // glass shows something different from the matte look
+
         sp.v.insert("mode", 0.0);
         let glass = run("spheres", &img, &sp, 1.0);
         sp.v.insert("mode", 1.0);
         let matte = run("spheres", &img, &sp, 1.0);
         assert_ne!(glass.get_pixel(20, 20), matte.get_pixel(20, 20));
-        // blocks: lines in the light color, the same size
+
         let mut b = defaults("blocks");
         b.v.insert("size", 20.0);
         let blocks_out = run("blocks", &img, &b, 1.0);

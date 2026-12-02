@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The files of a Live2D model that is ready to use (the "runtime" files, as in a VTube Studio model folder): `.model3.json` (what
-// belongs together), `.cdi3.json` (the names of the sliders), `.physics3.json` (the swinging), `.exp3.json` (expressions),
-// `.motion3.json` (motions) and VTube Studio's own `.vtube.json` (how tracking drives the sliders, hotkeys, physics strength).
-// They are read here and put onto a rig: the swinging becomes parameter physics, the expressions and motions are kept with the rig
-// (the motions as clips that play), and VTube Studio's settings are kept for the tracking mapping. The binary `.moc3` is not read here.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -13,13 +7,10 @@ use serde::{Deserialize, Serialize};
 use crate::rig::paramphys::{Kind, ParamPhysics, PhysInput, PhysOutput, PhysSetting, PhysVertex, Range};
 use crate::rig::{Clip, Id, Rig};
 
-/// Read JSON that may start with a byte order mark.
 fn json<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T, String> {
     let text = String::from_utf8_lossy(bytes);
     serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("The file could not be read: {e}"))
 }
-
-// ---- model3.json
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
@@ -64,8 +55,6 @@ pub fn parse_model3(bytes: &[u8]) -> Result<Model3, String> {
     json(bytes)
 }
 
-// ---- cdi3.json
-
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct Cdi3 {
@@ -90,8 +79,6 @@ pub struct CdiPart {
 pub fn parse_cdi3(bytes: &[u8]) -> Result<Cdi3, String> {
     json(bytes)
 }
-
-// ---- physics3.json
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "PascalCase", default)]
@@ -220,9 +207,6 @@ pub fn parse_physics3(bytes: &[u8]) -> Result<ParamPhysics, String> {
     Ok(ParamPhysics { settings, gravity: if g.x == 0.0 && g.y == 0.0 { [0.0, -1.0] } else { [g.x, g.y] }, wind: [p.meta.effective_forces.wind.x, p.meta.effective_forces.wind.y], fps: if p.meta.fps > 0.0 { p.meta.fps } else { 60.0 }, ..Default::default() })
 }
 
-// ---- exp3.json
-
-/// An expression: slider values that are put on (added, multiplied or written over) when it is shown.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Expression {
@@ -237,7 +221,7 @@ pub struct Expression {
 pub struct ExpParam {
     pub id: String,
     pub value: f32,
-    /// "Add", "Multiply" or "Overwrite".
+
     pub blend: String,
 }
 
@@ -263,7 +247,7 @@ pub fn parse_exp3(name: &str, bytes: &[u8]) -> Result<Expression, String> {
 }
 
 impl Expression {
-    /// The value a slider gets when this expression is put on top of its value `current`.
+
     pub fn blend(&self, id: &str, current: f32) -> Option<f32> {
         let p = self.params.iter().find(|p| p.id == id)?;
         Some(match p.blend.as_str() {
@@ -273,8 +257,6 @@ impl Expression {
         })
     }
 }
-
-// ---- motion3.json
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Motion {
@@ -287,7 +269,7 @@ pub struct Motion {
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Curve {
-    /// "Parameter", "PartOpacity" or "Model".
+
     pub target: String,
     pub id: String,
     pub segments: Vec<f32>,
@@ -323,8 +305,7 @@ pub fn parse_motion3(name: &str, bytes: &[u8]) -> Result<Motion, String> {
 }
 
 impl Curve {
-    /// The value of the curve at `t` seconds. The segments are the first point (time, value) and then, for every piece, a kind
-    /// (0 straight, 1 smooth, 2 stepped, 3 stepped backwards) and its points.
+
     pub fn value_at(&self, t: f32) -> f32 {
         let s = &self.segments;
         if s.len() < 2 {
@@ -348,7 +329,7 @@ impl Curve {
                 let u = ((t - prev.0) / span).clamp(0.0, 1.0);
                 return match kind {
                     0 => prev.1 + (end.1 - prev.1) * u,
-                    // a smooth piece: a cubic curve through four points; the time is found along it
+
                     1 => {
                         let (p0, p1, p2, p3) = (prev, pts[0], pts[1], pts[2]);
                         let (mut lo, mut hi) = (0.0f32, 1.0f32);
@@ -375,9 +356,6 @@ fn bez(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
     u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
 }
 
-// ---- vtube.json
-
-/// The settings VTube Studio saved for a model.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Vtube {
@@ -385,7 +363,7 @@ pub struct Vtube {
     pub physics_on: bool,
     pub physics_strength: f32,
     pub wind_strength: f32,
-    /// How a tracking value drives a slider.
+
     pub params: Vec<VtubeParam>,
     pub hotkeys: Vec<VtubeHotkey>,
 }
@@ -467,9 +445,6 @@ pub fn parse_vtube(bytes: &[u8]) -> Result<Vtube, String> {
     })
 }
 
-// ---- a whole folder
-
-/// Everything read from the runtime files of a model.
 #[derive(Default)]
 pub struct RuntimeFiles {
     pub model: Model3,
@@ -478,7 +453,7 @@ pub struct RuntimeFiles {
     pub expressions: Vec<Expression>,
     pub motions: Vec<Motion>,
     pub vtube: Option<Vtube>,
-    /// Texture files the model names, as paths on this computer.
+
     pub textures: Vec<PathBuf>,
     pub notes: Vec<String>,
 }
@@ -490,8 +465,6 @@ fn read(dir: &Path, rel: &str) -> Option<Vec<u8>> {
     std::fs::read(dir.join(rel.replace('\\', "/"))).ok()
 }
 
-/// Read a `.model3.json` and the files it names, and the motions in an `animations` folder next to it and the `.vtube.json` of the
-/// same name.
 pub fn load_folder(model3: &Path) -> Result<RuntimeFiles, String> {
     let dir = model3.parent().unwrap_or(Path::new("."));
     let model = parse_model3(&std::fs::read(model3).map_err(|e| format!("Could not read {}: {e}", model3.display()))?)?;
@@ -521,7 +494,7 @@ pub fn load_folder(model3: &Path) -> Result<RuntimeFiles, String> {
             None => out.notes.push(format!("Expression file {} is missing.", e.file)),
         }
     }
-    // the expressions of a VTube Studio folder are often only files next to the model
+
     let mut found: Vec<PathBuf> = Vec::new();
     for sub in [dir.to_path_buf(), dir.join("expressions"), dir.join("animations"), dir.join("motions")] {
         if let Ok(rd) = std::fs::read_dir(&sub) {
@@ -556,7 +529,7 @@ pub fn load_folder(model3: &Path) -> Result<RuntimeFiles, String> {
             }
         }
     }
-    // the file VTube Studio saves next to the model
+
     if let Ok(rd) = std::fs::read_dir(dir) {
         let mut names: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with(".vtube.json")).collect();
         names.sort();
@@ -570,7 +543,6 @@ pub fn load_folder(model3: &Path) -> Result<RuntimeFiles, String> {
     Ok(out)
 }
 
-/// What putting the files onto a rig did.
 #[derive(Default, Debug, PartialEq)]
 pub struct Report {
     pub physics_settings: usize,
@@ -581,12 +553,9 @@ pub struct Report {
     pub notes: Vec<String>,
 }
 
-/// Put the runtime files onto a rig. Sliders are matched by their Live2D id (found by name from the `.cdi3.json` when the rig does
-/// not have the ids). The swinging becomes parameter physics, the expressions and the VTube Studio settings are kept with the rig,
-/// and every motion becomes a clip (the curves of sliders the rig has, sampled at the frame rate of the motion).
 pub fn apply(rig: &mut Rig, files: &RuntimeFiles) -> Report {
     let mut rep = Report { notes: files.notes.clone(), ..Default::default() };
-    // the ids: from the names the model displays
+
     if let Some(cdi) = &files.cdi {
         for c in &cdi.parameters {
             if rig.params.iter().any(|p| p.cid == c.id) {
@@ -619,7 +588,7 @@ pub fn apply(rig: &mut Rig, files: &RuntimeFiles) -> Report {
             rig.param_physics.on = v.physics_on;
         }
     }
-    // the motions as clips
+
     rig.live_motions = files.motions.clone();
     for m in &files.motions {
         let ids: Vec<(Id, &Curve)> = m.curves.iter().filter(|c| c.target == "Parameter").filter_map(|c| rig.params.iter().find(|p| p.cid == c.id).map(|p| (p.id, c))).collect();
@@ -675,18 +644,18 @@ mod tests {
     fn motion_curves_are_straight_smooth_or_stepped() {
         let mo = parse_motion3("walk", MOTION.as_bytes()).unwrap();
         assert!(mo.looped && mo.duration == 2.0 && mo.curves.len() == 2);
-        // a straight piece: from (0, 0) to (1, 10): at half a second it is 5
+
         let c = &mo.curves[0];
         assert!((c.value_at(0.5) - 5.0).abs() < 1e-4);
         assert!((c.value_at(1.0) - 10.0).abs() < 1e-4);
         assert!((c.value_at(-1.0)).abs() < 1e-6, "before the start: the first value");
         assert!((c.value_at(9.0) - 10.0).abs() < 1e-4, "after the end: the last value");
-        // a smooth piece goes through its end points and stays between the controls
+
         let smooth = Curve { target: "Parameter".into(), id: "x".into(), segments: vec![0.0, 0.0, 1.0, 0.3, 0.0, 0.7, 10.0, 1.0, 10.0] };
         assert!((smooth.value_at(1.0) - 10.0).abs() < 1e-3);
         let mid = smooth.value_at(0.5);
         assert!(mid > 3.0 && mid < 7.0, "{mid}");
-        // stepped pieces hold the value, and the backward kind jumps at once
+
         let stepped = Curve { target: "Parameter".into(), id: "x".into(), segments: vec![0.0, 1.0, 2.0, 1.0, 5.0, 3.0, 2.0, 7.0] };
         assert_eq!(stepped.value_at(0.5), 1.0, "stepped: holds the first value until the end of the piece");
         assert_eq!(stepped.value_at(1.5), 7.0, "inverse stepped: takes the end value at once");
@@ -715,23 +684,22 @@ mod tests {
         assert_eq!(rep.physics_settings, 1);
         assert_eq!((rep.expressions, rep.motions), (1, 1));
         assert!(rep.sliders_missing.is_empty());
-        // the motion is a clip over the sliders the rig has: ParamAngleX goes 0 to 10 in a second
+
         let clip = rig.clips.iter().find(|c| c.name == "sway").unwrap();
         assert_eq!(clip.fps, 30.0);
         assert_eq!(clip.frames.len(), 60);
         let v = |f: usize| clip.frames[f].iter().find(|(i, _)| *i == x).unwrap().1;
         assert!(v(0).abs() < 1e-4 && (v(30) - 10.0).abs() < 0.1 && (v(59) - 10.0).abs() < 0.2);
-        // the VTube Studio settings are kept
+
         let vt = rig.vtube.as_ref().unwrap();
         assert_eq!((vt.physics_strength, vt.params[0].output.as_str(), vt.hotkeys[0].name.as_str()), (40.0, "ParamAngleX", "Wave"));
-        // a slider the physics needs but the rig has not is said
+
         let mut small = Rig::default();
         small.add_param("Angle X", -30.0, 30.0, 0.0);
         let rep2 = apply(&mut small, &files);
         assert_eq!(rep2.sliders_missing, vec!["Param5".to_string()]);
     }
 
-    /// The user's real VTube Studio models, when they are on this computer.
     #[test]
     fn real_vtube_studio_folders_are_read() {
         let base = std::path::PathBuf::from("C:/Program Files (x86)/Steam/steamapps/common/VTube Studio/VTube Studio_Data/StreamingAssets/Live2DModels");

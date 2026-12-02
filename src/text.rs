@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Text layers: the letters are worked out from the font's outlines and drawn as color shapes of a
-// vector layer, so text stays sharp at any size, can be edited again and again, and can bend along
-// a curve. Layout: lines, alignment, letter spacing, line height, vertical text, rotation.
-// Not yet: kerning pairs and ligatures (every letter just advances by its own width).
-
 use serde::{Deserialize, Serialize};
 use ttf_parser::{Face, OutlineBuilder};
 
@@ -22,22 +17,22 @@ pub enum Align {
 pub struct TextData {
     pub text: String,
     pub font: String,
-    /// The height of the letter M's em box, in pixels.
+
     pub size: f32,
     pub color: [u8; 3],
     pub align: Align,
-    /// Distance between lines as a multiple of the size.
+
     pub line_height: f32,
-    /// Extra space after every letter, in pixels.
+
     pub letter_spacing: f32,
-    /// Top left of the text box on the page.
+
     pub x: f32,
     pub y: f32,
-    /// Degrees, around the top left.
+
     pub rotation: f32,
-    /// -1..1: bends the text along a circle (positive arches up, negative sags like a smile).
+
     pub bend: f32,
-    /// Letters stand one above the other.
+
     pub vertical: bool,
 }
 
@@ -66,7 +61,6 @@ impl TextData {
     }
 }
 
-/// Collects the outline of one glyph as closed rings of points, in font units (y up).
 struct Rings {
     rings: Vec<Vec<[f32; 2]>>,
     cur: Vec<[f32; 2]>,
@@ -112,7 +106,6 @@ impl OutlineBuilder for Rings {
     }
 }
 
-/// The color shapes of the text (rings in page pixels). Empty when the font can't be found.
 pub fn build(t: &TextData, project_fonts: &[ProjectFont]) -> Vec<VecFill> {
     let Some(bytes) = fonts::load(&t.font, project_fonts).or_else(|| fonts::load(fonts::DEFAULT, &[])) else { return Vec::new() };
     let Ok(face) = Face::parse(&bytes, 0) else { return Vec::new() };
@@ -124,7 +117,6 @@ pub fn build(t: &TextData, project_fonts: &[ProjectFont]) -> Vec<VecFill> {
         g.and_then(|g| face.glyph_hor_advance(g)).map(|a| a as f32 * k).unwrap_or(t.size * 0.5) + t.letter_spacing
     };
 
-    // lay the letters out: every letter gets (char, x along the baseline, line index)
     struct Placed {
         c: char,
         x: f32,
@@ -133,7 +125,7 @@ pub fn build(t: &TextData, project_fonts: &[ProjectFont]) -> Vec<VecFill> {
     let mut placed: Vec<Placed> = Vec::new();
     let mut line_widths: Vec<f32> = Vec::new();
     if t.vertical {
-        // one column: every letter on its own line
+
         for (i, c) in t.text.chars().filter(|c| *c != '\n').enumerate() {
             placed.push(Placed { c, x: 0.0, line: i });
             line_widths.push(adv(c) - t.letter_spacing);
@@ -156,10 +148,10 @@ pub fn build(t: &TextData, project_fonts: &[ProjectFont]) -> Vec<VecFill> {
         let Some(g) = face.glyph_index(p.c).or_else(|| face.glyph_index('?')) else { continue };
         let mut rings = Rings { rings: Vec::new(), cur: Vec::new() };
         if face.outline_glyph(g, &mut rings).is_none() {
-            continue; // a space or an empty glyph
+            continue;
         }
         rings.close();
-        // the letter's place in the box (y measured down from the box top)
+
         let line_off = if t.vertical { 0.0 } else { 0.0 };
         let _ = line_off;
         let offset_x = match t.align {
@@ -169,11 +161,11 @@ pub fn build(t: &TextData, project_fonts: &[ProjectFont]) -> Vec<VecFill> {
         } + if t.vertical { (block_w - line_widths[p.line]) / 2.0 } else { 0.0 };
         let baseline = ascent + p.line as f32 * t.size * t.line_height;
         let map = |pt: [f32; 2]| -> [f32; 2] {
-            // font units → box pixels: x along the line, y down from the box top
+
             let (mut bx, mut by) = (offset_x + p.x + pt[0] * k, baseline - pt[1] * k);
             if radius > 0.0 {
-                // along a circle: the baseline of the first line is the arc, other lines are concentric
-                let rel_y = by - ascent; // down from the first baseline
+
+                let rel_y = by - ascent;
                 let arch = t.bend > 0.0;
                 let ry = if arch { rel_y } else { -rel_y };
                 let phi = (bx - block_w / 2.0) / radius;
@@ -182,7 +174,7 @@ pub fn build(t: &TextData, project_fonts: &[ProjectFont]) -> Vec<VecFill> {
                 bx = px;
                 by = if arch { py } else { 2.0 * ascent - py };
             }
-            // then turn the whole box about its top left and put it on the page
+
             [t.x + bx * cos_r - by * sin_r, t.y + bx * sin_r + by * cos_r]
         };
         let rings: Vec<Vec<[f32; 2]>> = rings.rings.iter().map(|r| r.iter().map(|p| map(*p)).collect()).collect();
@@ -190,11 +182,10 @@ pub fn build(t: &TextData, project_fonts: &[ProjectFont]) -> Vec<VecFill> {
             out.push(VecFill { rings, color: t.color });
         }
     }
-    // vertical text: the letters are stacked, so move each line down by its own row (done through the line index)
+
     out
 }
 
-/// The width and height of the text box in pixels (before turning and bending).
 pub fn measure(t: &TextData, project_fonts: &[ProjectFont]) -> (f32, f32) {
     let Some(bytes) = fonts::load(&t.font, project_fonts).or_else(|| fonts::load(fonts::DEFAULT, &[])) else { return (0.0, 0.0) };
     let Ok(face) = Face::parse(&bytes, 0) else { return (0.0, 0.0) };
@@ -241,11 +232,11 @@ mod tests {
         assert!(x0 >= 0.0 && x1 < 100.0 && y0 > 0.0, "inside the box ({x0},{y0})-({x1},{y1})");
         assert_eq!(build(&t("a b"), &[]).len(), 2, "the space draws nothing");
         assert!(build(&t(""), &[]).is_empty());
-        // a bigger size, a bigger word
+
         let big = TextData { size: 200.0, ..t("Hello") };
         let (a, b) = (bounds(&build(&t("Hello"), &[])), bounds(&build(&big, &[])));
         assert!((b.2 - b.0) > (a.2 - a.0) * 1.8);
-        // Latvian letters are letters
+
         assert_eq!(build(&t("āčēģīķļņšūž"), &[]).len(), 11);
     }
 
@@ -256,20 +247,20 @@ mod tests {
         let (_, y0, _, y1) = bounds(&two);
         let (_, a0, _, a1) = bounds(&build(&t("H"), &[]));
         assert!(y1 - y0 > (a1 - a0) + 100.0, "the second line is lower");
-        // alignment: the short second line sits at the left, centered, or at the right
+
         let first_x = |align| {
             let d = TextData { align, ..t("HHHH\nH") };
             let f = build(&d, &[]);
             f[4].rings[0].iter().map(|p| p[0]).fold(f32::MAX, f32::min)
         };
         assert!(first_x(Align::Left) < first_x(Align::Center) && first_x(Align::Center) < first_x(Align::Right));
-        // spacing
+
         let w = |sp| {
             let b = bounds(&build(&TextData { letter_spacing: sp, ..t("Wide") }, &[]));
             b.2 - b.0
         };
         assert!(w(20.0) > w(0.0) + 50.0 && w(-10.0) < w(0.0));
-        // vertical: the letters are in a column
+
         let v = build(&TextData { vertical: true, ..t("ABC") }, &[]);
         let (x0, y0, x1, y1) = bounds(&v);
         assert!(y1 - y0 > 2.0 * (x1 - x0) * 0.9, "tall and narrow: {} x {}", x1 - x0, y1 - y0);
@@ -282,7 +273,7 @@ mod tests {
         let flat = bounds(&build(&t("HELLO"), &[]));
         let turned = bounds(&build(&TextData { rotation: 90.0, ..t("HELLO") }, &[]));
         assert!((turned.3 - turned.1) > (flat.2 - flat.0) * 0.9 && (turned.2 - turned.0) < (flat.2 - flat.0) * 0.5, "turned a quarter: stands up");
-        // an arch: the letters in the middle are higher than at the ends; a smile: lower
+
         let mid_vs_end = |bend: f32| {
             let f = build(&TextData { bend, ..t("HHHHH") }, &[]);
             let top = |fill: &VecFill| fill.rings[0].iter().map(|p| p[1]).fold(f32::MAX, f32::min);
@@ -291,7 +282,7 @@ mod tests {
         assert!(mid_vs_end(0.0).abs() < 0.5, "straight");
         assert!(mid_vs_end(0.8) > 15.0, "an arch: the middle is higher: {}", mid_vs_end(0.8));
         assert!(mid_vs_end(-0.8) < -15.0, "a smile: the middle is lower");
-        // the letters stay the same size on the curve
+
         let h = |bend: f32| {
             let f = build(&TextData { bend, ..t("HHH") }, &[]);
             let b = bounds(&f[1..2]);

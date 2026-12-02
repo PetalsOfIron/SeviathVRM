@@ -1,23 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Pigment mixing: colors mix like paint, not like light. Blue and yellow make green with life in it,
-// never the muddy gray that averaging RGB numbers gives.
-//
-// How: a color is turned into a reflectance spectrum (how much light each part of the rainbow it
-// bounces back), found by our own smooth, non-negative fit to the color. Spectra of two paints are
-// mixed the Kubelka-Munk way (the classic model of paint: absorption K and scattering S, mixed
-// in proportion), and the mixed spectrum is turned back into screen color. Everything here is
-// derived from public physics (CIE 1931 observer as the multi-lobe fit of Wyman, Sloan and
-// Shirley, a 6500 K white, the sRGB matrix); it is not Mixbox, which is not free software.
-//
-// Glazing is the other real behavior: a thin transparent layer over dry paint filters the light
-// that passes twice through it, so the colors multiply and the paint underneath gets deeper.
-
 use std::sync::OnceLock;
 
 use crate::blend::Px;
 use crate::oklab::{to_linear, to_srgb};
 
-/// Number of wavelength bands (405 … 675 nm).
 pub const N: usize = 10;
 pub type Spectrum = [f32; N];
 
@@ -33,7 +19,6 @@ fn lobe(l: f64, mu: f64, s1: f64, s2: f64) -> f64 {
     (-0.5 * t * t).exp()
 }
 
-/// CIE 1931 color matching functions (multi-lobe fit).
 fn cmf(l: f64) -> [f64; 3] {
     [
         1.056 * lobe(l, 599.8, 37.9, 31.0) + 0.362 * lobe(l, 442.0, 16.0, 26.7) - 0.065 * lobe(l, 501.1, 20.4, 26.2),
@@ -42,7 +27,6 @@ fn cmf(l: f64) -> [f64; 3] {
     ]
 }
 
-/// A 6504 K white light (Planck), close to the D65 white screens use.
 fn white_light(l: f64) -> f64 {
     let (h, c, k, t) = (6.626_070_15e-34, 2.997_924_58e8, 1.380_649e-23, 6504.0);
     let m = l * 1e-9;
@@ -54,11 +38,11 @@ type M3 = [[f64; 3]; 3];
 const XYZ_TO_SRGB: M3 = [[3.2404542, -1.5371385, -0.4985314], [-0.9692660, 1.8760108, 0.0415560], [0.0556434, -0.2040259, 1.0572252]];
 
 struct Model {
-    /// Spectrum → linear sRGB (white balanced so a perfect white reflector gives 1, 1, 1).
+
     m: [[f64; N]; 3],
-    /// Smoothest spectrum change for a given color change (N rows, 3 columns).
+
     p: [[f64; 3]; N],
-    /// Broad bumps (blue, green, red) that add up to 1 everywhere: the starting guess.
+
     start: [[f64; 3]; N],
 }
 
@@ -68,7 +52,7 @@ fn model() -> &'static Model {
 }
 
 fn solve(mut a: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
-    // inverse by Gauss-Jordan, `a` is square
+
     let n = a.len();
     for (i, row) in a.iter_mut().enumerate() {
         row.extend((0..n).map(|j| if i == j { 1.0 } else { 0.0 }));
@@ -96,7 +80,7 @@ fn solve(mut a: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
 }
 
 fn build() -> Model {
-    // weights of each band for X, Y, Z under the white light
+
     let mut w = [[0f64; N]; 3];
     for i in 0..N {
         let (s, c) = (white_light(lambda(i)), cmf(lambda(i)));
@@ -110,7 +94,7 @@ fn build() -> Model {
             *v /= ysum;
         }
     }
-    // XYZ → linear sRGB, then balance so white (all ones) is exactly white
+
     let mut m = [[0f64; N]; 3];
     for r in 0..3 {
         for i in 0..N {
@@ -123,7 +107,7 @@ fn build() -> Model {
             *v /= white;
         }
     }
-    // smoothness: minimise the second differences; A = (DᵀD + εI)⁻¹
+
     let mut dtd = vec![vec![0f64; N]; N];
     for r in 1..N - 1 {
         let d = [(r - 1, 1.0), (r, -2.0), (r + 1, 1.0)];
@@ -137,7 +121,7 @@ fn build() -> Model {
         row[i] += 1e-3;
     }
     let a = solve(dtd);
-    // P = A Mᵀ (M A Mᵀ)⁻¹
+
     let am: Vec<[f64; 3]> = (0..N).map(|i| [0, 1, 2].map(|k| (0..N).map(|j| a[i][j] * m[k][j]).sum())).collect();
     let mut mam = vec![vec![0f64; 3]; 3];
     for r in 0..3 {
@@ -152,7 +136,7 @@ fn build() -> Model {
             p[i][c] = (0..3).map(|k| am[i][k] * inv[k][c]).sum();
         }
     }
-    // starting guess: three hat functions over the rainbow
+
     let mut start = [[0f64; 3]; N];
     for (i, row) in start.iter_mut().enumerate() {
         let l = lambda(i);
@@ -170,7 +154,6 @@ fn rgb_lin(m: &Model, s: &Spectrum) -> [f64; 3] {
 
 const MIN_R: f32 = 0.004;
 
-/// The reflectance spectrum of a screen color (sRGB 0..1).
 pub fn spectrum(rgb: [f32; 3]) -> Spectrum {
     let m = model();
     let target = [to_linear(rgb[0].clamp(0.0, 1.0)) as f64, to_linear(rgb[1].clamp(0.0, 1.0)) as f64, to_linear(rgb[2].clamp(0.0, 1.0)) as f64];
@@ -191,13 +174,11 @@ pub fn spectrum(rgb: [f32; 3]) -> Spectrum {
     r.map(|v| v as f32)
 }
 
-/// Screen color (sRGB 0..1) of a reflectance spectrum.
 pub fn to_rgb(s: &Spectrum) -> [f32; 3] {
     let lin = rgb_lin(model(), s);
     [0, 1, 2].map(|k| to_srgb(lin[k].clamp(0.0, 1.0) as f32))
 }
 
-/// Kubelka-Munk: absorption over scattering for a reflectance of a thick layer.
 fn ks_of(r: f32) -> f32 {
     let r = r.clamp(MIN_R, 1.0);
     (1.0 - r) * (1.0 - r) / (2.0 * r)
@@ -207,7 +188,6 @@ fn r_of(ks: f32) -> f32 {
     1.0 + ks - (ks * ks + 2.0 * ks).sqrt()
 }
 
-/// A paint: its spectrum kept as K/S so mixing is just a weighted sum.
 #[derive(Clone, Copy, Debug)]
 pub struct Pigment {
     ks: [f32; N],
@@ -224,18 +204,15 @@ impl Pigment {
         self.rgb
     }
 
-    /// Absorption over scattering per band (mixing is a weighted sum of these).
     pub fn ks(&self) -> [f32; N] {
         self.ks
     }
 }
 
-/// Screen color of a K/S spectrum (the result of mixing or spreading pigments).
 pub fn rgb_from_ks(ks: &[f32; N]) -> [f32; 3] {
     to_rgb(&ks.map(r_of))
 }
 
-/// Mix paints in proportion to the weights (they don't have to add up to one).
 pub fn mix_pigments(items: &[(&Pigment, f32)]) -> [f32; 3] {
     let total: f32 = items.iter().map(|i| i.1.max(0.0)).sum();
     if total <= 1e-6 {
@@ -254,7 +231,6 @@ pub fn mix_pigments(items: &[(&Pigment, f32)]) -> [f32; 3] {
     to_rgb(&s.map(r_of))
 }
 
-/// `a` mixed with `b`: t = how much of b (0..1).
 pub fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     if t <= 0.0 || a == b {
         return a;
@@ -265,8 +241,6 @@ pub fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     mix_pigments(&[(&Pigment::new(a), 1.0 - t), (&Pigment::new(b), t)])
 }
 
-/// A thin transparent layer of `paint` over `base`: the light passes through it twice, so the
-/// colors multiply. `amount` 0..1 is how much paint there is.
 pub fn glaze(base: [f32; 3], paint: [f32; 3], amount: f32) -> [f32; 3] {
     if amount <= 0.0 {
         return base;
@@ -283,7 +257,6 @@ fn unpremul(p: Px) -> [f32; 3] {
     if p[3] <= 0.0 { [0.0; 3] } else { [(p[0] / p[3]).clamp(0.0, 1.0), (p[1] / p[3]).clamp(0.0, 1.0), (p[2] / p[3]).clamp(0.0, 1.0)] }
 }
 
-/// Remembers the last colors, because neighbouring pixels are very often the same color.
 #[derive(Default)]
 pub struct Mixer {
     last: Option<([f32; 3], Pigment)>,
@@ -301,7 +274,6 @@ impl Mixer {
         p
     }
 
-    /// Premultiplied `a` and `b` mixed: `t` is the share of b. Colors mix as paint, coverage as coverage.
     pub fn mix_premult(&mut self, a: Px, b: Px, paint_b: &Pigment, t: f32) -> Px {
         let alpha = a[3] + (b[3] - a[3]) * t;
         if alpha <= 0.0 {
@@ -324,7 +296,6 @@ impl Mixer {
         [rgb[0] * alpha, rgb[1] * alpha, rgb[2] * alpha, alpha]
     }
 
-    /// `paint` laid over `base` as a glaze with coverage `a` (0..1).
     pub fn glaze_over(&mut self, base: Px, paint: [f32; 3], a: f32) -> Px {
         let out_a = a + base[3] * (1.0 - a);
         if out_a <= 0.0 {
@@ -334,7 +305,7 @@ impl Mixer {
             paint
         } else {
             let g = glaze(unpremul(base), paint, a);
-            // where the base is only partly there, the paint also lands on bare paper
+
             let share = base[3].min(1.0);
             [paint[0] + (g[0] - paint[0]) * share, paint[1] + (g[1] - paint[1]) * share, paint[2] + (g[2] - paint[2]) * share]
         };
@@ -361,14 +332,14 @@ mod tests {
             let back = to_rgb(&spectrum(c));
             assert!(close(c, back, 0.03), "{c:?} came back as {back:?}");
         }
-        // strongly saturated colors are at the edge of what paint can do, so allow more
+
         for c in [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]] {
             let back = to_rgb(&spectrum(c));
             assert!(close(c, back, 0.17), "{c:?} came back as {back:?}");
         }
         let s = spectrum([0.1, 0.9, 0.3]);
         assert!(s.iter().all(|v| *v > 0.0 && *v <= 1.0), "a real, non-negative spectrum: {s:?}");
-        // and it is smooth: no wild jumps between neighbouring bands
+
         assert!(s.windows(2).all(|w| (w[0] - w[1]).abs() < 0.8), "{s:?}");
     }
 
@@ -387,12 +358,12 @@ mod tests {
         let o = mix(red, yellow, 0.5);
         assert!(o[0] > 0.85 && o[1] > 0.15 && o[1] < 0.8 && o[2] < 0.3, "orange: {o:?}");
         assert!(close(mix(red, yellow, 0.0), red, 1e-6) && close(mix(red, yellow, 1.0), yellow, 1e-6));
-        // more yellow, more yellow
+
         assert!(mix(red, yellow, 0.7)[1] > mix(red, yellow, 0.3)[1]);
-        // the same color mixed with itself does not change
+
         let c = [0.3, 0.5, 0.4];
         assert!(close(mix(c, c, 0.5), c, 1e-6));
-        // white lightens, black darkens, and neither goes muddy
+
         let l = |c: [f32; 3]| crate::oklab::rgb_to_oklab(c)[0];
         assert!(l(mix([0.8, 0.1, 0.1], [1.0, 1.0, 1.0], 0.5)) > l([0.8, 0.1, 0.1]));
         assert!(l(mix([0.8, 0.1, 0.1], [0.0, 0.0, 0.0], 0.3)) < l([0.8, 0.1, 0.1]));
@@ -407,7 +378,7 @@ mod tests {
         assert!(l(g) < l(yellow), "darker than the base");
         assert!(close(glaze(yellow, blue, 0.0), yellow, 1e-6), "no paint, no change");
         assert!(l(glaze(yellow, blue, 0.3)) > l(g), "a thinner glaze changes less");
-        // a glaze of white-ish paint barely changes the base
+
         let w = glaze(yellow, [0.99, 0.99, 0.99], 1.0);
         assert!(close(w, yellow, 0.06), "{w:?}");
     }
@@ -416,17 +387,17 @@ mod tests {
     fn premultiplied_mixing_keeps_coverage_and_clear_pixels() {
         let mut m = Mixer::default();
         let red = Pigment::new([0.9, 0.1, 0.1]);
-        // over nothing: the paint as it is
+
         let out = m.mix_premult([0.0; 4], [0.9, 0.1, 0.1, 1.0], &red, 0.5);
         assert!((out[3] - 0.5).abs() < 1e-5 && (out[0] / out[3] - 0.9).abs() < 0.01, "{out:?}");
-        // t = 1: exactly the new paint
+
         let yellow = Pigment::new([0.98, 0.88, 0.1]);
         let out = m.mix_premult([0.9, 0.1, 0.1, 1.0], [0.98, 0.88, 0.1, 1.0], &yellow, 1.0);
         assert!(close([out[0], out[1], out[2]], [0.98, 0.88, 0.1], 0.01) && out[3] == 1.0);
-        // half and half on solid paint: orange, fully covered
+
         let out = m.mix_premult([0.9, 0.1, 0.1, 1.0], [0.98, 0.88, 0.1, 1.0], &yellow, 0.5);
         assert!(out[3] == 1.0 && out[0] > 0.85 && out[1] > 0.15 && out[1] < 0.8, "{out:?}");
-        // a glaze over nothing is just the paint, over paint it is deeper
+
         let g = m.glaze_over([0.0; 4], [0.1, 0.2, 0.85], 1.0);
         assert!(close([g[0], g[1], g[2]], [0.1, 0.2, 0.85], 0.01));
         let g = m.glaze_over([0.98, 0.88, 0.1, 1.0], [0.1, 0.2, 0.85], 0.6);
@@ -447,7 +418,7 @@ mod tests {
         }
         assert!(acc > 0.0);
         let per = t.elapsed().as_secs_f64() / 2000.0;
-        // generous: tests run in parallel on a loaded machine, and the real build is much faster
+
         assert!(per < 0.0003, "{per} s per pixel mix");
     }
 }

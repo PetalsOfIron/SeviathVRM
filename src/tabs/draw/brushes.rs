@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Brush panel: categories, search, brush cards with real previews (painted by the engine),
-// and every brush setting in folding sections. Brush, eraser and smudge each remember their own brush.
-
 use crate::widgets::HelpExt;
 use std::collections::HashMap;
 
@@ -34,19 +31,19 @@ pub struct ToolBrush {
 pub struct BrushLib {
     pub presets: Vec<Preset>,
     pub erasers: Vec<Preset>,
-    pub mem: [ToolBrush; 3], // brush, eraser, smudge
+    pub mem: [ToolBrush; 3],
     previews: HashMap<String, TextureHandle>,
     current_preview: Option<(String, TextureHandle)>,
     query: String,
-    /// The groups the randomizer rolls (the others are locked).
+
     pub rolled: Vec<crate::brush::random::Group>,
     pub(super) roll_count: u32,
-    /// Your saved brushes, and the credit and license typed for the next one.
+
     pub user: Vec<crate::brush::userlib::UserBrush>,
     pub meta: crate::brush::userlib::UserBrush,
-    /// The last thing the My brush tools did, in words.
+
     pub status: String,
-    /// Your saved textures and stamps (the materials library), and the name for the next one.
+
     pub textures: Vec<(String, crate::brush::tipimage::TipImage)>,
     pub stamps: Vec<(String, crate::brush::tipimage::TipImage)>,
     pub mat_name: String,
@@ -72,7 +69,6 @@ impl Default for BrushLib {
     }
 }
 
-/// Which remembered brush a tool uses.
 pub fn slot(tool: Tool) -> usize {
     match tool {
         Tool::Eraser => 1,
@@ -81,7 +77,6 @@ pub fn slot(tool: Tool) -> usize {
     }
 }
 
-/// A short S-curve painted with the brush by the real engine, for the brush list.
 pub fn render_preview(s: &BrushSettings) -> ColorImage {
     render_preview_sized(s, PREVIEW_W, PREVIEW_H, INK)
 }
@@ -94,7 +89,7 @@ pub fn render_preview_sized(s: &BrushSettings, pw: usize, ph: usize, ink: Color3
     p.stabilize = 0.0;
     p.size = if s.size > 60.0 { h * 0.45 } else { (s.size * (h / 70.0)).max(4.0) }.min(h * 0.5);
     if s.mix >= 0.9 {
-        // blenders add no color: show them faint
+
         p.mix = 0.0;
         p.opacity *= 0.35;
     } else if s.mix > 0.0 {
@@ -158,7 +153,6 @@ impl DrawState {
         &mut self.lib.mem[slot(self.tool)].s
     }
 
-    /// The brushes, as another place (the 3D tab) shows them: which tool the brush is for (brush, eraser, smudge), and the list and the settings of the brushes.
     pub fn brush_window_ui(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             for (tool, label) in [(Tool::Brush, "Brush"), (Tool::Eraser, "Eraser"), (Tool::Smudge, "Smudge")] {
@@ -170,7 +164,6 @@ impl DrawState {
         self.brush_panel(ui);
     }
 
-    /// The brush that is picked now, its colour, and whether it erases: the 3D tab paints the texture of a mesh with the same brush.
     pub fn brush_snapshot(&self) -> (BrushSettings, Color32, bool) {
         (self.lib.mem[slot(self.tool)].s.clone(), self.primary, self.tool == Tool::Eraser)
     }
@@ -242,7 +235,6 @@ impl DrawState {
             ui.add_space(6.0);
         }
 
-        // The brush list
         let list: Vec<Preset> = if sl == 1 {
             self.lib.erasers.clone()
         } else {
@@ -255,7 +247,7 @@ impl DrawState {
             }
         };
         let ctx = ui.ctx().clone();
-        let mut budget = self.set.brush_preview_per_frame; // previews made per frame, so opening a category never stutters
+        let mut budget = self.set.brush_preview_per_frame;
         egui::ScrollArea::vertical().id_salt("brush_list").max_height(ui.available_height() * 0.42).show(ui, |ui| {
             if list.is_empty() {
                 ui.add_space(10.0);
@@ -268,7 +260,7 @@ impl DrawState {
                     let selected = self.lib.mem[sl].name == p.name;
                     let tex = self.preview(&ctx, p, &mut budget);
                     if brush_card(ui, p, tex, w, selected).clicked() {
-                        // switching brushes keeps your size (like the web version), unless turned off
+
                         let size = if self.set.keep_size_on_switch { self.lib.mem[sl].s.size } else { p.s.size };
                         self.lib.mem[sl].s = BrushSettings { size, ..p.s.clone() };
                         self.lib.mem[sl].name = p.name.to_owned();
@@ -288,7 +280,6 @@ impl DrawState {
         });
     }
 
-    /// A new brush that is a cousin of a random brush of a section (or of any section): the settings are nudged, and it is picked.
     fn random_brush_from(&mut self, sl: usize, category: Option<&str>) {
         self.lib.roll_count = self.lib.roll_count.wrapping_add(1);
         let seed = self.lib.roll_count.wrapping_mul(2_654_435_761).wrapping_add(17);
@@ -307,7 +298,7 @@ impl DrawState {
     fn brush_settings(&mut self, ui: &mut Ui) {
         let sl = slot(self.tool);
         let ctx = ui.ctx().clone();
-        // live preview of the brush as it is set now
+
         let key = format!("{:?}", self.lib.mem[sl].s);
         let stale = self.lib.current_preview.as_ref().map(|(k, _)| *k != key).unwrap_or(true);
         if stale {
@@ -718,7 +709,6 @@ impl DrawState {
     }
 }
 
-/// A brush card: real stroke preview on a light strip, name underneath.
 fn brush_card(ui: &mut Ui, p: &Preset, tex: Option<egui::TextureId>, w: f32, selected: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 62.0), Sense::click());
     if !ui.is_rect_visible(rect) {
@@ -751,7 +741,6 @@ fn brush_card(ui: &mut Ui, p: &Preset, tex: Option<egui::TextureId>, w: f32, sel
 mod tests {
     use super::*;
 
-    /// Every built-in brush painted on one sheet: target/screens/brush_sheet.png
     #[test]
     fn brush_sheet() {
         let all: Vec<Preset> = presets().into_iter().chain(eraser_presets()).collect();
@@ -778,13 +767,12 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("screens");
         std::fs::create_dir_all(&dir).unwrap();
         img.save(dir.join("brush_sheet.png")).unwrap();
-        // names, in the same order, for reading the sheet
+
         let names: Vec<&str> = all.iter().map(|p| p.name).collect();
         std::fs::write(dir.join("brush_sheet.txt"), names.chunks(cols).map(|r| r.join(" | ")).collect::<Vec<_>>().join("
 ")).unwrap();
     }
 
-    /// The brush designer v2 brushes and some rolled ones: target/screens/designer_sheet.png
     #[test]
     fn designer_sheet() {
         use crate::brush::random::{Group, randomize};
@@ -821,7 +809,6 @@ mod tests {
 ")).unwrap();
     }
 
-    /// Every hair and skin brush on a small canvas: target/screens/hair_skin_sheet.png
     #[test]
     fn hair_skin_sheet() {
         use crate::doc::Document;
@@ -831,11 +818,11 @@ mod tests {
         let mut sheet = image::RgbaImage::from_pixel((cw * cols) as u32, (ch * rows) as u32, image::Rgba([244, 241, 234, 255]));
         for (i, p) in all.iter().enumerate() {
             let mut d = Document::new(cw as u32, ch as u32);
-            d.layers[1].visible = false; // transparent paper: the sheet color shows
+            d.layers[1].visible = false;
             let blender = p.s.mix > 0.5 || p.s.keep_detail > 0.0;
             let hair = p.category == "Hair";
             if blender {
-                // something to blend: bands of two tones with fine grain
+
                 for y in 0..ch {
                     for x in 0..cw {
                         let n = crate::brush::noise::hash(x as i32, y as i32, 9);

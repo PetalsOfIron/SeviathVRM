@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Undo history. Every step keeps the document as it was before and after. Tiles are shared
-// copy-on-write, so a step only costs memory for the tiles it really changed.
-// Steps remember their tab, so "undo this tab" and "undo everything" can both work, and any
-// single step can be undone from the middle (only what that step changed is put back).
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -23,7 +18,7 @@ pub struct DocState {
 }
 
 impl Document {
-    /// The document as it looks right now, with the stroke being painted included.
+
     pub fn snapshot_live(&self) -> DocState {
         let mut s = self.snapshot();
         if let Some(live) = &self.live {
@@ -51,14 +46,13 @@ impl Document {
         self.filter_presets = s.presets.clone();
         self.meta = s.meta.clone();
         self.rig = s.rig.clone();
-        // fresh revisions so cached thumbnails never show an old picture
+
         for l in &mut self.layers {
             l.rev = l.rev.wrapping_add(1_000_003);
         }
         self.mark_all_dirty();
     }
 
-    /// Same picture and layers as `s` (folder open/closed doesn't count).
     pub fn same_as(&self, s: &DocState) -> bool {
         sel_id(&self.selection) == sel_id(&s.selection)
             && self.filter_presets == s.presets
@@ -106,7 +100,6 @@ fn layer_same(a: &Layer, b: &Layer) -> bool {
     meta_same(a, b) && tiles_same(a, b)
 }
 
-/// A short name for what changed between two states.
 pub fn describe(before: &DocState, after: &DocState) -> String {
     let ids_b: HashSet<LayerId> = before.layers.iter().map(|l| l.id).collect();
     let ids_a: HashSet<LayerId> = after.layers.iter().map(|l| l.id).collect();
@@ -213,20 +206,18 @@ pub struct Entry {
 
 pub struct History {
     pub entries: Vec<Entry>,
-    /// How many entries are applied (entries[cursor..] are undone and can be redone).
+
     pub cursor: usize,
     pub max_steps: usize,
     pub max_bytes: usize,
-    /// Changes every time the document changes through history (push/undo/redo/jump);
-    /// "unsaved changes" = generation differs from the one at the last save.
+
     pub generation: u64,
 }
 
-/// Result of "undo this tab" when other tabs have newer steps.
 pub enum TabUndo {
     Done,
     Nothing,
-    /// The step is older than steps of other tabs: ask the user (undo both / only this / cancel).
+
     NeedsChoice(usize),
 }
 
@@ -236,7 +227,6 @@ impl Default for History {
     }
 }
 
-/// Memory used by tiles that changed in this step.
 fn changed_bytes(before: &DocState, after: &DocState) -> usize {
     let mut n = 0;
     let old: HashMap<LayerId, &Layer> = before.layers.iter().map(|l| (l.id, l)).collect();
@@ -253,7 +243,7 @@ fn changed_bytes(before: &DocState, after: &DocState) -> usize {
 
 impl History {
     pub fn push(&mut self, label: String, tab: Tab, before: DocState, after: DocState, time: f64) {
-        self.entries.truncate(self.cursor); // a new change drops the redo steps
+        self.entries.truncate(self.cursor);
         let bytes = changed_bytes(&before, &after);
         self.entries.push(Entry { label, tab, before, after, time, bytes });
         self.cursor = self.entries.len();
@@ -270,7 +260,6 @@ impl History {
         }
     }
 
-    /// Forget all steps (a different document was opened). The generation keeps counting.
     pub fn clear(&mut self) {
         self.entries.clear();
         self.cursor = 0;
@@ -290,7 +279,6 @@ impl History {
         self.cursor < self.entries.len()
     }
 
-    /// Undo the newest step, whatever tab it belongs to.
     pub fn undo(&mut self, doc: &mut Document) -> Option<&str> {
         if self.cursor == 0 {
             return None;
@@ -311,7 +299,6 @@ impl History {
         Some(&self.entries[self.cursor - 1].label)
     }
 
-    /// Go to the state right after `n` steps (0 = before the first kept step).
     pub fn jump_to(&mut self, doc: &mut Document, n: usize) {
         let n = n.min(self.entries.len());
         if self.entries.is_empty() {
@@ -323,7 +310,6 @@ impl History {
         self.generation += 1;
     }
 
-    /// Undo the newest step of `tab`.
     pub fn undo_tab(&mut self, doc: &mut Document, tab: Tab) -> TabUndo {
         let Some(i) = (0..self.cursor).rev().find(|&i| self.entries[i].tab == tab) else { return TabUndo::Nothing };
         if i + 1 == self.cursor {
@@ -334,8 +320,6 @@ impl History {
         }
     }
 
-    /// Undo only step `i`, keeping everything done after it. Recorded as a new step.
-    /// Returns false when some of it couldn't be put back because later steps changed the same thing.
     pub fn undo_only(&mut self, doc: &mut Document, i: usize, tab: Tab, time: f64) -> bool {
         if i >= self.cursor {
             return true;
@@ -350,7 +334,6 @@ impl History {
     }
 }
 
-/// `cur` with just the changes of one step (before → after) taken back.
 pub fn revert_only(cur: &DocState, before: &DocState, after: &DocState) -> (DocState, bool) {
     let mut out = cur.clone();
     let mut clean = true;
@@ -363,16 +346,16 @@ pub fn revert_only(cur: &DocState, before: &DocState, after: &DocState) -> (DocS
     }
     let b_ids: HashSet<LayerId> = before.layers.iter().map(|l| l.id).collect();
     let a_ids: HashSet<LayerId> = after.layers.iter().map(|l| l.id).collect();
-    // layers the step added: remove them again
+
     out.layers.retain(|l| !(a_ids.contains(&l.id) && !b_ids.contains(&l.id)));
-    // layers the step removed: put them back where they were
+
     for (pos, l) in before.layers.iter().enumerate() {
         if !a_ids.contains(&l.id) && !out.layers.iter().any(|o| o.id == l.id) {
             let at = pos.min(out.layers.len().saturating_sub(1));
             out.layers.insert(at, l.clone());
         }
     }
-    // changed settings and pixels of layers that exist in both
+
     for o in &mut out.layers {
         let (Some(b), Some(a)) = (before.layers.iter().find(|l| l.id == o.id), after.layers.iter().find(|l| l.id == o.id)) else {
             continue;
@@ -501,8 +484,8 @@ mod tests {
         let mut h = History::default();
         record(&mut h, &mut doc, |d| stroke(d, 0, 50.0));
         let after_first = h.entries[0].after.clone();
-        record(&mut h, &mut doc, |d| stroke(d, 0, 52.0)); // same tile, painted again
-        // copy-on-write: the first step's picture is untouched
+        record(&mut h, &mut doc, |d| stroke(d, 0, 52.0));
+
         let l = &after_first.layers[0];
         let px = l.tiles[&(0, 0)][52 * TILE + 100];
         assert_eq!(px, Color32::RED);
@@ -514,14 +497,14 @@ mod tests {
     fn undo_only_a_middle_step() {
         let mut doc = Document::new(600, 300);
         let mut h = History::default();
-        record(&mut h, &mut doc, |d| stroke(d, 0, 30.0)); // tile row 0
+        record(&mut h, &mut doc, |d| stroke(d, 0, 30.0));
         record(&mut h, &mut doc, |d| d.layers[0].opacity = 50.0);
         assert!(h.undo_only(&mut doc, 0, Tab::Draw, 0.0));
-        // the stroke is gone, the opacity change stays
+
         assert!(doc.layers[0].tiles.is_empty());
         assert_eq!(doc.layers[0].opacity, 50.0);
         assert_eq!(h.entries.len(), 3);
-        // and that is undoable too
+
         h.undo(&mut doc);
         assert!(!doc.layers[0].tiles.is_empty());
     }

@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Prompt to VRM: the words become a picture of an anime character (Animagine XL 4.0, in a T-pose), the picture becomes a 3D shape
-// (CharacterGen, or TripoSR when that is not installed), and the shape becomes a textured, rigged VRM with face shapes, hair springs and
-// fingers (our own VRM engine in `vrm/`). One job at a time: the graphics card has 8 GB.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,30 +12,27 @@ use crate::vrm::export::{Format, export, validate};
 use crate::vrm::model::{Options, build_any};
 use crate::vrm::shape::{CharViews, Shape};
 
-/// The picture model used when none is given: Animagine XL 4.0 (SDXL, made for anime characters). Downloaded the first time.
 pub fn anime_model() -> String {
     crate::aisetup::root().join("models/animagine/animagine-xl-4.0-opt.safetensors").to_string_lossy().to_string()
 }
 
 const NEGATIVE: &str = "lowres, bad anatomy, bad hands, text, error, missing finger, extra digits, fewer digits, cropped, worst quality, low quality, jpeg artifacts, signature, watermark, username, blurry, multiple views, gradient background, floor, reflection, shadow on floor, scenery, text";
 
-/// What the user asked for.
 #[derive(Clone, Debug)]
 pub struct Job {
     pub prompt: String,
     pub name: String,
     pub out_dir: PathBuf,
     pub seed: Option<u32>,
-    /// Use a picture that is already made instead of asking the picture AI (a PNG).
+
     pub picture: Option<PathBuf>,
     pub model: String,
-    /// Use a 3D shape that is already made (a GLB) instead of making it again (for testing).
+
     pub shape: Option<PathBuf>,
-    /// The template body: the name of a file in the templates folder (Emi, Sem).
+
     pub template: String,
 }
 
-/// What was made, held in memory: nothing is saved until the user presses Download.
 pub struct Built {
     pub model: Arc<crate::vrm::model::Model3d>,
     pub picture: RgbaImage,
@@ -57,16 +50,14 @@ fn uncut_doc(img: &RgbaImage) -> Document {
     d
 }
 
-/// The words for the picture AI: the user's words inside what a rig needs (one character, the whole body, facing the front, plain background).
 pub fn full_prompt(user: &str) -> String {
     format!("1girl, solo, full body, from head to toes, standing, t-pose, arms out to the sides, hands visible, facing viewer, simple white background, wide margin, {}, masterpiece, high score, great score, absurdres", user.trim())
 }
 
-/// Which edge of the picture the character touches (a hand, a foot, hair or cloth that is cut off), if any.
 pub fn cut_off_at(img: &RgbaImage) -> Option<&'static str> {
     let (w, h) = img.dimensions();
     let solid = |x: u32, y: u32| img.get_pixel(x, y).0[3] > 128;
-    // more than a sliver (a few pixels of floor or a stray hair) touching the edge
+
     let limit = 14;
     if (0..h).filter(|y| solid(0, *y)).count() > limit {
         return Some("left side");
@@ -85,7 +76,6 @@ pub fn cut_off_at(img: &RgbaImage) -> Option<&'static str> {
 
 const CUTOUT_SCRIPT: &str = include_str!("../tools/ai/cutout.py");
 
-/// The character cut out of its background by the anime segmentation model; when that is not available, by the plain background remover.
 pub fn cut_out(picture: &RgbaImage) -> RgbaImage {
     let dir = helper_folder();
     let try_ai = || -> Result<RgbaImage, String> {
@@ -102,7 +92,6 @@ pub fn cut_out(picture: &RgbaImage) -> RgbaImage {
     try_ai().unwrap_or_else(|_| crate::rig::uncut::cut_out_background(picture))
 }
 
-/// The picture twice as big and sharp (Real-ESRGAN anime), so that the textures made from it are crisp. The picture itself when that is not possible.
 pub fn sharpen(picture: &RgbaImage, python: &str, say: &dyn Fn(&str)) -> RgbaImage {
     say("2/4 Making the picture sharp...");
     let dir = helper_folder();
@@ -125,7 +114,6 @@ pub fn sharpen(picture: &RgbaImage, python: &str, say: &dyn Fn(&str)) -> RgbaIma
 pub fn run(job: &Job, say: &dyn Fn(&str)) -> Result<Built, String> {
     let python = crate::aisetup::venv_python(&crate::aisetup::root()).to_string_lossy().to_string();
 
-    // 1. the picture
     let mut body_seed: u32 = job.seed.unwrap_or(1);
     let picture = match &job.picture {
         Some(p) => {
@@ -152,7 +140,6 @@ pub fn run(job: &Job, say: &dyn Fn(&str)) -> Result<Built, String> {
 
     let picture = sharpen(&picture, &python, say);
 
-    // 2. the template (a VRoid-style model with its rig, face shapes and swaying hair, skirt and bust) takes the colours of the drawing
     say("3/4 Building the character...");
     let dir = helper_folder();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -179,14 +166,13 @@ pub fn run(job: &Job, say: &dyn Fn(&str)) -> Result<Built, String> {
         eprintln!("check: {e}");
     }
 
-    // 3. a picture of it to look at
     say("4/4 Making the preview...");
     let m = crate::vrm::vrmview::load(&vrm1)?;
     Ok(Built { model: Arc::new(m), picture, vrm1, vrm0: Vec::new() })
 }
 
 const UPSCALE_SCRIPT: &str = include_str!("../tools/ai/upscale.py");
-/// The eyes and the mouth of the character (Grounding DINO, which reads drawings), as JSON for the generator. None when the finder is not there.
+
 fn find_face_json(picture: &RgbaImage, python: &str) -> Option<String> {
     let (mut y0, mut y1, mut x0, mut x1) = (u32::MAX, 0u32, u32::MAX, 0u32);
     for (x, y, p) in picture.enumerate_pixels() {
@@ -219,7 +205,6 @@ const CLOTHGEN_SCRIPT: &str = include_str!("../tools/ai/clothgen.py");
 const EXTRASGEN_SCRIPT: &str = include_str!("../tools/ai/extrasgen.py");
 const DRESSGEN_SCRIPT: &str = include_str!("../tools/ai/dressgen.py");
 
-/// The template models: `templates/<Name>.vrm` next to the program (or in the project folder while developing).
 pub fn template_names() -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     for dir in template_dirs() {
@@ -263,10 +248,9 @@ fn template_path(name: &str) -> Result<PathBuf, String> {
     Err(format!("The template model {name}.vrm was not found in a templates folder next to the program."))
 }
 
-/// `seviathvrm --prompt "silver hair, blue eyes, school uniform" --out C:\folder [--name Mia] [--seed 1] [--picture file.png]`
 pub fn cli(args: &[String]) -> Result<(), String> {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
-    // only look at a VRM file: --view file.vrm --shot sheet.png
+
     if let Some(v) = get("--view") {
         let m = crate::vrm::vrmview::load(&std::fs::read(&v).map_err(|e| e.to_string())?)?;
         return render_sheet(&m, &get("--shot").unwrap_or_else(|| "view.png".into()));

@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The AI files of the 3D tab are not part of the app. When they are missing this says so and offers a button that downloads them (Python packages,
-// PyTorch and TripoSR). The pictures and the mesh are made with them, on this computer.
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, RichText, Ui};
 
 use super::SeviathApp;
 use crate::theme::*;
 
-/// Downloading the AI files: the job, what it is doing now, and whether the licences were accepted.
 #[derive(Default)]
 pub struct AiSetup {
     job: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
@@ -17,7 +13,6 @@ pub struct AiSetup {
     pub agree: bool,
 }
 
-/// The Python that has the AI packages: the one in the SeviathAI folder of the user when it is there, else plain `python`.
 pub(super) fn default_python() -> String {
     let p = crate::aisetup::venv_python(&crate::aisetup::root());
     if p.exists() { p.to_string_lossy().to_string() } else { "python".to_string() }
@@ -25,7 +20,7 @@ pub(super) fn default_python() -> String {
 
 impl SeviathApp {
     pub(super) fn ai_setup_ui(&mut self, ui: &mut Ui) {
-        // what the job says
+
         if let Some(rx) = &self.m3.setup.step {
             while let Ok(s) = rx.try_recv() {
                 self.m3.setup.text = s;

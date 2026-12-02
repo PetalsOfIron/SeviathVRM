@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The panels of the Draw tab (brush, color, sub view, layers): docked on a side, floating over the canvas,
-// in their own window (for a second screen) or hidden. Layouts are kept as workspaces (see layout.rs).
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Align, Layout as UiLayout, Margin, RichText, Ui, ViewportBuilder, ViewportClass, ViewportId};
 
@@ -9,7 +6,6 @@ use super::{DrawState, Tool};
 use crate::layout::{Mode, PanelId, Side};
 use crate::theme::*;
 
-/// What a click in a panel's top row asks for.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Ask {
     Float,
@@ -51,7 +47,6 @@ impl DrawState {
         }
     }
 
-    /// The small row above a panel: where it lives.
     fn panel_handle(&mut self, ui: &mut Ui, id: PanelId, docked: bool) -> Option<Ask> {
         let mut ask = None;
         ui.horizontal(|ui| {
@@ -112,7 +107,6 @@ impl DrawState {
         }
     }
 
-    /// The side columns.
     fn dock_column(&mut self, ui: &mut Ui, side: Side) {
         let ids = self.layouts.working.column(side);
         let alone_brush = ids.len() == 1 && ids[0] == PanelId::Brush;
@@ -123,7 +117,7 @@ impl DrawState {
                     asks.push((*id, a));
                 }
                 if *id == PanelId::Brush && !alone_brush {
-                    // the brush panel scrolls inside itself: give it a fixed height next to the other panels
+
                     let h = (ui.ctx().content_rect().height() * 0.62).max(380.0);
                     let w = (ui.available_width() - 10.0).max(200.0);
                     ui.allocate_ui(egui::vec2(w, h), |ui| this.panel_content(ui, *id));
@@ -145,7 +139,6 @@ impl DrawState {
         }
     }
 
-    /// Draw the docked columns (the tools strip and the canvas are drawn by the caller).
     pub(super) fn dock_panels(&mut self, ui: &mut Ui) {
         let lefty = self.set.left_handed;
         let mk = |side: Side, id: &str| match (side == Side::Left) != lefty {
@@ -172,7 +165,6 @@ impl DrawState {
         }
     }
 
-    /// Floating panels and panels in their own window.
     pub(super) fn loose_panels(&mut self, ctx: &egui::Context) {
         for id in PanelId::ALL {
             let st = self.layouts.working.get(id);
@@ -192,7 +184,7 @@ impl DrawState {
                             egui::ScrollArea::vertical().id_salt(("float_scroll", id)).show(ui, |ui| self.panel_content(ui, id));
                         });
                     if let Some(r) = r {
-                        // remember where you put it (only once the pointer is up)
+
                         if !ctx.input(|i| i.pointer.any_down()) {
                             let (p, s) = (r.response.rect.min, r.response.rect.size());
                             let e = self.layouts.working.panels.entry(id).or_default();
@@ -214,7 +206,7 @@ impl DrawState {
                     let mut ask = None;
                     ctx.show_viewport_immediate(ViewportId::from_hash_of(("panel_window", id)), builder, |ui, class| {
                         if class == ViewportClass::EmbeddedWindow {
-                            // no second window possible here: it shows as a window inside this one
+
                             let mut open = true;
                             egui::Window::new(RichText::new(id.title()).strong()).id(egui::Id::new(("panel_embedded", id))).open(&mut open).default_size(egui::vec2(st.size[0], st.size[1])).show(ui.ctx(), |ui| {
                                 ask = self.panel_handle(ui, id, false);
@@ -240,7 +232,6 @@ impl DrawState {
         }
     }
 
-    /// Keep layouts in their file once a change is finished.
     pub(super) fn save_layouts(&mut self, ctx: &egui::Context) {
         if !self.persist_layouts || ctx.input(|i| i.pointer.any_down()) || self.layouts == self.layouts_saved {
             return;
@@ -249,7 +240,6 @@ impl DrawState {
         self.layouts_saved = self.layouts.clone();
     }
 
-    /// Layout actions of the action table (panel.* and ws.*).
     pub fn run_layout_action(&mut self, id: &str) -> bool {
         if let Some(p) = PanelId::ALL.iter().find(|p| p.action_id() == id) {
             self.layouts.working.toggle_hidden(*p);

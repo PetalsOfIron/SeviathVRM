@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The AI helper window (File, AI helper): set up one or more AIs (a program on this computer such as Ollama, or a service with a free
-// key such as Gemini), then ask for a brush from words, colours from words, or a look at the drawing. The AI only ever writes text;
-// what it writes is read and checked by aibridge.rs before anything changes, and a brush or a palette is added to what is there,
-// never over a drawing.
-
 use crate::widgets::HelpExt;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -22,7 +17,6 @@ enum Purpose {
     Test,
 }
 
-/// The window part that asks a ComfyUI for a picture.
 pub struct ComfyUi {
     checkpoints: Vec<String>,
     ckpt: usize,
@@ -30,7 +24,7 @@ pub struct ComfyUi {
     negative: String,
     width: u32,
     height: u32,
-    /// A workflow of the user's own (saved from ComfyUI as API format), else the plain one.
+
     workflow: Option<std::path::PathBuf>,
     job: Option<Receiver<Result<image::RgbaImage, String>>>,
     listing: Option<Receiver<Result<Vec<String>, String>>>,
@@ -66,7 +60,6 @@ impl SeviathApp {
         self.settings.ai_providers.get(self.settings.ai_active).or_else(|| self.settings.ai_providers.first()).cloned()
     }
 
-    /// Ask the AI in a thread of its own; the answer is picked up by `ai_poll`.
     fn ai_ask(&mut self, purpose: Purpose, system: String, user: String, images: Vec<Vec<u8>>) {
         let Some(p) = self.ai_provider() else {
             self.ai.message = Some("Set up an AI first.".into());
@@ -80,7 +73,6 @@ impl SeviathApp {
         self.ai.message = Some("Asking the AI...".into());
     }
 
-    /// ComfyUI: the list of checkpoints and the finished picture are picked up here.
     fn comfy_poll(&mut self, ctx: &egui::Context) {
         if self.ai.comfy.job.is_some() || self.ai.comfy.listing.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
@@ -174,7 +166,6 @@ impl SeviathApp {
         }
     }
 
-    /// What the AI answered becomes a brush, colours, or text to read.
     pub(super) fn ai_poll(&mut self, ctx: &egui::Context) {
         self.comfy_poll(ctx);
         let Some((purpose, rx)) = &self.ai.job else { return };
@@ -263,7 +254,6 @@ impl SeviathApp {
         self.ai.open = open;
     }
 
-    /// The AIs that are set up, and how to add one.
     fn ai_helper_setup_ui(&mut self, ui: &mut egui::Ui) {
         let title = format!("Set up ({})", self.settings.ai_providers.len());
         egui::CollapsingHeader::new(RichText::new(title).size(13.0)).id_salt("ai_setup").open(if self.ai.show_setup { Some(true) } else { None }).show(ui, |ui| {

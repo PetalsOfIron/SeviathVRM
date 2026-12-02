@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Your own brushes: saved as small JSON files (`.seviathbrush`) in your SeviathStudio folder, shared
-// as "brush cards" (a PNG picture of the brush with the brush inside it), imported from those files
-// and from plain pictures (which become stamp brushes). Every brush carries its author, license and
-// use terms, so they travel with it.
-
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -15,7 +10,7 @@ pub const FORMAT: &str = "seviathbrush";
 pub const EXT: &str = "seviathbrush";
 const MAX_FILE: u64 = 12 << 20;
 const MAX_BRUSHES: usize = 200;
-/// The PNG text field that holds the brush inside a card.
+
 pub const CARD_KEY: &str = "SeviathBrush";
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -43,7 +38,7 @@ struct BrushFile {
 }
 
 impl UserBrush {
-    /// Everything from a file is held to sane limits.
+
     pub fn sanitized(mut self) -> UserBrush {
         let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
         self.name = cut(self.name.trim(), 60);
@@ -59,14 +54,12 @@ impl UserBrush {
     }
 }
 
-/// A file-name safe version of a name.
 pub fn slug(name: &str) -> String {
     let s: String = name.trim().chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
     let s = s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
     if s.is_empty() { "brush".into() } else { s.chars().take(60).collect() }
 }
 
-/// Where your brushes live.
 pub fn dir() -> PathBuf {
     if cfg!(test) {
         return std::env::temp_dir().join("SeviathStudio-tests").join("brushes");
@@ -74,8 +67,6 @@ pub fn dir() -> PathBuf {
     dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("SeviathStudio").join("brushes")
 }
 
-/// Where your materials live: pictures you made or imported, kept apart from brushes.
-/// `textures` repeat and shade a brush; `tips` are stamps.
 pub fn materials_dir() -> PathBuf {
     if cfg!(test) {
         return std::env::temp_dir().join("SeviathStudio-tests").join("materials");
@@ -122,7 +113,6 @@ pub fn to_json(brushes: &[UserBrush]) -> String {
     serde_json::to_string_pretty(&f).unwrap_or_default()
 }
 
-/// Brushes from the text of a brush file (one brush or several).
 pub fn from_json(text: &str) -> Result<Vec<UserBrush>, String> {
     let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("This isn't a brush file ({e})."))?;
     let list: Vec<UserBrush> = if v.get("brushes").is_some() {
@@ -147,7 +137,6 @@ pub fn delete_in(dir: &Path, name: &str) {
     let _ = std::fs::remove_file(dir.join(format!("{}.{EXT}", slug(name))));
 }
 
-/// All the saved brushes, in name order. Damaged files are skipped.
 pub fn load_all_in(dir: &Path) -> Vec<UserBrush> {
     let mut out = Vec::new();
     let Ok(rd) = std::fs::read_dir(dir) else { return out };
@@ -166,7 +155,6 @@ pub fn load_all_in(dir: &Path) -> Vec<UserBrush> {
     out
 }
 
-/// A brush card: a picture of the brush, with the brush itself stored inside the PNG.
 pub fn card_png(b: &UserBrush, preview: &image::RgbaImage) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     {
@@ -184,7 +172,6 @@ pub fn card_png(b: &UserBrush, preview: &image::RgbaImage) -> Result<Vec<u8>, St
     Ok(out)
 }
 
-/// The brushes inside a card (None when the PNG is just a picture).
 pub fn from_card(bytes: &[u8]) -> Option<Vec<UserBrush>> {
     let dec = png::Decoder::new(std::io::Cursor::new(bytes));
     let reader = dec.read_info().ok()?;
@@ -193,14 +180,12 @@ pub fn from_card(bytes: &[u8]) -> Option<Vec<UserBrush>> {
     from_json(&text).ok()
 }
 
-/// A plain picture as a stamp brush.
 pub fn from_picture(name: &str, img: &image::RgbaImage) -> Option<UserBrush> {
     let tip = TipImage::from_picture(img)?;
     let settings = BrushSettings { tip: Tip::Image, tip_image: Some(tip), size: 60.0, spacing: 0.25, hardness: 1.0, follow_direction: false, ..BrushSettings::default() };
     Some(UserBrush { name: name.chars().take(60).collect(), about: "A brush made from a picture.".into(), settings, ..UserBrush::default() }.sanitized())
 }
 
-/// Brushes from a file: brush files, brush cards, or pictures.
 pub fn import_file(path: &Path) -> Result<Vec<UserBrush>, String> {
     let len = std::fs::metadata(path).map_err(|e| format!("Can't open {}: {e}", path.display()))?.len();
     if len > MAX_FILE {
@@ -290,21 +275,21 @@ mod tests {
     fn files_of_any_kind_import_or_say_why_not() {
         let d = tmp("imp");
         std::fs::create_dir_all(&d).unwrap();
-        // a brush file and a card
+
         let b = sample();
         let p1 = save_in(&d, &b).unwrap();
         assert_eq!(import_file(&p1).unwrap(), vec![b.clone()]);
         let card = d.join("card.png");
         std::fs::write(&card, card_png(&b, &image::RgbaImage::from_pixel(40, 20, image::Rgba([1, 2, 3, 255]))).unwrap()).unwrap();
         assert_eq!(import_file(&card).unwrap(), vec![b]);
-        // a picture becomes a stamp brush named after the file
+
         let pic = d.join("Maple leaf.png");
         let img = image::RgbaImage::from_fn(50, 50, |x, y| if x > 10 && x < 40 && y > 5 && y < 45 { image::Rgba([20, 90, 30, 255]) } else { image::Rgba([0, 0, 0, 0]) });
         img.save(&pic).unwrap();
         let v = import_file(&pic).unwrap();
         assert_eq!((v[0].name.as_str(), v[0].settings.tip), ("Maple leaf", Tip::Image));
         assert!(v[0].settings.tip_image.is_some());
-        // things that are not brushes
+
         std::fs::write(d.join("x.txt"), "hello").unwrap();
         assert!(import_file(&d.join("x.txt")).unwrap_err().contains("brush files"));
         let empty = d.join("empty.png");
@@ -325,7 +310,7 @@ mod tests {
         assert_eq!(slug("Bark & Moss!"), "bark-moss");
         assert_eq!(slug("???"), "brush");
         assert!(slug(&"a".repeat(200)).len() <= 60);
-        // a file with several brushes, and with a single bare brush
+
         let two = to_json(&[sample(), UserBrush::default()]);
         assert_eq!(from_json(&two).unwrap().len(), 2);
         let bare = serde_json::json!({"name": "Bare", "settings": {"size": 12.0}}).to_string();

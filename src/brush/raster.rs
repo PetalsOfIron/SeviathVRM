@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A tiny anti-aliased painter for one-channel masks (brush tips): filled paths, round lines,
-// circles, radial gradients and blur. Coordinates are in mask pixels.
-
 use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// White paint on top (source-over).
+
     Over,
-    /// Removes paint (destination-out).
+
     Out,
 }
 
@@ -33,7 +30,6 @@ impl Mask {
         }
     }
 
-    /// Fill closed polygons (even-odd), anti-aliased with 4 sub-rows per pixel.
     pub fn fill(&mut self, path: &Path, alpha: f32, mode: Mode) {
         let n = self.n;
         const SS: usize = 4;
@@ -95,7 +91,6 @@ impl Mask {
         });
     }
 
-    /// A round-capped line from `a` to `b`, width going from `wa` to `wb`.
     pub fn line(&mut self, a: (f32, f32), b: (f32, f32), wa: f32, wb: f32, alpha: f32, mode: Mode) {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let len2 = (dx * dx + dy * dy).max(1e-6);
@@ -118,7 +113,6 @@ impl Mask {
         }
     }
 
-    /// Radial gradient around (cx, cy) with radius r; `stops` = (t, alpha), t in 0..1.
     pub fn radial(&mut self, cx: f32, cy: f32, r: f32, stops: &[(f32, f32)], mode: Mode) {
         self.each_near(cx, cy, r, mode, |x, y| {
             let t = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() / r;
@@ -138,12 +132,10 @@ impl Mask {
         }
     }
 
-    /// Blur like CSS `blur(sigma)` in the web version (sigma = standard deviation in pixels).
     pub fn blur_css(&mut self, sigma: f32) {
         blur(&mut self.a, self.n, self.n, sigma * 2.0);
     }
 
-    /// Scaled copy (box-filtered when shrinking).
     pub fn resized(&self, m: usize) -> Mask {
         let mut out = Mask::new(m);
         let k = self.n as f32 / m as f32;
@@ -169,7 +161,6 @@ impl Mask {
     }
 }
 
-/// Piecewise-linear gradient lookup.
 pub fn gradient(stops: &[(f32, f32)], t: f32) -> f32 {
     if t <= stops[0].0 {
         return stops[0].1;
@@ -181,15 +172,14 @@ pub fn gradient(stops: &[(f32, f32)], t: f32) -> f32 {
             return a0 + (a1 - a0) * k;
         }
     }
-    0.0 // past the last stop: nothing
+    0.0
 }
 
-/// Three box blurs (≈ Gaussian with the given radius), zero outside the w×h area.
 pub fn blur(a: &mut [f32], w: usize, h: usize, radius: f32) {
     if radius < 0.3 {
         return;
     }
-    // box size for 3 passes approximating a Gaussian with sigma ≈ radius/2
+
     let sigma = radius / 2.0;
     let box_r = (((12.0 * sigma * sigma / 3.0 + 1.0).sqrt() - 1.0) / 2.0).round().max(1.0) as usize;
     let mut tmp = vec![0.0f32; a.len()];
@@ -232,7 +222,6 @@ fn box_v(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize) {
     }
 }
 
-/// Path made of closed polygons (curves are flattened as they are added).
 #[derive(Default, Clone)]
 pub struct Path {
     pub polys: Vec<Vec<(f32, f32)>>,
@@ -278,7 +267,7 @@ impl Path {
         }
         self
     }
-    /// Arc around (cx, cy), angles in radians (clockwise on screen), appended to the current polygon.
+
     pub fn arc(&mut self, cx: f32, cy: f32, r: f32, a0: f32, a1: f32) -> &mut Self {
         let steps = (((a1 - a0).abs() / TAU) * 64.0).ceil().max(4.0) as usize;
         for i in 0..=steps {

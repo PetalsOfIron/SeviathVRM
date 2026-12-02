@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Bases page of the 3D tab: the ready bases of the races (a folder of .glb files that are only points and triangles) are the start of a game character.
-// A base is loaded, turned into the other sex when asked (`bodyshape.rs`), unwrapped so it has a texture (`unwrap.rs`), and its looks (skin colour, tone,
-// a pattern) are baked as a variable first layer of the texture (`features.rs`). The face is not drawn: it is painted by hand with the tools of the page, like
-// everything else, and the mesh goes on to the Parts or Bones pages. A button makes the other sex of every base and saves the files. No AI.
-
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -17,7 +12,6 @@ use crate::features::{self, Look, Pattern};
 use crate::theme::*;
 use crate::widgets::{self, HelpExt, section_title};
 
-/// The share of the texture that is kept free for the colours of the strokes of the mesh brushes.
 pub const STRIP: f32 = 0.125;
 
 pub struct BaseEntry {
@@ -34,24 +28,24 @@ pub struct BasesUi {
     pub list: Vec<BaseEntry>,
     scanned: Option<String>,
     pub chosen: Option<usize>,
-    /// Make the other sex of the base, and how far.
+
     pub other_sex: bool,
     pub amount: f32,
-    /// The size of the texture.
+
     pub size: u32,
     pub look: Look,
     pub seed: u32,
     load_job: Option<LoadJob>,
     bake_job: Option<BakeJob>,
-    /// The looks changed and the texture is baked again when the pointer is let go.
+
     dirty: bool,
-    /// The texture as the looks made it last (what is painted by hand is what differs from it).
+
     baked: Option<RgbaImage>,
     batch: Option<Receiver<String>>,
     pub message: Option<String>,
-    /// Which mesh (`MeshUi::made`) came from a base: only that one has its looks baked by the sliders.
+
     base_made: u64,
-    /// The height for "Set it", and the colour for "Colour the whole mesh".
+
     pub height: f32,
     pub fill: [u8; 3],
 }
@@ -82,7 +76,6 @@ impl Default for BasesUi {
     }
 }
 
-/// The bases in a folder: every .glb, by name.
 pub fn scan(folder: &Path) -> Vec<BaseEntry> {
     let mut v: Vec<BaseEntry> = std::fs::read_dir(folder)
         .map(|rd| {
@@ -96,7 +89,6 @@ pub fn scan(folder: &Path) -> Vec<BaseEntry> {
     v
 }
 
-/// The base as a mesh to paint: the other sex when asked, unwrapped, with the looks baked.
 fn prepare(path: &Path, other: Option<Shift>, size: u32, look: &Look, seed: u32) -> Result<(AssetMesh, Vec<u8>, RgbaImage), String> {
     let bytes = std::fs::read(path).map_err(|e| format!("The base could not be read: {e}"))?;
     let mut mesh = AssetMesh::from_glb(&bytes)?;
@@ -110,7 +102,6 @@ fn prepare(path: &Path, other: Option<Shift>, size: u32, look: &Look, seed: u32)
     Ok((mesh, glb, tex))
 }
 
-/// The looks are baked again without losing the strokes of the brush: the texels that differ from the last bake are the strokes, and they stay.
 pub fn keep_strokes(new: RgbaImage, last: &RgbaImage, now: &RgbaImage) -> RgbaImage {
     if new.dimensions() != last.dimensions() || new.dimensions() != now.dimensions() {
         return new;
@@ -125,7 +116,7 @@ pub fn keep_strokes(new: RgbaImage, last: &RgbaImage, now: &RgbaImage) -> RgbaIm
 }
 
 impl SeviathApp {
-    /// The jobs of the page, whichever tab is open.
+
     pub(super) fn bases_poll(&mut self, ctx: &egui::Context) {
         let job = self.m3.bases.load_job.as_ref().map(|rx| rx.try_recv());
         match job {
@@ -189,7 +180,6 @@ impl SeviathApp {
         }
     }
 
-    /// Load the chosen base (in the background).
     fn bases_load(&mut self, index: usize) {
         let b = &self.m3.bases;
         let Some(entry) = b.list.get(index) else { return };
@@ -205,7 +195,6 @@ impl SeviathApp {
         self.m3.bases.message = Some(format!("Loading {stem}..."));
     }
 
-    /// The looks changed: bake the texture again (in the background).
     fn bases_rebake(&mut self) {
         let Some(mesh) = &self.m3.mesh else { return };
         if self.m3.bases.bake_job.is_some() {
@@ -222,7 +211,6 @@ impl SeviathApp {
         self.m3.bases.dirty = false;
     }
 
-    /// The other sex of every base, saved as new base files.
     fn bases_make_all(&mut self) {
         let Some(out) = rfd::FileDialog::new().set_title("A folder for the other sex of every base").set_directory(&self.m3.bases.folder).pick_folder() else { return };
         let files: Vec<(String, PathBuf)> = self.m3.bases.list.iter().map(|b| (b.name.clone(), b.path.clone())).collect();
@@ -250,7 +238,6 @@ impl SeviathApp {
         self.m3.bases.batch = Some(rx);
     }
 
-    /// Load a base of the folder by name and wait until it is there (the real bases of the user, when they are on this computer).
     #[cfg(test)]
     pub fn test_bases_load(&mut self, name: &str, other_sex: bool) -> bool {
         self.m3.bases.list = scan(Path::new(&self.m3.bases.folder));
@@ -283,7 +270,6 @@ impl SeviathApp {
         }
     }
 
-    /// A part made from one of its presets and kept (with the bones of a person to hang from).
     #[cfg(test)]
     pub fn test_preset_part(&mut self, part: crate::attach::Part, preset: &str) {
         if let Some(mut mesh) = self.m3.mesh.take() {
@@ -319,7 +305,6 @@ impl SeviathApp {
         }
     }
 
-    /// Open a mesh file the way the button does (without the dialog).
     #[cfg(test)]
     pub fn test_mesh_import(&mut self, path: &std::path::Path) -> Result<(), String> {
         let i = crate::meshimport::load(path)?;
@@ -341,7 +326,6 @@ impl SeviathApp {
         self.test_bases_load("Midlanderbasefemale", true)
     }
 
-    /// Open a file that has a mesh in it (glb, gltf, fbx, obj, stl, ply) to edit it: a base that is wrong, a model from another program.
     pub(super) fn mesh_import_dialog(&mut self) {
         let Some(p) = rfd::FileDialog::new().set_title("Open a mesh").add_filter("Meshes", crate::meshimport::EXTENSIONS).pick_file() else { return };
         match crate::meshimport::load(&p) {
@@ -358,8 +342,6 @@ impl SeviathApp {
         }
     }
 
-    /// The left side of the page for a mesh that was made from a text, a picture or a drawing (or opened from a file): what it is, and how to get it ready for
-    /// drawing on it.
     pub(super) fn edit_panel(&mut self, ui: &mut Ui) {
         section_title(ui, "Redraw and sculpt");
         if ui.button("Open a mesh from a file...").help("A .glb, .gltf, .fbx, .obj, .stl or .ply file: a base that is wrong, a model from another program. It can be edited like any mesh.").clicked() {
@@ -375,7 +357,7 @@ impl SeviathApp {
         let s = mesh.stats();
         ui.label(RichText::new(format!("{} triangles, {} points{}.", s.triangles, s.vertices, s.texture.map(|t| format!(", texture {} x {}", t.0, t.1)).unwrap_or_else(|| ", no texture".into()))).size(11.5).color(TEXT_DIM));
         ui.label(RichText::new("Paint it, sculpt it, draw hair and ropes on it, add parts, cut pieces off: everything the tools on the right do, as in Blender. The strip of texture for the colours of strokes and parts is added when you need it.").size(11.5).color(TEXT_DIM));
-        // the size and the way it stands
+
         ui.add_space(6.0);
         section_title(ui, "Size and direction");
         let hand = &mut self.m3.hand;
@@ -402,7 +384,7 @@ impl SeviathApp {
                 hand.transform(mesh, |p| [p[0] - cx, p[1] - lo[1], p[2] - cz]);
             }
         });
-        // colour
+
         ui.add_space(6.0);
         section_title(ui, "Colour");
         ui.horizontal(|ui| {
@@ -428,7 +410,6 @@ impl SeviathApp {
         }
     }
 
-    /// The left side of the page: the bases, the other sex, and the looks.
     pub(super) fn bases_panel(&mut self, ui: &mut Ui) {
         let busy = self.m3.bases.load_job.is_some() || self.m3.bases.batch.is_some();
         if self.m3.bases.scanned.as_deref() != Some(self.m3.bases.folder.as_str()) {

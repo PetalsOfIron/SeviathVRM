@@ -1,7 +1,4 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
-; The installer of SeviathVRM for Windows (Inno Setup, free). It installs the program only: the AI tools are large and have their own licences, so
-; they are not inside it; the program downloads them when you press a button (File, Downloads). Build it with `installer\build.cmd`.
-
 #define AppName "SeviathVRM"
 #define AppVersion "0.1.0"
 #define AppExe "seviathvrm.exe"

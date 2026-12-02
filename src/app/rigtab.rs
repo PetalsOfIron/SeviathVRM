@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Rig tab: parts on the left, the moving picture in the middle, meshes, changers and sliders on the right.
-// The picture is drawn through the meshes, so a slider moves the drawing the way the changers say.
-
 use crate::widgets::HelpExt;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -18,40 +15,37 @@ use crate::tabs::Tab;
 use crate::theme::*;
 use crate::widgets::{self, section_title};
 
-/// Frames a second when recording a pose.
 const RECORD_FPS: f32 = 30.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum Mode {
     #[default]
     Look,
-    /// The next click on the picture is the pivot of the selected Rotation changer.
+
     Pivot,
-    /// Drag on the picture from the head of a new bone to its tail.
+
     Bone,
-    /// Paint the weights of the picked bone (the picture is shown at rest).
+
     Weight,
-    /// Every click on the picture puts a pin on the picked Pin changer.
+
     AddPin,
-    /// Drag on the picture to draw a path on the picked Path changer (or on a new one).
+
     DrawPath,
-    /// A brush that pushes the points of the picked changer (warp, line, pins, paths, soft) at the slider value.
+
     Brush,
-    /// Pick, box-pick and move the points of the mesh of the picked part.
+
     Points,
 }
 
-/// What dragging does in weight mode.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WTool {
     Brush(rig::skin::Brush),
-    /// Draw an outline: everything inside goes to the bone.
+
     Lasso,
-    /// Draw an outline: everything inside is taken from the bone.
+
     LassoRemove,
 }
 
-/// What the deform brush does to the points under it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum BrushMode {
     #[default]
@@ -67,7 +61,7 @@ impl Default for WTool {
 }
 
 impl RigState {
-    /// Show the shape being edited instead of the saved one.
+
     fn put_edit(&self, rig: &Rig, pose: &mut rig::Pose) {
         let Some((id, off)) = &self.warp_edit else { return };
         match rig.changer(*id).map(|c| &c.kind) {
@@ -106,7 +100,6 @@ impl RigState {
         }
     }
 
-    /// Show the numbers being set for a numeric changer.
     fn put_vals(&self, pose: &mut rig::Pose) {
         if let (true, Some((id, v))) = (self.vals_live, &self.vals_edit) {
             pose.vals.insert(*id, v.clone());
@@ -118,7 +111,6 @@ impl RigState {
         self.warp_edit.as_mut().map(|w| &mut w.1)
     }
 
-    /// Where the handles of the picked changer are on the screen, and whether a shape is being edited.
     #[cfg(test)]
     pub fn test_spots(&self) -> Vec<Pos2> {
         self.spots.clone()
@@ -130,7 +122,6 @@ impl RigState {
     }
 }
 
-/// The movement of `src` goes to every ticked changer: as the mirror image for the ones in `mirrored`, exactly the same for the others.
 fn link_copy(rig: &mut Rig, src: Id, targets: &[Id], mirrored: &[Id]) {
     let (mirror, same): (Vec<Id>, Vec<Id>) = targets.iter().partition(|t| mirrored.contains(t));
     rig.copy_movement(src, &same, false);
@@ -139,30 +130,30 @@ fn link_copy(rig: &mut Rig, src: Id, targets: &[Id], mirrored: &[Id]) {
 
 #[derive(Default)]
 pub struct RigState {
-    /// The turn at every point of the curve(s) being edited (curves after curve), next to `warp_edit`.
+
     pub(super) turn_edit: Option<Vec<f32>>,
-    /// The joints of the skeleton are shown on the picture to be dragged, and the picture of the doc from before a drag.
+
     pub(super) joint_edit: bool,
     pub(super) joint_before: Option<crate::history::DocState>,
-    /// The Animate tab: playhead, timeline view and the saving job.
+
     pub(super) anim: super::animtab::AnimUi,
-    /// The Stream tab: tracking sources, inputs, outputs.
+
     pub(super) stream: super::streamtab::StreamUi,
-    /// Layers that expressions show or hide right now (Stream tab): whether to show, and how far.
+
     pub expr_layers: std::collections::HashMap<LayerId, (bool, f32)>,
     pub views_message: Option<String>,
-    /// How many degrees the next *Turn* button turns by.
+
     pub(super) turn_by: f32,
-    /// The numbers of a numeric changer being set, and whether they are shown on the picture now.
+
     pub(super) vals_edit: Option<(Id, Vec<f32>)>,
     pub(super) vals_live: bool,
-    /// The path being drawn on the picture.
+
     pub(super) stroke: Vec<[f32; 2]>,
     pub(super) path_width: f32,
     pub(super) path_points: usize,
-    /// Add triangles where a mesh bends, so the picture stays sharp.
+
     pub hq: bool,
-    /// Where the picture is being pulled (page position of the grab).
+
     pub(super) pull: Option<[f32; 2]>,
     pub phys: super::physicsui::PhysUi,
     pub selected: Vec<LayerId>,
@@ -173,18 +164,18 @@ pub struct RigState {
     pub sel_param: Option<Id>,
     pub values: Values,
     pub(super) mode: Mode,
-    /// A Warp being edited: the changer and its control point shifts as they are on screen now.
+
     pub(super) warp_edit: Option<(Id, Vec<[f32; 2]>)>,
-    /// How much a Soft changer being edited grows.
+
     pub soft_grow: f32,
-    /// A second slider: the shape is then saved for the two sliders together (a grid).
+
     pub sel_param2: Option<Id>,
-    /// A third slider for the shape (only with a second one): the shape then depends on all three.
+
     pub sel_param3: Option<Id>,
     pub(super) skin_detail: f32,
     pub heat: bool,
     pub(super) skin_tex: Option<(u64, Option<Arc<LayerTex>>)>,
-    /// The inside of the outline of the face, for cutting teeth and patches live to the face (made again when the outline layer changes).
+
     pub(super) clip_mask: Option<(u64, Option<Arc<LayerTex>>)>,
     pub(super) heat_tex: Option<((usize, u64), TextureHandle)>,
     pub(super) bone_from: Option<[f32; 2]>,
@@ -198,31 +189,31 @@ pub struct RigState {
     pub gtarget: usize,
     pub snap: f32,
     pub(super) join: (Option<Id>, Option<Id>),
-    /// Where each joined square is on the screen (for the tests).
+
     pub pad_areas: Vec<(String, Rect)>,
     pub(super) gdrag: Option<(rig::gizmo::Axis, Pos2, f32)>,
     pub warnings: Vec<String>,
-    /// Where the rings were drawn last: centre and radius on the screen (for the tests).
+
     pub gizmo_geom: Option<(Pos2, f32)>,
-    /// Recording the sliders: when it started, the time of the last frame, and the frames so far.
+
     pub(super) recording: Option<(f64, f64, Vec<Vec<(Id, f32)>>)>,
-    /// Playing a clip: which one and when it started.
+
     pub(super) playing: Option<(usize, f64)>,
     pub issues: Vec<rig::check::Issue>,
     pub(super) checked: bool,
     pub pro: bool,
-    /// The shape being edited began with a drag on a point (it is saved when the pointer is let go).
+
     pub(super) auto_edit: bool,
-    /// How long the page shows on the screen in real pixels (the picture of the rig is made as fine as that, up to a limit).
+
     pub(super) view_px: f32,
-    /// Where the handles of the picked changer are on the screen.
+
     pub(super) spots: Vec<Pos2>,
-    /// The brush that pushes the points of the picked changer: its size (page pixels) and strength.
+
     pub(super) brush_r: f32,
     pub(super) brush_s: f32,
-    /// What the brush does: pushes the points along with the drag, makes them bulge out (expansion) or pinch in.
+
     pub(super) brush_mode: BrushMode,
-    /// The workbench: the tool windows and what the top bar remembers (see rigbench.rs).
+
     pub bench: super::rigbench::Bench,
     pub(super) play: bool,
     pub(super) wopts: rig::skin::BrushOpts,
@@ -232,46 +223,46 @@ pub struct RigState {
     pub(super) weight_before: Option<crate::history::DocState>,
     pub(super) weight_gen: u64,
     pub mirror_axis: f32,
-    /// The changers that get the movement of the picked one ("the same movement for other parts").
+
     pub(super) link_targets: Vec<Id>,
-    /// Linked rigging is on (the ticked changers follow what is done to the picked one), and whether they move the mirror way.
+
     pub(super) link_live: bool,
-    /// A pose that is kept also keeps which layers are shown (a model state).
+
     pub(super) pose_layers: bool,
-    /// Show the outlines of the click zones on the picture, and test them by clicking.
+
     pub(super) hit_show: bool,
     pub(super) hit_test: bool,
     pub(super) hit_sel: Option<usize>,
-    /// Debug views on the picture: the rectangles of every layer's paint, and the stretch of the triangles (blue none, red much).
+
     pub show_bounds: bool,
-    /// The swing: the chains drawn with arrows for how fast they go, and a weight that can be grabbed with the mouse.
+
     pub show_swing: bool,
     swing_grab: Option<(Id, usize, usize)>,
-    /// The island isolator: the size under which a bit of paint is a speck.
+
     pub(super) speck_px: usize,
     pub show_stress: bool,
-    /// The animation of the rig is on: the Rig tab shows the timeline, the tracks and the clips.
+
     pub animate: bool,
-    /// A turning changer being turned by dragging the picture: its slider, the value it had, the angle of the pointer where it started and the degrees one step of the slider turns.
+
     pub(super) rot_drag: Option<(Id, f32, f32, f32)>,
-    /// The strip of tools along the top of the Rig tab is folded away.
+
     pub hide_tools: bool,
-    /// The whole page of the physics is shown in place of the rig.
+
     pub physics_page: bool,
-    /// The lit view: the picture lit by one light, with the layers named normal, emissive, rough and occlusion used as maps.
+
     pub lit_on: bool,
     pub lighting: rig::lit::Lighting,
-    /// The list of sliders: the words to find, and which ones to show (0 all, 1 with keys, 2 without).
+
     pub(super) slider_find: String,
     pub(super) slider_only: u8,
-    /// The Points tool: the picked points of the mesh, the box being drawn, how far the picked points are being dragged, mirror editing, and the numbers of the buttons.
+
     pub(super) pt_sel: Vec<usize>,
     pub(super) pt_box: Option<([f32; 2], [f32; 2])>,
     pub(super) pt_drag: Option<[f32; 2]>,
     pub(super) pt_sym: bool,
     pub(super) pt_reach: f32,
     pub(super) pt_relax: f32,
-    /// Which of the ticked changers move as the mirror image (the others do the very same).
+
     pub(super) link_mirrored: Vec<Id>,
     pub mirror_to: Option<Id>,
     pub(super) tag_pick: Option<parts::Part>,
@@ -282,7 +273,7 @@ pub struct RigState {
     pub(super) tex: HashMap<LayerId, (u64, Option<Arc<LayerTex>>)>,
     pub(super) image: Option<TextureHandle>,
     pub(super) rendered: Option<u64>,
-    /// pixels of the picture per page pixel
+
     pub(super) scale: f32,
     pub(super) zoom: f32,
     pub(super) pan: Vec2,
@@ -290,8 +281,6 @@ pub struct RigState {
     pub(super) inited: bool,
 }
 
-/// A small circle beside a curve point: drag it round to turn the picture at that point. Gives the new turn (degrees)
-/// when it is being dragged.
 fn turn_handle(ui: &mut Ui, p: &egui::Painter, at: Pos2, tangent: Vec2, turn: f32, id: egui::Id, editing: bool) -> Option<f32> {
     let t = if tangent.length() > 1e-3 { tangent.normalized() } else { vec2(0.0, 1.0) };
     let n0 = vec2(-t.y, t.x);
@@ -323,7 +312,6 @@ fn turn_handle(ui: &mut Ui, p: &egui::Painter, at: Pos2, tangent: Vec2, turn: f3
     None
 }
 
-/// The eye at the left of a row in the parts list: true when it was clicked.
 pub(super) fn eye_toggle(ui: &mut Ui, row: Rect, id: LayerId, visible: bool) -> bool {
     let eye = Rect::from_center_size(pos2(row.left() + 14.0, row.center().y), Vec2::splat(22.0));
     let r = ui.interact(eye, ui.id().with(("rig_eye", id)), Sense::click());
@@ -339,11 +327,11 @@ fn hash_of(items: &[u64]) -> u64 {
 }
 
 impl SeviathApp {
-    /// Change the rig as one undo step of the Rig tab.
+
     pub(super) fn rig_edit(&mut self, label: &str, now: f64, f: impl FnOnce(&mut Rig)) {
         let before = self.draw.doc.snapshot();
         f(Arc::make_mut(&mut self.draw.doc.rig));
-        // linked rigging: what was done to the changer that is being rigged is done to the ticked ones too, as it is done
+
         if let (true, Some(src)) = (self.rigs.link_live, self.rigs.sel_changer) {
             if !self.rigs.link_targets.is_empty() && !self.draw.doc.same_as(&before) {
                 let (targets, mirrored) = (self.rigs.link_targets.clone(), self.rigs.link_mirrored.clone());
@@ -359,7 +347,6 @@ impl SeviathApp {
         self.history.push(label.to_owned(), tab, before, after, now);
     }
 
-    /// Pick the points inside a box (page pixels) of the mesh of the picked part, as a box on the picture does.
     #[cfg(test)]
     pub fn test_points_pick(&mut self, a: [f32; 2], b: [f32; 2]) -> usize {
         let Some(mi) = self.points_mesh() else { return 0 };
@@ -377,7 +364,6 @@ impl SeviathApp {
         self.rigs.joint_edit = on;
     }
 
-    /// Switch linked rigging on for a changer (a test stand-in for ticking the others and pressing the button).
     #[cfg(test)]
     pub fn test_link(&mut self, picked: Id, targets: Vec<Id>, mirror: bool) {
         self.rigs.sel_changer = Some(picked);
@@ -386,8 +372,6 @@ impl SeviathApp {
         self.rigs.link_live = true;
     }
 
-    /// The automatic rig (the face from the tags, the body, the hair) is not on the screen any more: everything is rigged by hand. The code is still here as
-    /// what the tests of the rig start from.
     #[cfg(test)]
     pub fn test_auto_face(&mut self) {
         self.this_is_a_face(0.0);
@@ -408,7 +392,6 @@ impl SeviathApp {
         &mut self.rigs
     }
 
-    /// Paint one dab (a test stand-in for dragging), as one undo step.
     #[cfg(test)]
     pub fn test_paint(&mut self, at: [f32; 2], brush: rig::skin::Brush, opts: rig::skin::BrushOpts) {
         let Some(bi) = self.rigs.sel_changer.and_then(|c| self.draw.doc.rig.skin.as_ref().and_then(|s| s.bone_index(c))) else { return };
@@ -436,26 +419,22 @@ impl SeviathApp {
         self.rig_edit("Rig edit", 0.0, f);
     }
 
-    /// Draw a path on the picture (a test stand-in for dragging).
     #[cfg(test)]
     pub fn test_stroke(&mut self, stroke: Vec<[f32; 2]>) {
         self.add_path_from_stroke(stroke, 0.0);
     }
 
-    /// (place in the stack from the bottom, opacity) of a layer as drawn now (for the tests).
     #[cfg(test)]
     pub fn test_stack(&mut self, layer: LayerId) -> Option<(usize, f32)> {
         let items = self.rig_items();
         items.iter().position(|i| i.0 == layer).map(|p| (p, items[p].5))
     }
 
-    /// How many triangles a layer is drawn with now (for the tests).
     #[cfg(test)]
     pub fn test_tris(&mut self, layer: LayerId) -> usize {
         self.rig_items().iter().find(|i| i.0 == layer).map(|i| i.4.len()).unwrap_or(0)
     }
 
-    /// How far the first mesh's vertices are from where they were (page pixels), for the tests.
     #[cfg(test)]
     pub fn test_moved(&mut self, layer: LayerId) -> f32 {
         let items = self.rig_items();
@@ -475,7 +454,6 @@ impl SeviathApp {
         t
     }
 
-    /// The layers of the skin drawn together as one picture.
     fn skin_texture(&mut self) -> Option<Arc<LayerTex>> {
         let skin = self.draw.doc.rig.skin.clone()?;
         let d = &self.draw.doc;
@@ -494,8 +472,6 @@ impl SeviathApp {
         t
     }
 
-    /// Everything that is drawn, bottom first: (layer, mesh or a plain box, opacity).
-    /// Draw the items; what is cut to the face (teeth, a skin patch) is cut live to the outline of the face as it is moved now.
     pub(super) fn draw_items(&mut self, items: &[(LayerId, Arc<LayerTex>, Vec<[f32; 2]>, Vec<[f32; 2]>, Vec<[u32; 3]>, f32, crate::doc::Blend)], w: usize, h: usize, scale: f32, paper: Option<Color32>) -> Vec<Color32> {
         let list: Vec<Item> = items.iter().map(|(_, tex, rest, now, tris, op, blend)| Item { tex, rest, now: now.clone(), tris, opacity: *op, blend: *blend }).collect();
         let d = &self.draw.doc;
@@ -519,20 +495,20 @@ impl SeviathApp {
         let rig = self.draw.doc.rig.clone();
         let painting = self.rigs.mode == Mode::Weight;
         let mut pose = if painting { rig.pose(&Values::default()) } else { rig.pose(&self.rigs.values) };
-        // shapes keyed by hand on the timeline (Form animation) are on in the Animate tab
+
         if (self.tab == Tab::Animate || self.rigs.animate) && !rig.anim.forms.is_empty() {
             for (id, form) in rig.anim.form_at(self.rigs.anim.frame) {
                 rig.apply_form(&mut pose, id, &form);
             }
         }
-        // a Warp being edited shows the shape being dragged
+
         self.rigs.put_edit(&rig, &mut pose);
         self.rigs.put_vals(&mut pose);
         self.rigs.add_phys(&rig, &mut pose);
         let all = rig.deformed_all(&pose);
-        // what an expression shows or hides (Stream tab) is put over how the layers are
+
         let over = &self.rigs.expr_layers;
-        // a layer in a folder that is hidden is hidden, and a folder that is see-through makes what is in it see-through
+
         let layers = &self.draw.doc.layers;
         let folders = |l: &crate::doc::Layer| -> (bool, f32) {
             let (mut shown, mut op) = (true, 1.0f32);
@@ -564,13 +540,13 @@ impl SeviathApp {
             shown.then_some((l.id, op, l.blend))
         }).collect();
         let mut out = Vec::new();
-        // (place in `out`, how far forward an Order changer moves it)
+
         let mut shifts: Vec<(usize, f32)> = Vec::new();
         let skin = rig.skin.clone();
         let skin_tex = skin.as_ref().and_then(|_| self.skin_texture());
         let mut skin_done = false;
         for (id, op, blend) in ids {
-            // the layers of the skin are drawn as one picture, where the lowest of them is
+
             if let (Some(sk), Some(tex)) = (&skin, &skin_tex) {
                 if sk.layers.contains(&id) {
                     if !skin_done {
@@ -594,14 +570,14 @@ impl SeviathApp {
                     }
                 }
                 None => {
-                    // no mesh: stays where it is
+
                     let (x0, y0, x1, y1) = (tex.x0 as f32, tex.y0 as f32, (tex.x0 + tex.w as i32) as f32, (tex.y0 + tex.h as i32) as f32);
                     let v = vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
                     out.push((id, tex, v.clone(), v, vec![[0, 1, 2], [0, 2, 3]], op, blend));
                 }
             }
         }
-        // Order changers move parts forward or back in the stack
+
         if shifts.iter().any(|s| s.1.abs() > 1e-4) {
             let mut keys: Vec<f32> = (0..out.len()).map(|i| i as f32).collect();
             for (i, sh) in &shifts {
@@ -615,8 +591,6 @@ impl SeviathApp {
         out
     }
 
-    /// The character as it is now, as a picture of `size` pixels (fitted), with `paper` behind it (None: see-through). None when there is
-    /// nothing to draw.
     pub(super) fn rig_still(&mut self, size: (u32, u32), paper: Option<Color32>) -> Option<image::RgbaImage> {
         let (w, h) = (self.draw.doc.w as f32, self.draw.doc.h as f32);
         let scale = (size.0 as f32 / w).min(size.1 as f32 / h);
@@ -633,16 +607,14 @@ impl SeviathApp {
         Some(img)
     }
 
-    /// How many pixels long the picture of the rig is made: the quality of the settings, and finer (up to three times, and 4096) when the
-    /// page is zoomed in so that it shows bigger than that on the screen.
     fn rig_sharp_px(&self) -> f32 {
         let base = self.settings.preview_px();
-        // while a shape is being dragged the picture is made again every frame: keep it quick
+
         if self.rigs.warp_edit.is_some() {
             return base;
         }
         let want = self.rigs.view_px.clamp(base, (base * 3.0).min(4096.0).max(base));
-        // in steps of 256, so a little zoom does not make the picture again
+
         ((want / 256.0).ceil() * 256.0).clamp(base, (base * 3.0).min(4096.0).max(base))
     }
 
@@ -662,7 +634,7 @@ impl SeviathApp {
             key.extend([l.dir[0], l.dir[1], l.strength, l.ambient, l.rim, l.shine].map(|v| v.to_bits() as u64));
             key.extend(l.rim_color.map(|v| v as u64));
         }
-        // zoomed in, the picture is made finer (in steps), so it stays sharp
+
         key.push(self.rig_sharp_px().to_bits() as u64);
         let mut el: Vec<(u64, bool, u32)> = self.rigs.expr_layers.iter().map(|(k, (s, l))| (*k, *s, l.to_bits())).collect();
         el.sort();
@@ -711,7 +683,6 @@ impl SeviathApp {
         self.rigs.rendered = Some(key);
     }
 
-    /// Which map a layer is by its name: 0 normal, 1 emissive (or glow), 2 roughness, 3 occlusion. None: it is a picture layer.
     pub fn map_kind(name: &str) -> Option<usize> {
         let n = name.to_lowercase();
         if n.contains("normal") {
@@ -727,8 +698,6 @@ impl SeviathApp {
         }
     }
 
-    /// The lit view: the layers that are maps are drawn through the same moved meshes as the picture (each kind into a picture of its own), and the picture is lit
-    /// by them. The paper goes behind it afterwards.
     fn lit_pixels(&mut self, items: &[(LayerId, Arc<LayerTex>, Vec<[f32; 2]>, Vec<[f32; 2]>, Vec<[u32; 3]>, f32, crate::doc::Blend)], w: usize, h: usize, scale: f32, paper: Color32) -> Vec<Color32> {
         let kind_of = |id: LayerId| self.draw.doc.layers.iter().find(|l| l.id == id).and_then(|l| Self::map_kind(&l.name));
         let kinds: Vec<Option<usize>> = items.iter().map(|i| kind_of(i.0)).collect();
@@ -742,7 +711,7 @@ impl SeviathApp {
             if part.is_empty() {
                 continue;
             }
-            // a map covers the page: where it is clear it is flat (a normal map), black or white as the kind says
+
             let flat = match k {
                 0 => Color32::from_rgb(128, 128, 255),
                 1 => Color32::BLACK,
@@ -758,7 +727,7 @@ impl SeviathApp {
             }
         }
         let lit = rig::lit::light(&albedo, &maps, w, h, &self.rigs.lighting);
-        // premultiplied over the paper
+
         lit.iter()
             .map(|c| {
                 let k = 255 - c.a() as u32;
@@ -768,7 +737,6 @@ impl SeviathApp {
             .collect()
     }
 
-    /// (flat, lit) pictures of `px` pixels across, for the tests.
     #[cfg(test)]
     pub fn test_lit_pair(&mut self, px: usize) -> (Vec<Color32>, Vec<Color32>) {
         let scale = px as f32 / self.draw.doc.w.max(self.draw.doc.h) as f32;
@@ -777,7 +745,7 @@ impl SeviathApp {
         let paper = Color32::from_rgb(244, 242, 236);
         (self.draw_items(&items, w, h, scale, Some(paper)), self.lit_pixels(&items, w, h, scale, paper))
     }
-    /// Mesh groups: one part carries other parts along as it bends.
+
     pub(super) fn rig_group_section(&mut self, ui: &mut Ui, now: f64) {
         let rig = self.draw.doc.rig.clone();
         let layer_names: Vec<(LayerId, String)> = self.draw.doc.layers.iter().map(|l| (l.id, l.name.clone())).collect();
@@ -833,7 +801,6 @@ impl SeviathApp {
         });
     }
 
-    /// The lit view's switch and light.
     pub(super) fn rig_lit_section(&mut self, ui: &mut Ui) {
         egui::CollapsingHeader::new(RichText::new("Lit view").size(13.0)).id_salt("rig_lit").show(ui, |ui| {
             ui.checkbox(&mut self.rigs.lit_on, "Lit view").help("Shows the picture lit by the light below instead of flat. Nothing in the layers is changed.");
@@ -875,7 +842,6 @@ impl SeviathApp {
         }
     }
 
-    /// The bounds of the selected layers' paint: (x0, y0, x1, y1).
     pub(super) fn selection_box(&self) -> Option<[f32; 4]> {
         let d = &self.draw.doc;
         let mut b: Option<[f32; 4]> = None;
@@ -891,7 +857,6 @@ impl SeviathApp {
         b
     }
 
-    /// One mesh over the given layers (kept bones and weights stay when the mesh is made again).
     fn make_skin(&mut self, ids: Vec<LayerId>, now: f64) {
         let d = &self.draw.doc;
         let Some(img) = skin_composite(d, &ids) else {
@@ -919,7 +884,6 @@ impl SeviathApp {
         self.rigs.message = Some(format!("One mesh with {nt} triangles over {} layers.", ids.len()));
     }
 
-    /// A new changer of this kind around the picked parts (they go inside it).
     fn new_changer_kind(&mut self, word: &str, kind: Kind, now: f64) {
         let sel = self.rigs.selected.clone();
         let n = self.draw.doc.rig.changers.len() + 1;
@@ -937,7 +901,6 @@ impl SeviathApp {
         self.rigs.vals_live = false;
     }
 
-    /// The path drawn on the picture goes on the picked Path changer, or on a new one around the picked parts.
     fn add_path_from_stroke(&mut self, stroke: Vec<[f32; 2]>, now: f64) {
         let Some(spot) = rig::changers::path_from_stroke(&stroke, self.rigs.path_points, self.rigs.path_width) else {
             self.rigs.message = Some("Drag a little longer to draw a path.".into());
@@ -956,7 +919,7 @@ impl SeviathApp {
                     self.rigs.message = Some("Pick the parts first (on the left, or click them on the picture): the path moves them.".into());
                     return;
                 }
-                // a part without a mesh gets one
+
                 let lacking: Vec<LayerId> = sel.iter().copied().filter(|id| self.draw.doc.rig.mesh_of(*id).is_none()).collect();
                 if !lacking.is_empty() {
                     self.make_meshes(lacking, now);
@@ -1065,7 +1028,7 @@ impl SeviathApp {
                 self.rigs.sel_param2 = None;
             }
         }
-        // playing a recorded clip
+
         if let Some((ci, t0)) = self.rigs.playing {
             let now = ctx.input(|i| i.time);
             let frame = self.draw.doc.rig.clips.get(ci).and_then(|c| c.frame_at((now - t0) as f32)).cloned();
@@ -1077,7 +1040,7 @@ impl SeviathApp {
                 None => self.rigs.playing = None,
             }
         }
-        // recording the sliders while you pose
+
         if let Some((t0, last, frames)) = self.rigs.recording.as_mut() {
             let now = ctx.input(|i| i.time);
             if now - *last >= 1.0 / RECORD_FPS as f64 {
@@ -1089,7 +1052,7 @@ impl SeviathApp {
             ctx.request_repaint();
         }
         if self.rigs.play {
-            // every slider swings between its ends, each at its own pace
+
             let t = ctx.input(|i| i.time) as f32;
             let params: Vec<(Id, f32, f32, f32)> = self.draw.doc.rig.params.iter().map(|p| (p.id, p.min, p.max, p.default)).collect();
             for (i, (id, lo, hi, def)) in params.iter().enumerate() {
@@ -1102,7 +1065,6 @@ impl SeviathApp {
         self.rig_render(&ctx);
         let mut picked: Option<(LayerId, bool, bool)> = None;
 
-        // the tools of rigging by hand along the top, the parts and the parameters on the left, the automatic rig on the right
         egui::Panel::top("rig_toolbar").frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::same(8))).show(ui, |ui| self.rig_toolbar(ui, false, false));
         self.rig_tool_panel(ui, "rig_strip");
         egui::Panel::left("rig_layers").default_size(270.0).size_range(210.0..=440.0).resizable(true).frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::same(10))).show(ui, |ui| {
@@ -1125,7 +1087,6 @@ impl SeviathApp {
         }
     }
 
-    /// Show or hide one layer.
     pub(super) fn toggle_layer_visible(&mut self, id: LayerId) {
         if let Some(l) = self.draw.doc.layers.iter_mut().find(|l| l.id == id) {
             l.visible = !l.visible;
@@ -1138,7 +1099,6 @@ impl SeviathApp {
         self.toggle_layer_visible(id);
     }
 
-    /// Show everything, or only the picked parts.
     pub(super) fn rig_visibility_buttons(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             if ui.button("Show all").help("Every layer is shown again").clicked() {
@@ -1157,7 +1117,6 @@ impl SeviathApp {
         });
     }
 
-    /// The right side: the look at the rig, quality, pose and views.
     fn rig_side(&mut self, ui: &mut Ui, now: f64) {
         ui.checkbox(&mut self.rigs.hq, "Sharp curves").help("Adds triangles where a part bends, so the picture stays sharp. Turn it off if the picture is slow to move.");
         self.rig_check_section(ui, now);
@@ -1166,7 +1125,6 @@ impl SeviathApp {
         self.rig_views_section(ui, now);
     }
 
-    /// Views: front, three quarters, side, back. Layers are put in views and one slider shows one at a time.
     fn rig_views_section(&mut self, ui: &mut Ui, now: f64) {
         egui::CollapsingHeader::new(RichText::new("Views").size(14.0).strong()).default_open(false).show(ui, |ui| self.rig_views_body(ui, now));
     }
@@ -1198,7 +1156,7 @@ impl SeviathApp {
         if let Some(i) = remove {
             names.remove(i);
         }
-        // the picked layers go in a view
+
         let picked: Vec<u64> = self.rigs.selected.clone();
         if !names.is_empty() {
             if picked.is_empty() {
@@ -1223,7 +1181,7 @@ impl SeviathApp {
             self.rig_edit("Views", now, |r| {
                 r.views.names = names.clone();
                 r.views.crossfade = crossfade;
-                // a view that was taken away takes its layers out, and the later ones move up
+
                 if let Some(i) = remove {
                     r.views.assign.retain(|(_, x)| *x != i);
                     for (_, x) in r.views.assign.iter_mut() {
@@ -1263,13 +1221,10 @@ impl SeviathApp {
         }
     }
 
-    /// The checks of a rig that is made by hand: a test motion that moves every slider by itself, and the joints of a skeleton.
-    /// The mesh the Points tool works on: the one of the first picked part.
     pub(super) fn points_mesh(&self) -> Option<usize> {
         self.draw.doc.rig.meshes.iter().position(|m| self.rigs.selected.contains(&m.layer))
     }
 
-    /// Something done to the points of the mesh in one undo step. `f` gets the mesh and the picked points; the picked points are let go after (numbers change).
     pub(super) fn points_edit(&mut self, label: &str, now: f64, f: impl FnOnce(&mut ArtMesh, &[usize]) -> String) {
         let Some(mi) = self.points_mesh() else {
             self.rigs.message = Some("Pick a part that has a mesh first.".into());
@@ -1284,7 +1239,6 @@ impl SeviathApp {
         }
     }
 
-    /// The picture while the Points tool is on: the points are drawn, a click or a box picks them, a drag moves the picked ones.
     #[allow(clippy::too_many_arguments)]
     fn points_input(&mut self, ui: &mut Ui, resp: &egui::Response, p: &egui::Painter, to_screen: &dyn Fn([f32; 2]) -> Pos2, to_page: &dyn Fn(Pos2) -> [f32; 2], sc: f32, now: f64) {
         use rig::meshtools as mt;
@@ -1298,7 +1252,7 @@ impl SeviathApp {
         let (axis, shift) = (self.rigs.mirror_axis, ui.input(|i| i.modifiers.shift));
         self.rigs.pt_sel.retain(|i| *i < mesh.verts.len());
         let d = self.rigs.pt_drag.unwrap_or([0.0, 0.0]);
-        // where each point is drawn: the picked ones are moved by the drag, and their mirror partners the other way
+
         let mut at = mesh.verts.clone();
         if self.rigs.pt_drag.is_some() {
             for i in self.rigs.pt_sel.clone() {
@@ -1410,7 +1364,6 @@ impl SeviathApp {
         }
     }
 
-    /// The Points tool window.
     pub(super) fn rig_points_body(&mut self, ui: &mut Ui, now: f64) {
         use rig::meshtools as mt;
         let n = self.points_mesh().map(|m| self.draw.doc.rig.meshes[m].verts.len());
@@ -1506,7 +1459,6 @@ impl SeviathApp {
         }
     }
 
-    /// The click zones: boxes or ovals that take clicks in the program that shows the model, each can start an expression.
     pub(super) fn rig_hit_section(&mut self, ui: &mut Ui, now: f64) {
         let rig = self.draw.doc.rig.clone();
         egui::CollapsingHeader::new(RichText::new(format!("Click zones ({})", rig.hit_areas.len())).size(13.0)).id_salt("hit_areas").show(ui, |ui| {
@@ -1602,9 +1554,6 @@ impl SeviathApp {
         });
     }
 
-    /// The memory the model needs when it is shown (the paint of every part, four bytes a pixel, and the points of the meshes), and a place for text that
-    /// the program that shows the model can read.
-    /// Anchors: temporary points on the picture (never put in an exported model) to measure from or to put a pivot on.
     pub(super) fn rig_anchor_section(&mut self, ui: &mut Ui, now: f64) {
         let rig = self.draw.doc.rig.clone();
         egui::CollapsingHeader::new(RichText::new(format!("Anchors ({})", rig.anchors.len())).size(13.0)).id_salt("rig_anchors").show(ui, |ui| {
@@ -1668,13 +1617,13 @@ impl SeviathApp {
                 }
             }
             let points: usize = rig.meshes.iter().map(|m| m.verts.len()).sum();
-            // a mesh keeps its points and, while the model moves, the points as they are now: two numbers of two floats
+
             let mesh_bytes = points as u64 * 16;
             ui.label(RichText::new(format!("Paint of the parts: {:.1} MB. Meshes: {points} points ({:.2} MB).", bytes as f64 / 1.0e6, mesh_bytes as f64 / 1.0e6)).size(12.0));
             if let Some((b, name)) = biggest {
                 ui.label(RichText::new(format!("The biggest part is {name} ({:.1} MB).", b as f64 / 1.0e6)).size(11.5).color(TEXT_DIM));
             }
-            // stray bits of paint left over from cutting a picture: found by size, shown, rubbed out
+
             ui.horizontal_wrapped(|ui| {
                 if self.rigs.speck_px == 0 {
                     self.rigs.speck_px = 6;
@@ -1777,7 +1726,6 @@ impl SeviathApp {
         }
     }
 
-    /// The rotation gizmo's panel: numbers, snapping, spin to the side, poses and recordings.
     fn rig_pose_section(&mut self, ui: &mut Ui, now: f64) {
         use rig::gizmo::{Axis, SPIN};
         section_title(ui, "Pose");
@@ -1843,7 +1791,6 @@ impl SeviathApp {
         self.rigs.warnings = rig::check::check_at(&d.rig, &d.layers, d.w, &self.rigs.values);
     }
 
-    /// Key this pose (K): keep the sliders as a pose you can come back to.
     pub(super) fn rig_key_pose(&mut self, now: f64) {
         let rig = self.draw.doc.rig.clone();
         let kept = rig.values_to_keep(&self.rigs.values);
@@ -1947,7 +1894,6 @@ impl SeviathApp {
         }
     }
 
-    /// The quality checker: moves every slider to its ends and lists what goes wrong, with Fix buttons.
     fn rig_quality_section(&mut self, ui: &mut Ui, now: f64) {
         section_title(ui, "Quality check");
         ui.horizontal(|ui| {
@@ -2055,7 +2001,7 @@ impl SeviathApp {
         let (layers, w, h, o) = (self.draw.doc.layers.clone(), self.draw.doc.w, self.draw.doc.h, self.rigs.face_opts);
         let mut result: Option<Result<rig::autorig::Report, String>> = None;
         self.rig_edit("Rig the face", now, |r| {
-            // a failed run must change nothing
+
             let mut tmp = r.clone();
             let res = rig::autorig::rig_face(&mut tmp, &layers, w, h, &o);
             if res.is_ok() {
@@ -2074,7 +2020,6 @@ impl SeviathApp {
         });
     }
 
-    /// Tag the picked parts (or every layer) by their names, then rig the face.
     #[cfg(test)]
     fn this_is_a_face(&mut self, now: f64) {
         let ids: Vec<LayerId> = if self.rigs.selected.is_empty() { self.draw.doc.layers.iter().map(|l| l.id).collect() } else { self.rigs.selected.clone() };
@@ -2099,7 +2044,6 @@ impl SeviathApp {
         self.rig_the_face(0.0);
     }
 
-    /// Meshes: a layer cut into triangles, so it can bend (the Meshes tool of the top bar).
     pub(super) fn rig_mesh_body(&mut self, ui: &mut Ui, now: f64) {
         let sel = self.rigs.selected.clone();
         ui.label(RichText::new("A mesh cuts a layer into triangles, so it can bend.").size(11.5).color(TEXT_DIM));
@@ -2130,7 +2074,6 @@ impl SeviathApp {
         ui.label(RichText::new(format!("{nm} meshes, {nt} triangles. Parts without a mesh stay where they are.")).size(11.5).color(TEXT_DIM));
     }
 
-    /// The uncut skin, its bones and weights (the Skin and bones tool).
     pub(super) fn rig_skin_body(&mut self, ui: &mut Ui, now: f64) {
         let sel = self.rigs.selected.clone();
         ui.horizontal(|ui| {
@@ -2221,7 +2164,6 @@ impl SeviathApp {
         }
     }
 
-    /// The changers there are: pick one, put it inside another, delete it, copy it to the other side (the Changers tool).
     pub(super) fn rig_changers_body(&mut self, ui: &mut Ui, now: f64) {
         let sel = self.rigs.selected.clone();
         let changers: Vec<(Id, String, bool, Option<Id>)> = self.draw.doc.rig.changers.iter().map(|c| (c.id, c.name.clone(), matches!(c.kind, Kind::Rotation { .. }), c.parent)).collect();
@@ -2235,7 +2177,7 @@ impl SeviathApp {
                     self.rigs.sel_changer = Some(*id);
                     self.rigs.warp_edit = None;
                 }
-                // drag a changer onto another one to put it inside
+
                 chip.dnd_set_drag_payload(*id);
                 if let Some(dragged) = chip.dnd_release_payload::<Id>() {
                     if *dragged != *id {
@@ -2276,7 +2218,7 @@ impl SeviathApp {
             });
         }
         if let Some((id, p)) = set_parent {
-            // a changer can't go inside itself or inside one of its own children
+
             let rig = self.draw.doc.rig.clone();
             let mut cur = p;
             let mut loops = false;
@@ -2310,7 +2252,7 @@ impl SeviathApp {
             });
             self.rigs.sel_changer = None;
         }
-        // move parts into the selected changer
+
         if let Some(cid) = self.rigs.sel_changer {
             self.rig_warp_grid_ui(ui, now, cid);
             ui.horizontal_wrapped(|ui| {
@@ -2326,7 +2268,7 @@ impl SeviathApp {
                     }
                 }
             });
-            // linked rigging: tick the other changers first, then rig this one: they get every step as it is done
+
             egui::CollapsingHeader::new(RichText::new("Rig other parts at the same time").size(12.0)).id_salt("link_changers").show(ui, |ui| {
                 for (oid, oname, ..) in changers.iter().filter(|c| c.0 != cid) {
                     let mut on = self.rigs.link_targets.contains(oid);
@@ -2351,7 +2293,7 @@ impl SeviathApp {
                 if widgets::chip(ui, if self.rigs.link_live { "Rigging them together" } else { "Rig them together" }, self.rigs.link_live).help("While this is on, everything you do to the picked changer is done to the ticked ones too.").clicked() {
                     self.rigs.link_live = !self.rigs.link_live;
                     if self.rigs.link_live && !self.rigs.link_targets.is_empty() {
-                        // start from the same: they get what this one has now
+
                         let (targets, mirrored) = (self.rigs.link_targets.clone(), self.rigs.link_mirrored.clone());
                         self.rig_edit("Link changers", now, |r| {
                             link_copy(r, cid, &targets, &mirrored);
@@ -2388,7 +2330,6 @@ impl SeviathApp {
         }
     }
 
-    /// Glue between two parts (the Glue tool).
     pub(super) fn rig_glue_body(&mut self, ui: &mut Ui, now: f64) {
         let sel = self.rigs.selected.clone();
         ui.label(RichText::new("Keeps the seam of two parts closed when they move differently.").size(11.5).color(TEXT_DIM));
@@ -2438,7 +2379,6 @@ impl SeviathApp {
         }
     }
 
-    /// All the sliders (parameters) of the rig, then the joined squares: always on the left of the Rig, Physics and Animate tabs.
     pub(super) fn rig_params_body(&mut self, ui: &mut Ui, now: f64) {
         egui::CollapsingHeader::new(RichText::new("Joined sliders").size(13.0).strong()).id_salt("params_pads").default_open(true).show(ui, |ui| self.rig_pads_body(ui, now));
         self.rig_sliders_list(ui, now);
@@ -2446,7 +2386,7 @@ impl SeviathApp {
 
     fn rig_pads_body(&mut self, ui: &mut Ui, now: f64) {
         let rig = self.draw.doc.rig.clone();
-        // ---- pads: two sliders joined into one square ----
+
         ui.label(RichText::new("Drag inside a square to move two sliders at once.").size(11.5).color(TEXT_DIM)).help("Orange line: the first slider. Blue line: the second. The dots are where the two lines cross (green: the original drawing, yellow: a saved shape, grey: nothing saved yet, red: where you are).");
         let mut split: Option<usize> = None;
         self.rigs.pad_areas.clear();
@@ -2485,7 +2425,7 @@ impl SeviathApp {
                 }
             });
         }
-        // join two sliders by hand
+
         let names: Vec<(Id, String)> = rig.params.iter().map(|p| (p.id, p.name.clone())).collect();
         if names.len() >= 2 {
             ui.horizontal_wrapped(|ui| {
@@ -2523,7 +2463,7 @@ impl SeviathApp {
 
     fn rig_sliders_list(&mut self, ui: &mut Ui, now: f64) {
         let rig = self.draw.doc.rig.clone();
-        // ---- sliders ----
+
         section_title(ui, "Sliders");
         ui.label(RichText::new("The circles are key points.").size(11.5).color(TEXT_DIM)).help("Green: the original drawing. Yellow: a shape is saved there. Grey: nothing saved yet. The red dot is where the slider is.");
         ui.horizontal_wrapped(|ui| {
@@ -2541,7 +2481,7 @@ impl SeviathApp {
         if ui.button("Add all the standard sliders").help("The usual sliders (angles, eyes, brows, mouth, body, hair), so none is missing: the ones that are not made yet are listed grey under each group").clicked() {
             self.rig_edit("Standard sliders", now, |r| add_standard_params(r, &(0..STANDARD_PARAMS.len()).collect::<Vec<_>>()));
         }
-        // find sliders: by words in the name (in any language they have), only the ones with keys, or only the ones nothing moves yet
+
         ui.horizontal_wrapped(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.rigs.slider_find).hint_text("Find a slider").desired_width(120.0));
             for (k, label, tip) in [(0u8, "All", "Every slider"), (1, "With keys", "Only the sliders that move something"), (2, "Unmapped", "Only the sliders that nothing moves yet")] {
@@ -2615,7 +2555,7 @@ impl SeviathApp {
                         }
                     });
                     if on {
-                        // the names of the picked slider in other languages (the code stays what it is)
+
                         let mut names = rig.param(*id).map(|p| p.names.clone()).unwrap_or_default();
                         let before = names.clone();
                         let mut drop: Option<usize> = None;
@@ -2673,7 +2613,6 @@ impl SeviathApp {
         }
     }
 
-    /// How the picked slider moves the picked changer: key points and shapes (the Shapes tool).
     pub(super) fn rig_keyforms_body(&mut self, ui: &mut Ui, now: f64) {
         if let Some(cid) = self.rigs.sel_changer {
             self.rig_warp_grid_ui(ui, now, cid);
@@ -2690,7 +2629,6 @@ impl SeviathApp {
         }
     }
 
-    /// The key points of the picked slider, in words: how many there are and which one is the original drawing.
     fn rig_key_points(&mut self, ui: &mut Ui, now: f64, pid: Id) {
         let rig = self.draw.doc.rig.clone();
         let Some(p) = rig.param(pid).cloned() else { return };
@@ -2725,7 +2663,6 @@ impl SeviathApp {
         }
     }
 
-    /// The grid of the picked Warp changer: more or fewer points across and down (the shapes saved for it are taken over).
     pub(super) fn rig_warp_grid_ui(&mut self, ui: &mut Ui, now: f64, cid: Id) {
         let Some(Kind::Warp { cols, rows, .. }) = self.draw.doc.rig.changer(cid).map(|c| c.kind.clone()) else { return };
         let (mut nc, mut nr) = (cols, rows);
@@ -2755,12 +2692,10 @@ impl SeviathApp {
         }
     }
 
-    /// The skin of the document, to change (a step is added to the history by the caller).
     fn skin_mut(&mut self) -> Option<&mut rig::skin::Skin> {
         Arc::make_mut(&mut self.draw.doc.rig).skin.as_mut()
     }
 
-    /// Manual weights: the weight brush, lasso, mirror, normalize and weights from tags.
     fn rig_weight_tools(&mut self, ui: &mut Ui, now: f64, picked: Option<Id>, bones: &[(Id, String)]) {
         section_title(ui, "Paint the weights yourself");
         let on = self.rigs.mode == Mode::Weight;
@@ -2847,7 +2782,7 @@ impl SeviathApp {
                 self.rigs.weight_gen += 1;
             }
         });
-        // mirror left to right
+
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Mirror onto").size(12.0).color(TEXT_DIM));
             let target = self.rigs.mirror_to.filter(|t| bones.iter().any(|b| b.0 == *t) && Some(*t) != picked);
@@ -2872,7 +2807,7 @@ impl SeviathApp {
                 }
             }
         });
-        // from tags
+
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("From a tag").size(12.0).color(TEXT_DIM));
             let tags: Vec<parts::Part> = parts::Part::ALL.iter().copied().filter(|p| self.draw.doc.layers.iter().any(|l| l.part == Some(*p))).collect();
@@ -2898,7 +2833,6 @@ impl SeviathApp {
         });
     }
 
-    /// Where the layers with a tag have paint, as a picture the size of the weight grid.
     fn tag_mask(&self, tag: parts::Part) -> Vec<u8> {
         let Some(sk) = self.draw.doc.rig.skin.as_ref() else { return Vec::new() };
         let mut mask = vec![0u8; (sk.gw * sk.gh) as usize];
@@ -2915,7 +2849,6 @@ impl SeviathApp {
         mask
     }
 
-    /// Turning the whole shape being edited, and (for curves) the picture at every point.
     fn rig_turn_tools(&mut self, ui: &mut Ui, cid: Id) {
         if !self.rigs.warp_edit.as_ref().is_some_and(|w| w.0 == cid) {
             return;
@@ -2958,7 +2891,6 @@ impl SeviathApp {
         }
     }
 
-    /// Adding, removing and giving physics to the curves of a Path changer, and the pins of a Pin changer.
     fn rig_path_pin_tools(&mut self, ui: &mut Ui, now: f64, cid: Id) {
         let rig = self.draw.doc.rig.clone();
         match rig.changer(cid).map(|c| c.kind.clone()) {
@@ -3043,7 +2975,6 @@ impl SeviathApp {
         }
     }
 
-    /// The sliders the shape being made depends on: the picked one, the one it is joined with, and a third.
     fn shape_sliders(&self, rig: &Rig, pid: Id) -> Vec<Id> {
         let mut v = vec![pid];
         if let Some(q) = self.rigs.sel_param2.filter(|q| *q != pid && rig.param(*q).is_some()) {
@@ -3060,7 +2991,7 @@ impl SeviathApp {
         let (Some(c), Some(p)) = (rig.changer(cid).cloned(), rig.param(pid).cloned()) else { return };
         let second = self.rigs.sel_param2.filter(|q| *q != pid).and_then(|q| rig.param(q).cloned());
         section_title(ui, &format!("{} and {}{}", c.name, p.name, second.as_ref().map(|q| format!(" and {}", q.name)).unwrap_or_default()));
-        // a second slider makes the shape depend on both (a grid, like head left-right by up-down)
+
         ui.horizontal(|ui| {
             ui.label(RichText::new("With a second slider").size(12.0).color(TEXT_DIM));
             egui::ComboBox::from_id_salt("second_param").selected_text(second.as_ref().map(|q| q.name.clone()).unwrap_or_else(|| "none".into())).show_ui(ui, |ui| {
@@ -3074,7 +3005,7 @@ impl SeviathApp {
                 }
             });
         });
-        // a third slider: the shape depends on three (the head turn, the head up, and the mouth open)
+
         if second.is_some() {
             let third = self.rigs.sel_param3.filter(|r| *r != pid && Some(*r) != second.as_ref().map(|s| s.id)).and_then(|r| rig.param(r).cloned());
             ui.horizontal(|ui| {
@@ -3094,7 +3025,7 @@ impl SeviathApp {
         let sliders = self.shape_sliders(&rig, pid);
         let values: Vec<f32> = sliders.iter().map(|s| rig.value(&self.rigs.values, *s)).collect();
         let (value, pid2, value2) = (values[0], sliders.get(1).copied(), values.get(1).copied());
-        // saving a shape at the current slider value(s)
+
         let save = |this: &mut Self, label: &str, form: Form| {
             let (sliders, values) = (sliders.clone(), values.clone());
             this.rig_edit(label, now, |r| match sliders.len() {
@@ -3262,7 +3193,7 @@ impl SeviathApp {
                 let ks = keys_for.clone();
                 self.rig_edit("Remove keyforms", now, |r| r.bindings.retain(|x| !(x.changer == cid && x.params == ks)));
             }
-            // rigged on the wrong slider, or on the wrong part (mirrored onto the same slider, and the other eye has its own)
+
             egui::CollapsingHeader::new(RichText::new("Change the slider or the part").size(12.0)).id_salt("retarget_keyforms").show(ui, |ui| {
                 for (at, q) in keys_for.iter().enumerate() {
                     ui.horizontal(|ui| {
@@ -3308,8 +3239,6 @@ impl SeviathApp {
         }
     }
 
-    /// Start editing the shape of a changer at the slider value(s) now: only the picked slider (and the one it is joined with) is on, so the
-    /// shape that is saved is just its own. `auto`: it began with a drag on a point, and is saved when the pointer is let go.
     pub(super) fn begin_shape_edit(&mut self, cid: Id, auto: bool) {
         let rig = self.draw.doc.rig.clone();
         let Some(c) = rig.changer(cid).cloned() else { return };
@@ -3318,7 +3247,7 @@ impl SeviathApp {
             self.rigs.message = Some(format!("{} is locked: untick Lock in the Changers tool to edit it.", c.name));
             return;
         }
-                // show only this slider (and the ones it is joined with), so the saved shape is just its own
+
                 let mut only = Values::default();
                 for id in self.shape_sliders(&rig, pid) {
                     only.set(id, rig.value(&self.rigs.values, id));
@@ -3345,7 +3274,6 @@ impl SeviathApp {
         self.rigs.auto_edit = auto;
     }
 
-    /// Save the shape that is being edited at the slider value(s) now (the same as the button Save the shape at this value).
     pub(super) fn commit_shape_edit(&mut self, now: f64) {
         let rig = self.draw.doc.rig.clone();
         let Some((cid, off)) = self.rigs.warp_edit.take() else { return };
@@ -3373,7 +3301,6 @@ impl SeviathApp {
         self.rigs.auto_edit = false;
     }
 
-    /// The brush pushes the points of a changer that are under it (page pixels): the nearer the middle of the brush, the more they follow.
     fn brush_push(&mut self, rig: &Rig, cid: Id, at: [f32; 2], delta: [f32; 2]) {
         let mode = self.rigs.brush_mode;
         let (r, strength) = (self.rigs.brush_r.max(1.0), self.rigs.brush_s.clamp(0.0, 1.0));
@@ -3409,7 +3336,7 @@ impl SeviathApp {
         let (dw, dh) = (self.draw.doc.w as f32, self.draw.doc.h as f32);
         let fit = ((rect.width() - 24.0) / dw).min((rect.height() - 24.0) / dh).max(0.01);
         let sc = fit * self.rigs.zoom.max(0.1);
-        // how long the page shows on the screen, in real pixels: the picture is made as fine as that (see rig_sharp_px)
+
         self.rigs.view_px = dw.max(dh) * sc * ui.ctx().pixels_per_point();
         let page = Rect::from_center_size(rect.center() + self.rigs.pan, vec2(dw * sc, dh * sc));
         if resp.hovered() {
@@ -3440,11 +3367,11 @@ impl SeviathApp {
         self.rigs.put_vals(&mut pose);
         self.rigs.add_phys(&rig, &mut pose);
         let all = rig.deformed_all(&pose);
-        // the points of the mesh of the picked part
+
         if self.rigs.mode == Mode::Points {
             self.points_input(ui, &resp, &p, &to_screen, &to_page, sc, now);
         }
-        // the outline of every layer's paint, to find leftovers that are forgotten and see-through
+
         if self.rigs.show_bounds {
             for l in self.draw.doc.layers.iter().filter(|l| parts::is_part_layer(l)) {
                 if let Some((x0, y0, x1, y1)) = crate::files::layer_bounds(l, self.draw.doc.w, self.draw.doc.h).map(|b| (b.0 as f32, b.1 as f32, b.2 as f32, b.3 as f32)) {
@@ -3457,7 +3384,7 @@ impl SeviathApp {
                 }
             }
         }
-        // the chains of the physics, the way they swing now, with arrows for the speed; a weight can be grabbed and yanked
+
         if self.rigs.show_swing {
             let reach = 14.0 / sc;
             let press = ui.input(|i| i.pointer.press_origin()).map(to_page);
@@ -3470,7 +3397,7 @@ impl SeviathApp {
                 for (i, q) in pos.iter().enumerate() {
                     p.circle_filled(line[i], 4.0, Color32::from_rgb(255, 220, 120));
                     if let Some(v) = vel.get(i).filter(|v| v[0].hypot(v[1]) > 0.3) {
-                        // the arrow shows where the weight is going in the next few steps
+
                         let tip = to_screen([q[0] + v[0] * 6.0, q[1] + v[1] * 6.0]);
                         p.arrow(line[i], tip - line[i], Stroke::new(1.5, Color32::from_rgb(120, 220, 255)));
                     }
@@ -3492,7 +3419,7 @@ impl SeviathApp {
                 self.rigs.swing_grab = None;
             }
         }
-        // the stretch of the triangles: how much bigger or smaller than at rest each one is (blue as at rest, red much changed)
+
         if self.rigs.show_stress {
             for (mi, m) in rig.meshes.iter().enumerate() {
                 for t in &m.tris {
@@ -3506,7 +3433,7 @@ impl SeviathApp {
                 }
             }
         }
-        // the anchors: small crosses with their names
+
         for a in &rig.anchors {
             let c = to_screen(a.pos);
             let col = Color32::from_rgb(120, 255, 200);
@@ -3514,7 +3441,7 @@ impl SeviathApp {
             p.line_segment([c - vec2(0.0, 6.0), c + vec2(0.0, 6.0)], Stroke::new(1.5, col));
             p.text(c + vec2(8.0, -2.0), egui::Align2::LEFT_BOTTOM, &a.name, egui::FontId::proportional(10.5), col);
         }
-        // the click zones
+
         if self.rigs.hit_show || self.rigs.hit_test {
             for i in 0..rig.hit_areas.len() {
                 let outline: Vec<Pos2> = rig.hit_outline(&pose, i).into_iter().map(to_screen).collect();
@@ -3536,7 +3463,7 @@ impl SeviathApp {
                 });
             }
         }
-        // triangles of the picked parts
+
         if self.rigs.wire {
             for (mi, m) in rig.meshes.iter().enumerate() {
                 if !self.rigs.selected.contains(&m.layer) {
@@ -3552,7 +3479,7 @@ impl SeviathApp {
                 }
             }
         }
-        // the picked changer: a pivot or a grid with handles
+
         let mut grab = Grab::default();
         let can_pick_shape = self.rigs.sel_param.is_some();
         let mut set_turn: Option<(usize, f32)> = None;
@@ -3595,7 +3522,7 @@ impl SeviathApp {
                     for w in curve.windows(2) {
                         p.line_segment([w[0], w[1]], Stroke::new(2.0, Color32::from_rgb(255, 200, 60)));
                     }
-                    // the turn at every point
+
                     {
                         let turns: Vec<f32> = if editing { self.rigs.turn_edit.clone().unwrap_or_default() } else { pose.line_turns.get(&c.id).cloned().unwrap_or_default() };
                         let scr: Vec<Pos2> = moved.iter().map(|v| to_screen(rig.deform_point(&pose, c.parent, *v))).collect();
@@ -3607,7 +3534,7 @@ impl SeviathApp {
                             }
                         }
                     }
-                    // how far from the curve the picture follows it
+
                     if let Some(first) = curve.first() {
                         p.circle_stroke(*first, width * sc, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 200, 60, 80)));
                     }
@@ -3703,7 +3630,7 @@ impl SeviathApp {
                         made
                     }
                 };
-                // the shape is made at the far end of the slider (the end the slider has not been at yet)
+
                 let hi = self.draw.doc.rig.param(pid).map(|p| (p.min, p.max, p.default)).unwrap_or((0.0, 1.0, 0.0));
                 if (rig.value(&self.rigs.values, pid) - hi.2).abs() < 1e-4 {
                     self.rigs.values.set(pid, hi.1);
@@ -3736,7 +3663,7 @@ impl SeviathApp {
         }
         self.rigs.spots = std::mem::take(&mut grab.spots);
         let drag_handle = grab.drag;
-        // drag the picture itself: a warp shape begins to be edited by the drag when a slider is picked
+
         if self.rigs.warp_edit.is_none() && drag_handle.is_none() && !grab.start && can_pick_shape && self.rigs.mode == Mode::Look && self.rigs.gdrag.is_none() && resp.drag_started_by(egui::PointerButton::Primary) {
             let on_page = ui.input(|i| i.pointer.press_origin()).is_some_and(|q| page.contains(q));
             if let (true, Some(cid)) = (on_page, self.rigs.sel_changer.filter(|c| matches!(rig.changer(*c).map(|c| &c.kind), Some(Kind::Warp { .. })))) {
@@ -3767,7 +3694,7 @@ impl SeviathApp {
                 }
             }
         }
-        // a turning changer turns when the picture is dragged: its slider follows the pointer (a slider is made when there is none)
+
         if self.rigs.mode == Mode::Look && self.rigs.warp_edit.is_none() && drag_handle.is_none() && !grab.blocked && self.rigs.gdrag.is_none() {
             let turning = self.rigs.sel_changer.and_then(|id| rig.changer(id)).and_then(|c| if let Kind::Rotation { pivot } = &c.kind { Some((c.id, c.parent, *pivot, c.name.clone())) } else { None });
             if let Some((cid, parent, pivot, name)) = turning {
@@ -3811,7 +3738,7 @@ impl SeviathApp {
         if resp.drag_stopped() {
             self.rigs.rot_drag = None;
         }
-        // draw a path on the picture
+
         if self.rigs.mode == Mode::DrawPath {
             if resp.dragged_by(egui::PointerButton::Primary) {
                 if let Some(pos) = resp.interact_pointer_pos() {
@@ -3833,7 +3760,7 @@ impl SeviathApp {
                 self.add_path_from_stroke(stroke, now);
             }
         }
-        // the push brush: drag over the picture and the points of the picked changer under the brush follow
+
         if self.rigs.mode == Mode::Brush {
             let cid = self.rigs.sel_changer.filter(|c| matches!(rig.changer(*c).map(|c| &c.kind), Some(Kind::Warp { .. } | Kind::Line { .. } | Kind::Pins { .. } | Kind::Paths { .. } | Kind::Soft { .. })));
             if let (Some(hp), true) = (resp.hover_pos().or_else(|| resp.interact_pointer_pos()), resp.hovered() || resp.dragged()) {
@@ -3864,7 +3791,7 @@ impl SeviathApp {
                 }
             }
         }
-        // add a pin
+
         if self.rigs.mode == Mode::AddPin && resp.clicked_by(egui::PointerButton::Primary) {
             if let (Some(pos), Some(cid)) = (resp.interact_pointer_pos().filter(|q| page.contains(*q)), self.rigs.sel_changer) {
                 let pg = to_page(pos);
@@ -3874,11 +3801,11 @@ impl SeviathApp {
                 self.rigs.warp_edit = None;
             }
         }
-        // the turn rings
+
         if self.rigs.gizmo && self.rigs.mode == Mode::Look {
             self.gizmo_input(ui, &resp, &p, &to_screen, sc);
         }
-        // the joints of the skeleton, to be dragged: every bone end that sits in one place is one handle
+
         if self.rigs.joint_edit {
             let joints = rig::skin::joints(&rig);
             let mut drag: Option<([f32; 2], [f32; 2])> = None;
@@ -3916,7 +3843,7 @@ impl SeviathApp {
                 }
             }
         }
-        // the bones of the skin
+
         if let Some(sk) = &rig.skin {
             for b in &sk.bones {
                 let Some(c) = rig.changer(b.changer) else { continue };
@@ -3929,11 +3856,11 @@ impl SeviathApp {
                 p.circle_stroke(tail, 4.0, Stroke::new(2.0, col));
             }
         }
-        // paint the weights of the picked bone
+
         if self.rigs.mode == Mode::Weight {
             self.weight_input(ui, &resp, &p, &to_page, &to_screen, sc, now);
         }
-        // add a bone: drag from its head to its tail
+
         if self.rigs.mode == Mode::Bone {
             if resp.drag_started_by(egui::PointerButton::Primary) {
                 if let Some(pos) = ui.input(|i| i.pointer.press_origin()) {
@@ -3952,13 +3879,13 @@ impl SeviathApp {
                 }
             }
         }
-        // click: place the pivot, or pick the part under the pointer
+
         if resp.clicked_by(egui::PointerButton::Primary) && self.rigs.mode != Mode::AddPin && self.rigs.mode != Mode::Points {
             if let Some(pos) = resp.interact_pointer_pos().filter(|q| page.contains(*q)) {
                 let pg = to_page(pos);
                 if self.rigs.mode == Mode::Pivot {
                     if let Some(cid) = self.rigs.sel_changer.filter(|c| !self.draw.doc.rig.locked.contains(c)) {
-                        // the point on the rest picture that is under the pointer (undo the changer's own pose)
+
                         self.rig_edit("Move the pivot", now, |r| {
                             if let Some(c) = r.changers.iter_mut().find(|c| c.id == cid) {
                                 c.kind = Kind::Rotation { pivot: pg };
@@ -3989,7 +3916,6 @@ impl SeviathApp {
         });
     }
 
-    /// The three rings of the rotation gizmo: left-right, up-down and tilt. Drag a ring to move its slider.
     fn gizmo_input(&mut self, ui: &mut Ui, resp: &egui::Response, p: &egui::Painter, to_screen: &dyn Fn([f32; 2]) -> Pos2, sc: f32) {
         use rig::gizmo::Axis;
         let rig = self.draw.doc.rig.clone();
@@ -3998,7 +3924,7 @@ impl SeviathApp {
         let centre = to_screen(t.pivot);
         let r = 70.0f32.max(60.0 * sc * 4.0).min(140.0);
         self.rigs.gizmo_geom = Some((centre, r));
-        // the rings as outlines (an ellipse for the two turns, a circle for the tilt)
+
         let ring = |axis: Axis| -> Vec<Pos2> {
             (0..=48)
                 .map(|i| {
@@ -4052,7 +3978,6 @@ impl SeviathApp {
         }
     }
 
-    /// Painting weights with the mouse or pen on the picture.
     #[allow(clippy::too_many_arguments)]
     fn weight_input(&mut self, ui: &mut Ui, resp: &egui::Response, p: &egui::Painter, to_page: &dyn Fn(Pos2) -> [f32; 2], to_screen: &dyn Fn([f32; 2]) -> Pos2, sc: f32, now: f64) {
         let bone = self.rigs.sel_changer.and_then(|c| self.draw.doc.rig.skin.as_ref().and_then(|s| s.bone_index(c)));
@@ -4073,7 +3998,7 @@ impl SeviathApp {
                 let pg = to_page(pos);
                 match self.rigs.wtool {
                     WTool::Brush(brush) => {
-                        // dabs along the way, so a fast stroke has no gaps
+
                         let step = (radius * 0.25).max(2.0);
                         let from = self.rigs.last_dab.unwrap_or(pg);
                         let dist = (pg[0] - from[0]).hypot(pg[1] - from[1]);
@@ -4117,7 +4042,7 @@ impl SeviathApp {
                     self.rigs.weight_gen += 1;
                 }
             }
-            // the whole stroke is one step of the history
+
             if let Some(before) = self.rigs.weight_before.take() {
                 let after = self.draw.doc.snapshot();
                 if !self.draw.doc.same_as(&before) {
@@ -4134,7 +4059,6 @@ impl SeviathApp {
         }
     }
 
-    /// The weights of the picked bone as a blue-to-red haze over the picture.
     fn heat_overlay(&mut self, ctx: &egui::Context, p: &egui::Painter, page: Rect) {
         if !self.rigs.heat {
             return;
@@ -4149,11 +4073,11 @@ impl SeviathApp {
                 if w < 0.02 {
                     return Color32::TRANSPARENT;
                 }
-                // blue, green, yellow, red
+
                 let (r, g, b) = if w < 0.5 { (0.0, w * 2.0, 1.0 - w * 2.0) } else { ((w - 0.5) * 2.0, 1.0 - (w - 0.5) * 2.0, 0.0) };
                 Color32::from_rgba_unmultiplied((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8, 150)
             };
-            // only where the drawing is
+
             let px: Vec<Color32> = plane
                 .iter()
                 .enumerate()
@@ -4171,7 +4095,7 @@ impl SeviathApp {
             self.rigs.heat_tex = Some((key, t));
         }
         if let Some((_, t)) = &self.rigs.heat_tex {
-            // the grid covers the page in whole cells: draw only the part that is the page
+
             let (cw, ch) = (sk.gw as f32 * sk.cell as f32, sk.gh as f32 * sk.cell as f32);
             let (dw, dh) = (self.draw.doc.w as f32, self.draw.doc.h as f32);
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(dw / cw, dh / ch));
@@ -4179,7 +4103,6 @@ impl SeviathApp {
         }
     }
 
-    /// The topmost part under a page point (looking at where things are now).
     fn rig_pick(&mut self, pg: [f32; 2]) -> Option<LayerId> {
         let items = self.rig_items();
         for (id, tex, rest, now, tris, ..) in items.iter().rev() {
@@ -4206,23 +4129,20 @@ impl SeviathApp {
     }
 }
 
-/// "rotation", "warp", "line" or "soft".
-/// What the handles of the picked changer did this frame.
 #[derive(Default)]
 struct Grab {
-    /// A drag began on a handle.
+
     start: bool,
-    /// A drag began, but no slider is picked (the shape is saved at a slider value).
+
     blocked: bool,
-    /// The handle moved: which and by how much (page pixels).
+
     drag: Option<(usize, Vec2)>,
-    /// The pointer was let go.
+
     stop: bool,
-    /// Where the handles are on the screen (for the tests).
+
     spots: Vec<Pos2>,
 }
 
-/// One handle on the picture: it follows the pointer when it is dragged, and says so in `grab`.
 fn grab_handle(ui: &Ui, hr: Rect, id: egui::Id, idx: usize, sc: f32, can_edit: bool, grab: &mut Grab) {
     let r = ui.interact(hr, id, Sense::drag());
     grab.spots.push(hr.center());
@@ -4267,13 +4187,10 @@ fn kind_word(rig: &Rig, id: Id, is_rot: bool) -> &'static str {
     }
 }
 
-/// The given layers drawn together on a see-through page.
 fn skin_composite(d: &Document, ids: &[LayerId]) -> Option<image::RgbaImage> {
     rig::uncut::composite(d, ids)
 }
 
-/// A slider drawn like in Live2D and Inochi2D: circles at its key points, a red dot where it is now.
-/// Clicking near a key point snaps to it. Returns true when the value changed.
 fn key_slider(ui: &mut Ui, v: &mut f32, lo: f32, hi: f32, def: f32, keys: &[f32], set: &[f32], width: f32) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click_and_drag());
     let rail = Rect::from_min_max(pos2(rect.min.x + 8.0, rect.center().y - 2.0), pos2(rect.max.x - 8.0, rect.center().y + 2.0));
@@ -4281,7 +4198,7 @@ fn key_slider(ui: &mut Ui, v: &mut f32, lo: f32, hi: f32, def: f32, keys: &[f32]
     let x_of = |val: f32| rail.min.x + (val - lo) / span * rail.width();
     let p = ui.painter();
     p.rect_filled(rail, 2.0, LINE);
-    // the key points as circles: green = the original drawing, yellow = a shape is saved, grey = nothing saved yet
+
     for k in keys {
         let c = pos2(x_of(*k), rail.center().y);
         if (*k - def).abs() < 1e-4 {
@@ -4292,13 +4209,13 @@ fn key_slider(ui: &mut Ui, v: &mut f32, lo: f32, hi: f32, def: f32, keys: &[f32]
             p.circle_stroke(c, 4.5, Stroke::new(1.5, TEXT_DIM));
         }
     }
-    // where the slider is now: a red dot
+
     p.circle_filled(pos2(x_of(v.clamp(lo, hi)), rail.center().y), 4.0, Color32::from_rgb(235, 80, 90));
     let mut changed = false;
     if resp.dragged() || resp.clicked() {
         if let Some(pos) = resp.interact_pointer_pos() {
             let mut nv = (lo + (pos.x - rail.min.x) / rail.width().max(1.0) * span).clamp(lo, hi);
-            // near a key point: land exactly on it
+
             if let Some(k) = keys.iter().copied().find(|k| (x_of(*k) - pos.x).abs() < 7.0) {
                 nv = k;
             }
@@ -4318,12 +4235,10 @@ struct PadAxis<'a> {
     hi: f32,
     def: f32,
     keys: &'a [f32],
-    /// The key points that have a saved shape.
+
     set: &'a [f32],
 }
 
-/// Two sliders joined into one square. The first is the line along the bottom (orange), the second the line up the
-/// left side (blue); the dots are where their key points cross. Drag inside to move both.
 fn pad_widget(ui: &mut Ui, a: &PadAxis, b: &PadAxis, vx: &mut f32, vy: &mut f32) -> (bool, Rect) {
     let orange = Color32::from_rgb(235, 160, 70);
     let blue = Color32::from_rgb(90, 170, 255);
@@ -4331,12 +4246,12 @@ fn pad_widget(ui: &mut Ui, a: &PadAxis, b: &PadAxis, vx: &mut f32, vy: &mut f32)
     let area = Rect::from_min_max(pos2(rect.min.x + 26.0, rect.min.y + 6.0), pos2(rect.max.x - 76.0, rect.max.y - 30.0));
     let (spx, spy) = ((a.hi - a.lo).max(1e-6), (b.hi - b.lo).max(1e-6));
     let xo = |v: f32| area.min.x + (v - a.lo) / spx * area.width();
-    // the second slider goes up: its high end is at the top
+
     let yo = |v: f32| area.max.y - (v - b.lo) / spy * area.height();
     let p = ui.painter();
     p.rect_filled(area, 4.0, Color32::from_rgb(20, 28, 24));
     p.rect_stroke(area, 4.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-    // the lines of the key points, and the dots where they cross
+
     for k in a.keys {
         p.line_segment([pos2(xo(*k), area.min.y), pos2(xo(*k), area.max.y)], Stroke::new(1.0, orange.gamma_multiply(0.25)));
     }
@@ -4359,7 +4274,7 @@ fn pad_widget(ui: &mut Ui, a: &PadAxis, b: &PadAxis, vx: &mut f32, vy: &mut f32)
             dots.push((*kx, *ky, at));
         }
     }
-    // the two lines: along the bottom and up the left side, with their own key marks
+
     let bottom = area.max.y + 14.0;
     p.line_segment([pos2(area.min.x, bottom), pos2(area.max.x, bottom)], Stroke::new(3.0, orange));
     for k in a.keys {
@@ -4373,7 +4288,7 @@ fn pad_widget(ui: &mut Ui, a: &PadAxis, b: &PadAxis, vx: &mut f32, vy: &mut f32)
     p.text(pos2(area.center().x, bottom + 8.0), egui::Align2::CENTER_TOP, format!("{} (the orange line)", a.name), egui::FontId::proportional(11.0), orange);
     p.text(pos2(area.max.x + 8.0, area.min.y), egui::Align2::LEFT_TOP, b.name, egui::FontId::proportional(11.0), blue);
     p.text(pos2(area.max.x + 8.0, area.min.y + 14.0), egui::Align2::LEFT_TOP, "(the blue line)", egui::FontId::proportional(9.5), TEXT_DIM);
-    // where both sliders are now
+
     let now = pos2(xo((*vx).clamp(a.lo, a.hi)), yo((*vy).clamp(b.lo, b.hi)));
     p.line_segment([pos2(now.x, area.min.y), pos2(now.x, area.max.y)], Stroke::new(1.0, orange));
     p.line_segment([pos2(area.min.x, now.y), pos2(area.max.x, now.y)], Stroke::new(1.0, blue));
@@ -4383,7 +4298,7 @@ fn pad_widget(ui: &mut Ui, a: &PadAxis, b: &PadAxis, vx: &mut f32, vy: &mut f32)
         if let Some(pos) = resp.interact_pointer_pos() {
             let mut nx = (a.lo + (pos.x - area.min.x) / area.width().max(1.0) * spx).clamp(a.lo, a.hi);
             let mut ny = (b.lo + (area.max.y - pos.y) / area.height().max(1.0) * spy).clamp(b.lo, b.hi);
-            // near a crossing: land exactly on it
+
             if let Some((kx, ky, _)) = dots.iter().find(|(_, _, at)| (at.x - pos.x).hypot(at.y - pos.y) < 9.0) {
                 nx = *kx;
                 ny = *ky;
@@ -4398,8 +4313,6 @@ fn pad_widget(ui: &mut Ui, a: &PadAxis, b: &PadAxis, vx: &mut f32, vy: &mut f32)
     (changed, area)
 }
 
-/// The heading a slider is listed under (like the groups of the parameter palettes in Live2D and Inochi2D).
-/// The folders of the sliders, in the order and the colours of the Live2D parameter list.
 const SLIDER_GROUPS: [(&str, Color32); 9] = [
     ("Eyes open and close", Color32::from_rgb(240, 130, 130)),
     ("Angles", Color32::from_rgb(240, 180, 110)),
@@ -4412,7 +4325,6 @@ const SLIDER_GROUPS: [(&str, Color32); 9] = [
     ("Other", Color32::from_rgb(170, 170, 170)),
 ];
 
-/// The usual Live2D sliders: folder, name, lowest, highest, middle.
 const STANDARD_PARAMS: &[(&str, &str, f32, f32, f32)] = &[
     ("Eyes open and close", "Eye L Open", 0.0, 1.0, 1.0),
     ("Eyes open and close", "Eye R Open", 0.0, 1.0, 1.0),
@@ -4454,7 +4366,6 @@ const STANDARD_PARAMS: &[(&str, &str, f32, f32, f32)] = &[
     ("Arms and legs", "Hand R", -1.0, 1.0, 0.0),
 ];
 
-/// Names the automatic rig uses for what a standard slider also covers.
 fn standard_alias(name: &str) -> &'static [&'static str] {
     match name {
         "Eye L Open" | "Eye R Open" => &["Eyes open"],
@@ -4470,7 +4381,6 @@ fn has_standard(params: &[(Id, String, f32, f32, f32)], name: &str) -> bool {
     params.iter().any(|p| same(&p.1, name) || standard_alias(name).iter().any(|a| same(&p.1, a)))
 }
 
-/// Make the standard sliders with these numbers (the ones that already exist are left alone).
 fn add_standard_params(r: &mut Rig, which: &[usize]) {
     for &i in which {
         let sp = &STANDARD_PARAMS[i];
@@ -4485,7 +4395,6 @@ fn add_standard_params(r: &mut Rig, which: &[usize]) {
     }
 }
 
-/// Blue (no change) through green and yellow to red (the triangle is much bigger or smaller than at rest): 0 to 1.
 fn stress_color(k: f32) -> Color32 {
     let k = k.clamp(0.0, 1.0);
     if k < 0.5 {
@@ -4522,12 +4431,11 @@ fn slider_group(name: &str) -> &'static str {
 
 #[cfg(test)]
 impl RigState {
-    /// The message shown over the picture (for the tests).
+
     pub fn test_message(&self) -> Option<String> {
         self.message.clone()
     }
 
-    /// Close the tool window (for the tests).
     pub fn test_close_tool(&mut self) {
         self.bench.open = None;
     }

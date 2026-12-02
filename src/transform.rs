@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Move & transform: the selected pixels (or the whole layer) are lifted off the layer and
-// float until applied. The floating picture is placed by its 4 corners, so one model covers
-// move, scale, rotate, flip, skew and perspective. Applying resamples it back into tiles
-// (bilinear, with extra samples when it got smaller); a pure move by whole pixels is copied
-// exactly. The selection moves along.
-
 use std::collections::HashMap;
 
 use eframe::egui::{Color32, Pos2, Vec2, pos2, vec2};
@@ -14,7 +8,6 @@ use crate::blend::{self, Px};
 use crate::doc::{Document, LayerId, TILE, TileData, TileKey};
 use crate::select::{Dense, Selection};
 
-/// Maps the unit square onto a 4-corner shape (corners: top-left, top-right, bottom-right, bottom-left).
 #[derive(Clone, Copy, Debug)]
 pub struct Homography([f32; 9]);
 
@@ -69,22 +62,22 @@ impl Homography {
 
 pub struct Floating {
     pub layer: LayerId,
-    /// The lifted pixels (premultiplied), `w × h`, taken from canvas position `(x, y)`.
+
     pub px: Vec<Color32>,
     pub x: i32,
     pub y: i32,
     pub w: usize,
     pub h: usize,
-    /// Selection coverage of the lifted area (None = no selection: the whole layer moves).
+
     pub mask: Option<Vec<u8>>,
-    /// Where the picture is now: top-left, top-right, bottom-right, bottom-left (canvas pixels).
+
     pub corners: [Pos2; 4],
-    /// The layer's tiles before lifting (for Cancel).
+
     orig: HashMap<TileKey, TileData>,
 }
 
 impl Floating {
-    /// Lift the selected pixels (or everything) off layer `li`. None when there is nothing to move.
+
     pub fn lift(doc: &mut Document, li: usize) -> Option<Floating> {
         let (dw, dh) = (doc.w, doc.h);
         let sel = doc.selection.clone();
@@ -94,9 +87,9 @@ impl Floating {
                 let (sx0, sy0, sx1, sy1) = s.bounds()?;
                 let (lx0, ly0, lx1, ly1) = crate::files::layer_bounds(layer, dw, dh)?;
                 if sx0.max(lx0) >= sx1.min(lx1) || sy0.max(ly0) >= sy1.min(ly1) {
-                    return None; // no paint inside the selection
+                    return None;
                 }
-                // the whole selection floats (so it moves along in one piece)
+
                 (sx0, sy0, sx1, sy1)
             }
             None => crate::files::layer_bounds(layer, dw, dh)?,
@@ -120,7 +113,7 @@ impl Floating {
         let (fx0, fy0, fx1, fy1) = (x0 as f32, y0 as f32, x1 as f32, y1 as f32);
         let corners = [pos2(fx0, fy0), pos2(fx1, fy0), pos2(fx1, fy1), pos2(fx0, fy1)];
         let f = Floating { layer: layer.id, px, x: x0, y: y0, w, h, mask, corners, orig };
-        // take them away from the layer
+
         for (key, tile) in clear_lifted(&f) {
             match tile {
                 Some(t) => {
@@ -141,7 +134,6 @@ impl Floating {
         (s / 4.0).to_pos2()
     }
 
-    /// Canvas bounds of the shape as it is now.
     pub fn bounds(&self) -> (i32, i32, i32, i32) {
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
         for c in &self.corners {
@@ -153,7 +145,6 @@ impl Floating {
         (x0.floor() as i32, y0.floor() as i32, x1.ceil() as i32, y1.ceil() as i32)
     }
 
-    /// Moved by whole pixels only (same size, not turned): copied exactly when applied.
     fn integer_move(&self) -> Option<(i32, i32)> {
         let dx = self.corners[0].x - self.x as f32;
         let dy = self.corners[0].y - self.y as f32;
@@ -183,7 +174,6 @@ impl Floating {
         }
     }
 
-    /// Premultiplied pixel with bilinear filtering at source coordinates (pixel centers at +0.5).
     fn sample(&self, u: f32, v: f32) -> Px {
         let (fx, fy) = (u - 0.5, v - 0.5);
         let (x0, y0) = (fx.floor(), fy.floor());
@@ -212,7 +202,6 @@ impl Floating {
         (get(x0, y0) * (1.0 - tx) + get(x0 + 1, y0) * tx) * (1.0 - ty) + (get(x0, y0 + 1) * (1.0 - tx) + get(x0 + 1, y0 + 1) * tx) * ty
     }
 
-    /// Put the picture down where it is now. Returns false when the layer is gone.
     pub fn apply(self, doc: &mut Document) -> bool {
         let Some(li) = doc.index_of(self.layer) else { return false };
         let (dw, dh) = (doc.w as i32, doc.h as i32);
@@ -221,7 +210,7 @@ impl Floating {
         let exact = self.integer_move();
         let h = Homography::square_to_quad(&self.corners);
         let Some(inv) = h.inverse() else { return false };
-        // more samples per pixel when the picture got smaller (no sparkly holes)
+
         let area = |q: &[Pos2; 4]| {
             let mut a = 0.0;
             for i in 0..4 {
@@ -296,7 +285,7 @@ impl Floating {
                             let k = (j * t + i) as usize;
                             let d = blend::to_px(px[k]);
                             let out = if lock_alpha {
-                                d // a layer with locked transparency keeps its shape
+                                d
                             } else {
                                 let f = 1.0 - c[3];
                                 [c[0] + d[0] * f, c[1] + d[1] * f, c[2] + d[2] * f, c[3] + d[3] * f]
@@ -329,7 +318,6 @@ impl Floating {
         true
     }
 
-    /// Put everything back as it was.
     pub fn cancel(self, doc: &mut Document) {
         if let Some(li) = doc.index_of(self.layer) {
             doc.layers[li].tiles = self.orig;
@@ -338,7 +326,6 @@ impl Floating {
         }
     }
 
-    /// The lifted picture as an image for the on-screen preview (at most `max` px wide/high).
     pub fn preview(&self, max: usize) -> eframe::egui::ColorImage {
         let k = (max as f32 / self.w.max(self.h) as f32).min(1.0);
         let (pw, ph) = (((self.w as f32 * k).round() as usize).max(1), ((self.h as f32 * k).round() as usize).max(1));
@@ -353,7 +340,6 @@ impl Floating {
     }
 }
 
-/// The layer's tiles inside the lifted area with the lifted pixels taken out (same math as `lift`).
 fn clear_lifted(f: &Floating) -> Vec<(TileKey, Option<TileData>)> {
     let t = TILE as i32;
     let (x0, y0, x1, y1) = (f.x, f.y, f.x + f.w as i32, f.y + f.h as i32);
@@ -429,7 +415,7 @@ mod tests {
         d.selection = Selection::polygon(&[pos2(20.0, 10.0), pos2(40.0, 10.0), pos2(40.0, 40.0), pos2(20.0, 40.0)], 400, 300, false);
         let mut f = Floating::lift(&mut d, 0).unwrap();
         assert_eq!((f.w, f.h), (20, 30));
-        // the unselected right half stays on the layer
+
         assert_eq!(layer_rgba(&d.layers[0], 0, 0, 400, 300).get_pixel(50, 20).0[3], 255);
         f.corners = [pos2(200.0, 100.0), pos2(240.0, 100.0), pos2(240.0, 160.0), pos2(200.0, 160.0)];
         assert!(f.apply(&mut d));

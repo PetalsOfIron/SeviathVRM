@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Seviath look: night-jungle greens, emerald accents, venom-lime highlights and gold scales.
-
 use eframe::egui::{self, Color32, CornerRadius, Margin, Shadow, Stroke, Theme, Vec2};
 
-pub const BG: Color32 = Color32::from_rgb(10, 14, 12); // behind the canvas
+pub const BG: Color32 = Color32::from_rgb(10, 14, 12);
 pub const PANEL: Color32 = Color32::from_rgb(17, 23, 20);
 pub const CARD: Color32 = Color32::from_rgb(23, 31, 27);
 pub const RAISED: Color32 = Color32::from_rgb(31, 42, 36);
@@ -62,7 +60,7 @@ pub fn apply(ctx: &egui::Context) {
     w.active.bg_fill = EMERALD;
     w.active.weak_bg_fill = EMERALD;
     w.active.bg_stroke = Stroke::new(1.0, VENOM);
-    w.active.fg_stroke = Stroke::new(1.5, TEXT); // also egui's "strong" text color
+    w.active.fg_stroke = Stroke::new(1.5, TEXT);
     w.active.corner_radius = corner;
     w.active.expansion = 0.0;
 
@@ -83,9 +81,6 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// Interface preferences from Settings: high contrast, motion, tooltips, scale.
-/// The font definitions for the interface: the ones that come with egui, and when `path` is a font file, that font first, so its letters are used and the
-/// built-in font fills in what it has not got. Returns what went wrong when the file cannot be used (the built-in fonts are then kept).
 pub fn font_definitions(path: &str) -> (egui::FontDefinitions, Option<String>) {
     let mut defs = egui::FontDefinitions::default();
     if path.trim().is_empty() {
@@ -109,7 +104,6 @@ pub fn font_definitions(path: &str) -> (egui::FontDefinitions, Option<String>) {
     }
 }
 
-/// Is this a font file (a TrueType or OpenType header)?
 fn is_font_file(b: &[u8]) -> bool {
     matches!(b.get(..4), Some([0, 1, 0, 0]) | Some(b"OTTO") | Some(b"true") | Some(b"ttcf"))
 }
@@ -139,7 +133,6 @@ pub fn apply_prefs(ctx: &egui::Context, set: &crate::settings::Settings) {
     ctx.set_zoom_factor(set.ui_scale);
 }
 
-/// A titled card used for the dockable sections in the side panels.
 pub fn card() -> egui::Frame {
     egui::Frame::new()
         .fill(CARD)
@@ -164,7 +157,7 @@ mod font_tests {
         std::fs::write(&junk, b"not a font at all").unwrap();
         let (defs, err) = font_definitions(junk.to_str().unwrap());
         assert!(err.unwrap().contains("not a font file") && !defs.font_data.contains_key("UserInterfaceFont"));
-        // a real font: the one that comes with egui, written out as a file
+
         let bundled = egui::FontDefinitions::default().font_data.get("Ubuntu-Light").map(|d| d.font.to_vec()).unwrap();
         let ok = dir.join("ok.ttf");
         std::fs::write(&ok, bundled).unwrap();

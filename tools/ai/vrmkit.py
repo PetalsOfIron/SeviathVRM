@@ -1,6 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Reading, editing and writing VRM 0.x / glTF binary files with numpy: accessors, nodes, skins, materials, spring bones.
-# Used by `generate.py` to turn a picture of a character into a custom body, hair and clothes on a plain VRoid body.
 import json
 import struct
 
@@ -8,7 +6,6 @@ import numpy as np
 
 COMP = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
-
 
 class Glb:
     def __init__(self, data):
@@ -25,7 +22,6 @@ class Glb:
                 self.bin = bytearray(chunk)
             pos += 8 + n
 
-    # ------------------------------------------------------------- accessors
     def read(self, acc):
         a = self.doc["accessors"][acc]
         v = self.doc["bufferViews"][a["bufferView"]]
@@ -41,7 +37,6 @@ class Glb:
         return out if n > 1 else out[:, 0]
 
     def write_back(self, acc, arr):
-        """Overwrite an accessor's numbers in place (same count and type)."""
         a = self.doc["accessors"][acc]
         v = self.doc["bufferViews"][a["bufferView"]]
         dt = np.dtype(COMP[a["componentType"]])
@@ -81,7 +76,6 @@ class Glb:
         self.doc["accessors"].append(a)
         return len(self.doc["accessors"]) - 1
 
-    # ------------------------------------------------------------- images and textures
     def image_bytes(self, i):
         v = self.doc["bufferViews"][self.doc["images"][i]["bufferView"]]
         o = v.get("byteOffset", 0)
@@ -94,10 +88,8 @@ class Glb:
         return len(self.doc["textures"]) - 1
 
     def replace_image(self, i, png):
-        """Give an image new PNG bytes (a new buffer view; the old bytes stay unused and are dropped by compact())."""
         self.doc["images"][i]["bufferView"] = self.add_view(png)
 
-    # ------------------------------------------------------------- nodes
     def parents(self):
         par = [None] * len(self.doc["nodes"])
         for i, n in enumerate(self.doc["nodes"]):
@@ -120,7 +112,6 @@ class Glb:
         return np.array(w)
 
     def set_world_positions(self, pos):
-        """Set every node's translation so that its world position is `pos` (rotations are identity in VRM files)."""
         par = self.parents()
         for i, n in enumerate(self.doc["nodes"]):
             t = pos[i] if par[i] is None else pos[i] - pos[par[i]]
@@ -133,9 +124,7 @@ class Glb:
         self.doc["nodes"][parent].setdefault("children", []).append(idx)
         return idx
 
-    # ------------------------------------------------------------- output
     def compact_and_pack(self):
-        """Keep only the buffer views that something points to, then write the GLB."""
         doc = self.doc
         used = set()
         for a in doc["accessors"]:

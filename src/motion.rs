@@ -1,23 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Animations for the rigged 3D character: 22 ready motions (idle, walk, run, jump, wave, bow, dance, punch, kick...) written as code, so
-// they are ours and can be sold with the characters, and a generator that mixes a motion with a mood, a speed and a strength (and a
-// little chance) from a few words. A motion is the turn of the humanoid bones (in degrees, in the bone's own rest space of the VRM
-// T-pose) and how far the hips move, for every moment. The files that carry them are written by `vrm/vrma.rs` and `vrm/export.rs`.
-//
-// The turns: `x` swings forward and back (for a hanging arm or leg a negative x is forward; for the spine and the head a positive x leans
-// forward), `y` twists, `z` leans sideways or raises an arm (the left arm is raised by a positive z, the right arm by a negative one).
-// The order is x after z after y, so an arm that hangs can still swing forward. The hips offset is in metres (up is y, forward is z).
-
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
-/// The bones the motions turn.
 pub const BONES: [&str; 22] = [
     "hips", "spine", "chest", "neck", "head", "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand", "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand", "leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg",
     "rightFoot", "leftToes", "rightToes", "upperChest",
 ];
 
-/// The turn of the bones and the move of the hips at one moment.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame {
     pub rot: BTreeMap<&'static str, [f32; 3]>,
@@ -25,7 +14,7 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// Standing with the arms down: the TPose of the model turned to a relaxed stand.
+
     pub fn rest() -> Frame {
         let mut f = Frame::default();
         f.add("leftUpperArm", [0.0, 0.0, -72.0]);
@@ -35,7 +24,6 @@ impl Frame {
         f
     }
 
-    /// Add a turn to what a bone already has.
     pub fn add(&mut self, bone: &'static str, r: [f32; 3]) {
         let e = self.rot.entry(bone).or_insert([0.0; 3]);
         for k in 0..3 {
@@ -47,7 +35,6 @@ impl Frame {
         self.rot.get(bone).copied().unwrap_or([0.0; 3])
     }
 
-    /// The same frame, as turns from the relaxed stand (arms down): for a model that is built in that pose and not in a T-pose.
     pub fn minus_rest(&self) -> Frame {
         let rest = Frame::rest();
         let mut out = Frame::default();
@@ -62,7 +49,6 @@ impl Frame {
         out
     }
 
-    /// This frame mixed with another: 0 is this one, 1 the other.
     pub fn mix(&self, other: &Frame, t: f32) -> Frame {
         let mut out = Frame::default();
         for b in BONES {
@@ -76,7 +62,6 @@ impl Frame {
         out
     }
 
-    /// The turn of every bone as a quaternion (x, y, z, w).
     pub fn quat(&self, bone: &str) -> [f32; 4] {
         euler_quat(self.get(bone))
     }
@@ -98,12 +83,10 @@ fn qmul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-/// The turn x after z after y (degrees) as a quaternion (x, y, z, w).
 pub fn euler_quat(r: [f32; 3]) -> [f32; 4] {
     qmul(qmul(axis_quat(0, r[0]), axis_quat(2, r[2])), axis_quat(1, r[1]))
 }
 
-/// A point turned by the same: x after z after y, about the origin.
 pub fn euler_apply(r: [f32; 3], p: [f32; 3]) -> [f32; 3] {
     let rot = |axis: usize, deg: f32, p: [f32; 3]| -> [f32; 3] {
         let (s, c) = deg.to_radians().sin_cos();
@@ -116,9 +99,6 @@ pub fn euler_apply(r: [f32; 3], p: [f32; 3]) -> [f32; 3] {
     rot(0, r[0], rot(2, r[2], rot(1, r[1], p)))
 }
 
-// ---------------------------------------------------------------------------------------------- the motions
-
-/// One of the ready motions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Motion {
     IdleBreathe,
@@ -150,12 +130,12 @@ pub struct Info {
     pub motion: Motion,
     pub name: &'static str,
     pub category: &'static str,
-    /// Seconds for one go.
+
     pub seconds: f32,
-    /// Plays again and again (the end joins the start).
+
     pub looping: bool,
     pub about: &'static str,
-    /// Words that name it, for the text that describes a motion.
+
     pub words: &'static [&'static str],
 }
 
@@ -195,7 +175,6 @@ pub fn info_of(m: Motion) -> &'static Info {
     MOTIONS.iter().find(|i| i.motion == m).expect("every motion has its info")
 }
 
-/// A value that follows `keys` (time 0 to 1, value) with soft steps between them.
 fn keyed(t: f32, keys: &[(f32, f32)]) -> f32 {
     let t = t.clamp(0.0, 1.0);
     if t <= keys[0].0 {
@@ -211,12 +190,10 @@ fn keyed(t: f32, keys: &[(f32, f32)]) -> f32 {
     keys[keys.len() - 1].1
 }
 
-/// A hump that rises over the first part and falls over the last: 0 at both ends, 1 between `a` and `b`.
 fn hump(t: f32, a: f32, b: f32) -> f32 {
     keyed(t, &[(0.0, 0.0), (a, 1.0), (b, 1.0), (1.0, 0.0)])
 }
 
-/// The motion at the moment `t` of 0 to 1 (a loop joins at 1 and 0).
 pub fn eval(m: Motion, t: f32) -> Frame {
     let w = TAU * t;
     let mut f = Frame::rest();
@@ -522,23 +499,20 @@ pub fn eval(m: Motion, t: f32) -> Frame {
     f
 }
 
-/// The legs of a walk or a run: they swing opposite to each other, and a leg bends its knee while it comes forward.
 fn walk_legs(f: &mut Frame, w: f32, swing: f32, knee: f32) {
     for (side, phase) in [("left", 0.0f32), ("right", std::f32::consts::PI)] {
         let a = w + phase;
-        let forward = -a.sin(); // negative x is forward: the leg is forward when sin is negative
+        let forward = -a.sin();
         let (up, low, foot) = match side {
             "left" => ("leftUpperLeg", "leftLowerLeg", "leftFoot"),
             _ => ("rightUpperLeg", "rightLowerLeg", "rightFoot"),
         };
         f.add(up, [swing * -forward, 0.0, 0.0]);
-        // the knee bends most while the leg swings through (when it goes from back to front)
+
         f.add(low, [knee * (-a.cos()).max(0.0).powf(1.2) * 0.9 + 4.0, 0.0, 0.0]);
         f.add(foot, [-6.0 * forward, 0.0, 0.0]);
     }
 }
-
-// ---------------------------------------------------------------------------------------------- generating
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mood {
@@ -563,13 +537,12 @@ pub const MOODS: [(Mood, &str, &[&str]); 8] = [
     (Mood::Old, "Old", &["old", "elderly", "weak", "wounded", "injured", "limp"]),
 ];
 
-/// How a motion is changed: how fast, how strong, in which mood, and a little chance.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Style {
     pub speed: f32,
     pub strength: f32,
     pub mood: Mood,
-    /// 0 for none; any other number gives a different small change of the motion.
+
     pub seed: u32,
 }
 
@@ -579,7 +552,6 @@ impl Default for Style {
     }
 }
 
-/// How the mood changes the pose all the time (added to every frame, in the same turns as the motions) and how it changes the speed.
 fn mood_frame(m: Mood) -> (Frame, f32) {
     let mut f = Frame::default();
     let speed = match m {
@@ -661,7 +633,6 @@ fn mood_frame(m: Mood) -> (Frame, f32) {
     (f, speed)
 }
 
-/// A small steady number from a seed and a place (the same each time).
 fn chance(seed: u32, k: u32) -> f32 {
     let mut x = seed.wrapping_mul(0x9E37_79B1).wrapping_add(k.wrapping_mul(0x85EB_CA6B)).wrapping_add(0x27D4_EB2F);
     x ^= x >> 15;
@@ -672,18 +643,17 @@ fn chance(seed: u32, k: u32) -> f32 {
     (x as f32 / u32::MAX as f32) * 2.0 - 1.0
 }
 
-/// A motion in a style, at the moment `t` (0 to 1, a loop joins).
 pub fn eval_styled(m: Motion, style: &Style, t: f32) -> Frame {
     let base = Frame::rest();
     let raw = eval(m, t);
     let strength = style.strength.clamp(0.0, 2.0);
-    // the motion's own turns (more or less of them), then the mood
+
     let mut f = Frame::default();
     for b in BONES {
         let (a, r) = (base.get(b), raw.get(b));
         let mut v = [a[0] + (r[0] - a[0]) * strength, a[1] + (r[1] - a[1]) * strength, a[2] + (r[2] - a[2]) * strength];
         if style.seed != 0 {
-            // each bone is a little more or a little less lively, and a little turned
+
             let k = BONES.iter().position(|x| *x == b).unwrap_or(0) as u32;
             let amp = 1.0 + 0.18 * chance(style.seed, k);
             for c in 0..3 {
@@ -705,13 +675,11 @@ pub fn eval_styled(m: Motion, style: &Style, t: f32) -> Frame {
     f
 }
 
-/// The seconds of one go in a style.
 pub fn seconds_of(m: Motion, style: &Style) -> f32 {
     let (_, mood_speed) = mood_frame(style.mood);
     info_of(m).seconds / (style.speed.clamp(0.25, 3.0) * mood_speed)
 }
 
-/// An animation that is made: a motion in a style, with a name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clip {
     pub name: String,
@@ -734,14 +702,12 @@ impl Clip {
         seconds_of(self.motion, &self.style)
     }
 
-    /// The frame at a time in seconds (a loop goes on again, a single go stays at its last frame).
     pub fn at(&self, secs: f32) -> Frame {
         let d = self.seconds().max(0.05);
         let t = if self.looping() { (secs / d).rem_euclid(1.0) } else { (secs / d).clamp(0.0, 1.0) };
         eval_styled(self.motion, &self.style, t)
     }
 
-    /// Every frame for a file: `fps` a second. A loop ends one frame before it would start again, so it joins without a stop.
     pub fn frames(&self, fps: f32) -> Vec<Frame> {
         let d = self.seconds();
         let n = (d * fps).round().max(2.0) as usize;
@@ -750,13 +716,11 @@ impl Clip {
     }
 }
 
-/// Which motion and style a few words describe ("a tired old man walks slowly", "angry fast punch", "happy dance"). The words that do not
-/// mean anything are left out. Nothing found: None.
 pub fn from_words(text: &str, seed: u32) -> Option<Clip> {
     let lower = text.to_lowercase();
     let mut words: Vec<&str> = Vec::new();
     for w in lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
-        // "walks", "walking" and "walked" mean "walk"
+
         words.push(w);
         for end in ["s", "es", "ing", "ed", "ly"] {
             if let Some(stem) = w.strip_suffix(end).filter(|s| s.len() >= 3) {
@@ -767,7 +731,7 @@ pub fn from_words(text: &str, seed: u32) -> Option<Clip> {
     let mut best: Option<(&Info, usize)> = None;
     for i in MOTIONS {
         let hits = i.words.iter().filter(|k| if k.contains(' ') { lower.contains(**k) } else { words.contains(k) }).count();
-        // the first words of a longer description count more (the verb comes early)
+
         if hits > 0 && best.is_none_or(|(_, h)| hits > h) {
             best = Some((i, hits));
         }
@@ -847,7 +811,7 @@ mod tests {
     fn the_arms_come_down_from_the_t_pose_in_every_motion_that_does_not_raise_them() {
         let f = eval(Motion::IdleBreathe, 0.0);
         assert!(f.get("leftUpperArm")[2] < -60.0 && f.get("rightUpperArm")[2] > 60.0);
-        // a wave raises the right arm above the shoulder (a negative z)
+
         let w = eval(Motion::Wave, 0.5);
         assert!(w.get("rightUpperArm")[2] < -60.0, "{:?}", w.get("rightUpperArm"));
     }
@@ -872,19 +836,19 @@ mod tests {
 
     #[test]
     fn the_quaternion_of_a_turn_turns_a_point_the_same_way_as_the_degrees() {
-        // an arm along +x raised by 90 degrees about z points up
+
         let p = euler_apply([0.0, 0.0, 90.0], [1.0, 0.0, 0.0]);
         assert!((p[1] - 1.0).abs() < 1e-5 && p[0].abs() < 1e-5);
-        // a hanging leg swung by a positive x goes backward
+
         let q = euler_apply([30.0, 0.0, 0.0], [0.0, -1.0, 0.0]);
         assert!(q[2] < -0.4, "{q:?}");
-        // a head that leans forward by a positive x
+
         let h = euler_apply([30.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
         assert!(h[2] > 0.4);
-        // the quaternion has length one and w = cos of half the angle for a single turn
+
         let qq = euler_quat([0.0, 0.0, 60.0]);
         assert!((qq.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 1e-5 && (qq[3] - 30f32.to_radians().cos()).abs() < 1e-5);
-        // x after z after y: a hanging arm (z = -90 from +x points down) swung forward by x -90 points forward
+
         let arm = euler_apply([-90.0, 0.0, -90.0], [1.0, 0.0, 0.0]);
         assert!(arm[2] > 0.9, "{arm:?}");
     }
@@ -900,7 +864,7 @@ mod tests {
         assert!(big.at(0.5).get("rightUpperArm")[0].abs() > small.at(0.5).get("rightUpperArm")[0].abs());
         let fast = Clip::new(Motion::Run, Style { speed: 2.0, ..Default::default() });
         assert!((fast.seconds() - 0.35).abs() < 0.01);
-        // a seed makes another small change, the same one each time
+
         let a = Clip::new(Motion::Walk, Style { seed: 5, ..Default::default() });
         let b = Clip::new(Motion::Walk, Style { seed: 5, ..Default::default() });
         let c = Clip::new(Motion::Walk, Style { seed: 6, ..Default::default() });

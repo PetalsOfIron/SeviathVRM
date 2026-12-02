@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// OpenRaster (.ora) — the open layered format shared by Krita, GIMP and MyPaint:
-// a ZIP with stack.xml (layer tree), one PNG per layer, a merged picture and a thumbnail.
-
 use std::collections::HashMap;
 use std::io::{Read, Write};
 
@@ -117,7 +114,7 @@ pub fn write(doc: &Document, path: &std::path::Path) -> Result<(), String> {
         let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(f));
         let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         let deflated = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        // the spec wants "mimetype" first and uncompressed
+
         zip.start_file("mimetype", stored).map_err(|e| e.to_string())?;
         zip.write_all(b"image/openraster").map_err(|e| e.to_string())?;
         zip.start_file("stack.xml", deflated).map_err(|e| e.to_string())?;
@@ -153,7 +150,7 @@ pub fn read(path: &std::path::Path) -> Result<Document, String> {
     let (mut w, mut h) = (0u32, 0u32);
     let mut dpi: Option<u32> = None;
     let mut layers: Vec<Layer> = Vec::new();
-    let mut stack: Vec<Option<LayerId>> = Vec::new(); // the folders we are inside
+    let mut stack: Vec<Option<LayerId>> = Vec::new();
     let mut next: LayerId = 1;
     let mut paper: Option<(Color32, bool)> = None;
     let mut pending_png: Vec<(LayerId, String, i32, i32)> = Vec::new();
@@ -191,7 +188,7 @@ pub fn read(path: &std::path::Path) -> Result<Document, String> {
             }
             "stack" => {
                 if stack.is_empty() {
-                    stack.push(None); // the root stack
+                    stack.push(None);
                 } else {
                     let id = next;
                     next += 1;

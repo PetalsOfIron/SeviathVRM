@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The physics settings window of the Physics tab, built the way Live2D's is: any number of groups, and each group has its inputs (which
-// sliders push the chain: across, up and down, or turning, how much, and whether it is the other way round), its pendulum (the weights
-// of the chain: length, how freely it swings, how slowly it follows, how strongly it is pulled down) and its outputs (which sliders the
-// chain moves, from which weight, how much). Several groups move the same sliders freely. The numbers are the ones the Live2D physics of
-// `rig/paramphys.rs` uses, so what is made here swings as it would in a Live2D model (and files from Live2D open in the same window).
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, RichText, Ui, vec2};
 
@@ -14,7 +8,6 @@ use crate::rig::paramphys::{Kind, ParamPhysics, PhysInput, PhysOutput, PhysSetti
 use crate::theme::*;
 use crate::widgets;
 
-/// Which page of the window is shown.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Tab {
     #[default]
@@ -29,8 +22,6 @@ pub struct GroupsUi {
     pub tab: Tab,
 }
 
-/// A new group: a chain of weights hanging from the top, pushed by the head and the body, to move one slider. `inputs` and `output` are the
-/// ids (Live2D ids) of the sliders.
 fn new_group(name: &str, count: usize, length: f32, mobility: f32, delay: f32, accel: f32, inputs: &[(String, Kind, f32)], output: Option<(String, Kind, f32)>) -> PhysSetting {
     let mut vertices = vec![PhysVertex { pos: [0.0, 0.0], mobility: 1.0, delay: 1.0, acceleration: 1.0, radius: 0.0 }];
     for i in 1..=count {
@@ -46,7 +37,6 @@ fn new_group(name: &str, count: usize, length: f32, mobility: f32, delay: f32, a
     }
 }
 
-/// The pendulum of a group: the weights hang one under the other, each `radius` below the one before.
 fn rehang(vertices: &mut [PhysVertex]) {
     for i in 1..vertices.len() {
         let above = vertices[i - 1].pos;
@@ -55,12 +45,11 @@ fn rehang(vertices: &mut [PhysVertex]) {
 }
 
 impl SeviathApp {
-    /// The slider that has this Live2D id, or (when the id is empty) none.
+
     fn param_of_cid(&self, cid: &str) -> Option<Id> {
         self.draw.doc.rig.params.iter().find(|p| !p.cid.is_empty() && p.cid == cid).map(|p| p.id)
     }
 
-    /// Give a slider the id physics reads it by (a plain version of its name), when it has none; returns the id.
     fn ensure_cid(&mut self, pid: Id, now: f64) -> String {
         if let Some(p) = self.draw.doc.rig.param(pid) {
             if !p.cid.is_empty() {
@@ -70,7 +59,7 @@ impl SeviathApp {
         let name = self.draw.doc.rig.param(pid).map(|p| p.name.clone()).unwrap_or_default();
         let base: String = name.chars().filter(|c| c.is_alphanumeric()).collect();
         let mut cid = if base.is_empty() { format!("Param{pid}") } else { base };
-        // two sliders with the same name do not share an id
+
         if self.draw.doc.rig.params.iter().any(|p| p.id != pid && p.cid == cid) {
             cid = format!("{cid}{pid}");
         }
@@ -83,13 +72,12 @@ impl SeviathApp {
         cid
     }
 
-    /// The window: groups, then inputs, pendulum and outputs of the picked group.
     pub(super) fn physics_groups_body(&mut self, ui: &mut Ui, now: f64) {
         let rig = self.draw.doc.rig.clone();
         let mut pp: ParamPhysics = rig.param_physics.clone();
         let n = pp.settings.len();
         let mut sel = self.rigs.phys.groups.sel.min(n.saturating_sub(1));
-        // -- the groups
+
         let mut add_preset: Option<usize> = None;
         let mut duplicate = false;
         let mut delete = false;
@@ -229,7 +217,7 @@ impl SeviathApp {
                         g.vertices.push(PhysVertex { radius: if last.radius > 0.0 { last.radius } else { 3.0 }, ..last });
                     }
                     rehang(&mut g.vertices);
-                    // the chain, drawn from the top: how long each weight hangs
+
                     let (r, _) = ui.allocate_exact_size(vec2(160.0, 170.0), egui::Sense::hover());
                     let p = ui.painter_at(r);
                     p.rect_filled(r, 4.0, egui::Color32::from_gray(26));
@@ -302,7 +290,7 @@ impl SeviathApp {
                 self.ensure_cid(pid, now);
             }
         }
-        // -- all groups together
+
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut pp.on, "Physics of the groups on").help("Turn the hand made physics groups on or off.");
@@ -321,7 +309,7 @@ impl SeviathApp {
                 self.rigs.phys.param_state = Default::default();
             }
         });
-        // the groups' ids may have been made just now
+
         let fixed = self.draw.doc.rig.clone();
         let _ = fixed;
         if pp != rig.param_physics {
@@ -329,10 +317,9 @@ impl SeviathApp {
         }
     }
 
-    /// A group from a preset, with the sliders of this rig that fit (the head and body angles) as its inputs.
     fn preset_group(&mut self, i: usize, rig: &crate::rig::Rig) -> PhysSetting {
         let (name, _) = PRESETS[i];
-        // the sliders by what they are called
+
         let find = |names: &[&str]| rig.params.iter().find(|p| names.iter().any(|n| p.name.to_lowercase().replace(' ', "") == *n)).map(|p| p.id);
         let head_x = find(&["anglex"]);
         let head_z = find(&["anglez"]);
@@ -345,14 +332,14 @@ impl SeviathApp {
                 inputs.push((format!("{pid}"), kind, w));
             }
         }
-        // the ids of the sliders (made when they have none)
+
         let now = 0.0;
         let mut real: Vec<(String, Kind, f32)> = Vec::new();
         for ((_, kind, w), pid) in inputs.iter().zip(&cids) {
             let cid = self.ensure_cid(*pid, now);
             real.push((cid, *kind, *w));
         }
-        // the slider that is moved: one called like the group, or a new one
+
         let out_name = format!("{name} sway");
         let out_cid = match self.draw.doc.rig.params.iter().find(|p| p.name == out_name).map(|p| p.id) {
             Some(pid) => self.ensure_cid(pid, now),
@@ -375,10 +362,8 @@ impl SeviathApp {
     }
 }
 
-/// What can be added.
 const PRESETS: [(&str, &str); 4] = [("Hair", "hair"), ("Skirt", "skirt"), ("Hanging thing", "thing"), ("Empty", "")];
 
-/// Pick the slider (by its Live2D id) from the sliders there are; a slider that has no id yet gets one afterwards.
 fn slider_pick(ui: &mut Ui, id: (&str, usize), params: &[(Id, String, String)], cid: &mut String, need: &mut Vec<Id>) {
     let current = params.iter().find(|p| !p.2.is_empty() && p.2 == *cid).map(|p| p.1.clone()).unwrap_or_else(|| if cid.is_empty() { "pick a slider".to_string() } else { format!("{cid} (not in this rig)") });
     egui::ComboBox::from_id_salt(id).selected_text(current).width(150.0).show_ui(ui, |ui| {
@@ -386,7 +371,7 @@ fn slider_pick(ui: &mut Ui, id: (&str, usize), params: &[(Id, String, String)], 
             if ui.selectable_label(!c.is_empty() && c == cid, name).help("Use this picture model.").clicked() {
                 if c.is_empty() {
                     need.push(*pid);
-                    // the id the slider is about to get, as `ensure_cid` makes it
+
                     let base: String = name.chars().filter(|ch| ch.is_alphanumeric()).collect();
                     *cid = if base.is_empty() { format!("Param{pid}") } else { base };
                 } else {
@@ -423,7 +408,7 @@ fn range_row(ui: &mut Ui, label: &str, r: &mut Range) {
 
 #[cfg(test)]
 impl SeviathApp {
-    /// Add a group from a preset (0 hair, 1 skirt, 2 hanging thing, 3 empty), as the Add menu does.
+
     pub fn test_add_physics_group(&mut self, preset: usize) {
         let rig = self.draw.doc.rig.clone();
         let g = self.preset_group(preset, &rig);
@@ -432,7 +417,6 @@ impl SeviathApp {
         self.rig_edit("Physics groups", 0.0, |r| r.param_physics = pp);
     }
 
-    /// The slider values that the physics of the groups gives now, by slider name.
     pub fn test_physics_out(&self) -> Vec<(String, f32)> {
         let rig = &self.draw.doc.rig;
         self.rigs.phys.param_out.iter().filter_map(|(id, v)| rig.param(*id).map(|p| (p.name.clone(), *v))).collect()

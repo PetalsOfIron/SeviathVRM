@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Everything the Generate tab needs, installed from inside the app with one button (the Downloads window): the base AI files (`aisetup.rs`),
-// the picture AI (Stable Diffusion XL and its pose model, from Hugging Face), and CharacterGen (its code, its models, its own Python
-// environment, the Visual Studio 2022 Build Tools that the graphics part is built with, and nvdiffrast). Every step is skipped when it is there
-// already, so the button can be pressed again after a failure. What the programs say goes to `setup.log` in the folder of the AI files.
-// Nothing here costs money; the tools are free, with the licences listed in the Downloads window.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::Sender;
@@ -13,10 +7,9 @@ use crate::aisetup::{find_python, log_path, root, run_logged, unzip_stripped, ve
 
 const CHARACTERGEN_ZIP: &str = "https://github.com/zjp-shadow/CharacterGen/archive/refs/heads/main.zip";
 const NVDIFFRAST_ZIP: &str = "https://github.com/NVlabs/nvdiffrast/archive/refs/heads/main.zip";
-/// Stable Diffusion 2.1, a part of CharacterGen. The first-party repository was taken down; this mirror is the same model (same licence).
+
 pub const SD21_REPO: &str = "sd2-community/stable-diffusion-2-1";
 
-/// CharacterGen asks for older packages than the other helpers (torch 2.1, diffusers 0.24), so it has an environment of its own.
 const CG_TORCH: &[&str] = &["torch==2.1.2", "torchvision==0.16.2"];
 const CG_PACKAGES: &[&str] = &[
     "numpy<2", "huggingface_hub<0.26", "diffusers==0.24.0", "transformers==4.36.2", "tokenizers<0.19", "accelerate==0.25.0", "omegaconf", "einops", "imageio", "onnxruntime-gpu",
@@ -32,7 +25,6 @@ fn cg_python() -> PathBuf {
     root().join("CG-venv").join("Scripts").join("python.exe")
 }
 
-/// The build tools of Visual Studio 2022 (the CUDA compiler does not work with the newest Visual Studio): where `vcvars64.bat` is.
 pub fn vcvars() -> Option<PathBuf> {
     [r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat", r"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat", r"C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat"]
         .iter()
@@ -40,7 +32,6 @@ pub fn vcvars() -> Option<PathBuf> {
         .find(|p| p.exists())
 }
 
-/// Are the picture models (Stable Diffusion XL and the pose model) in the Hugging Face cache.
 pub fn picture_ready() -> bool {
     let cache = hf_cache();
     let has = |repo: &str, file: &str| {
@@ -60,7 +51,6 @@ fn hf_cache() -> PathBuf {
     dirs::home_dir().unwrap_or_default().join(".cache").join("huggingface").join("hub")
 }
 
-/// Download files of a Hugging Face repository into the cache the helpers read from (with the Python of an AI environment).
 fn hf_snapshot(python: &Path, repo: &str, patterns: &[&str], step: &Sender<String>, what: &str) -> Result<(), String> {
     let _ = step.send(what.to_string());
     let mut cmd = Command::new(python);
@@ -68,7 +58,6 @@ fn hf_snapshot(python: &Path, repo: &str, patterns: &[&str], step: &Sender<Strin
     run_logged(cmd, &log_path())
 }
 
-/// The picture AI: Stable Diffusion XL (half precision, about 7 GB) and its pose model (2.5 GB).
 pub fn fetch_picture_models(step: &Sender<String>) -> Result<(), String> {
     let python = venv_python(&root());
     if !python.exists() {
@@ -96,7 +85,6 @@ fn pip(python: &Path, args: &[&str], extra: &[&str]) -> Result<(), String> {
     run_logged(cmd, &log_path())
 }
 
-/// CharacterGen, all of it: code, models, Python environment, build tools, nvdiffrast. Takes a long while the first time (about 20 GB).
 pub fn setup_charactergen(step: &Sender<String>) -> Result<(), String> {
     let root = root();
     std::fs::create_dir_all(&root).map_err(|e| format!("Could not make {}: {e}", root.display()))?;
@@ -110,9 +98,9 @@ pub fn setup_charactergen(step: &Sender<String>) -> Result<(), String> {
         let _ = std::fs::remove_file(&zip);
     }
     patch_charactergen(&code)?;
-    // its models (14 GB), into the folders of its code
+
     crate::downloads::fetch_hf_repo("zjpshadow/CharacterGen", &["2D_Stage/", "3D_Stage/"], &code, step)?;
-    // its own Python environment
+
     let py = cg_python();
     if !py.exists() {
         let _ = step.send("Making the Python environment of CharacterGen".into());
@@ -132,7 +120,7 @@ pub fn setup_charactergen(step: &Sender<String>) -> Result<(), String> {
         pip(&py, CG_PACKAGES, &[])?;
         pip(&py, &["xformers==0.0.23.post1"], &["--index-url", crate::aisetup::TORCH_INDEX])?;
     }
-    // the parts of Stable Diffusion 2.1 and the picture cutter that CharacterGen uses
+
     hf_snapshot(
         &py,
         SD21_REPO,
@@ -141,7 +129,7 @@ pub fn setup_charactergen(step: &Sender<String>) -> Result<(), String> {
         "Downloading Stable Diffusion 2.1 for CharacterGen (about 5 GB)",
     )?;
     hf_snapshot(&py, "skytnt/anime-seg", &["isnetis.onnx"], step, "Downloading the picture cutter (170 MB)")?;
-    // nvdiffrast, the graphics part: it is built with the Visual Studio 2022 build tools
+
     if !root.join("CG-venv").join("Lib").join("site-packages").join("nvdiffrast").exists() {
         if vcvars().is_none() {
             let _ = step.send("Installing the Visual Studio 2022 Build Tools (Windows asks to allow it)".into());
@@ -167,8 +155,6 @@ pub fn setup_charactergen(step: &Sender<String>) -> Result<(), String> {
     Ok(())
 }
 
-/// CharacterGen was written for Python 3.9; Python 3.11 refuses a value that is an object as the default of a field of a data class. The two places
-/// get a `default_factory` (the same thing, in the way 3.11 wants). Done again without harm when it is done already.
 pub fn patch_charactergen(code: &Path) -> Result<(), String> {
     for (file, from, to) in [
         ("3D_Stage/lrm/systems/base.py", "loss: BaseLossConfig = BaseLossConfig()", "loss: BaseLossConfig = field(default_factory=BaseLossConfig)"),
@@ -183,12 +169,10 @@ pub fn patch_charactergen(code: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Is CharacterGen complete.
 pub fn charactergen_ready() -> bool {
     crate::aisetup::status().charactergen
 }
 
-/// Everything: the base AI files, the picture AI and CharacterGen. Each step is skipped when it is there already.
 pub fn install_everything(step: &Sender<String>) -> Result<String, String> {
     crate::aisetup::install(step)?;
     fetch_picture_models(step)?;
@@ -239,8 +223,6 @@ mod tests {
     }
 }
 
-/// The whole one-button install on an empty folder (about 45 GB, hours): `SEVIATH_AI_ROOT=<empty folder> HF_HOME=<empty folder> cargo test --release
-/// install_everything_on_a_clean_folder -- --ignored --nocapture`. It prints every step; at the end everything must be ready.
 #[test]
 #[ignore]
 fn install_everything_on_a_clean_folder() {

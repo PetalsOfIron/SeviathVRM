@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Tracking: what the face does (from a phone, a program or a camera) moves the sliders of the rig. The readings of the sources come
-// in as `Frame`s (`net.rs`); they are turned into a handful of named inputs (the same names VTube Studio uses: FaceAngleX, EyeOpenLeft,
-// MouthOpen...), and a mapping says which input moves which slider and by how much, with smoothing. A model that came with VTube
-// Studio settings brings its own mapping. Blinking, breathing and looking at the mouse fill in when nothing tracks the face.
-
 pub mod net;
 
 use std::collections::HashMap;
@@ -13,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use crate::rig::{Id, Rig, Values};
 use net::Frame;
 
-/// The inputs and what they usually range over: (name, label, lowest, highest).
 pub const CHANNELS: &[(&str, &str, f32, f32)] = &[
     ("FaceAngleX", "Head turn left and right", -30.0, 30.0),
     ("FaceAngleY", "Head nod", -30.0, 30.0),
@@ -67,7 +61,6 @@ fn avg(f: &Frame, names: &[&str]) -> Option<f32> {
     (!v.is_empty()).then(|| v.iter().sum::<f32>() / v.len() as f32)
 }
 
-/// A name that lives for the whole run, for the inputs that come from devices (a stick, a knob): the list of them is short.
 pub fn intern(name: &str) -> &'static str {
     use std::sync::{Mutex, OnceLock};
     static NAMES: OnceLock<Mutex<std::collections::HashSet<&'static str>>> = OnceLock::new();
@@ -76,7 +69,7 @@ pub fn intern(name: &str) -> &'static str {
         return s;
     }
     if set.len() > 512 {
-        // a program that sends endless different names does not fill the memory
+
         return "Overflow";
     }
     let s: &'static str = Box::leak(name.to_string().into_boxed_str());
@@ -84,7 +77,6 @@ pub fn intern(name: &str) -> &'static str {
     s
 }
 
-/// The named inputs of one reading of the face.
 pub fn channels(f: &Frame) -> HashMap<&'static str, f32> {
     let mut c: HashMap<&'static str, f32> = HashMap::new();
     if let Some(h) = f.head {
@@ -97,7 +89,7 @@ pub fn channels(f: &Frame) -> HashMap<&'static str, f32> {
         c.insert("FacePositionY", p[1]);
         c.insert("FacePositionZ", p[2]);
     }
-    // eyes: a model's own "blink" counts for both
+
     let blink = f.get("blink");
     let (bl, br) = (f.get("eyeBlinkLeft").or(f.get("blinkL")).or(blink), f.get("eyeBlinkRight").or(f.get("blinkR")).or(blink));
     if let Some(v) = bl {
@@ -111,7 +103,7 @@ pub fn channels(f: &Frame) -> HashMap<&'static str, f32> {
     } else if let Some(v) = bl.or(br) {
         c.insert("EyeOpen", 1.0 - v);
     }
-    // where the eyes look: from the turn of the eyes, or from the look shapes
+
     if let Some(e) = f.eyes {
         let (lx, ly, rx, ry) = ((e[0] / 30.0).clamp(-1.0, 1.0), (e[1] / 30.0).clamp(-1.0, 1.0), (e[2] / 30.0).clamp(-1.0, 1.0), (e[3] / 30.0).clamp(-1.0, 1.0));
         c.insert("EyeLeftX", lx);
@@ -119,7 +111,7 @@ pub fn channels(f: &Frame) -> HashMap<&'static str, f32> {
         c.insert("EyeRightX", rx);
         c.insert("EyeRightY", ry);
     } else {
-        // looking outward is to the person's own side
+
         if let (Some(out), Some(inn)) = (f.get("eyeLookOutLeft"), f.get("eyeLookInLeft")) {
             c.insert("EyeLeftX", out - inn);
         }
@@ -139,7 +131,7 @@ pub fn channels(f: &Frame) -> HashMap<&'static str, f32> {
     if let (Some(l), Some(r)) = (c.get("EyeLeftY").copied(), c.get("EyeRightY").copied()) {
         c.insert("EyeY", (l + r) / 2.0);
     }
-    // mouth
+
     if let Some(v) = f.get("jawOpen").or(f.get("a")) {
         c.insert("MouthOpen", v);
     }
@@ -149,7 +141,7 @@ pub fn channels(f: &Frame) -> HashMap<&'static str, f32> {
     if let (Some(l), Some(r)) = (f.get("mouthLeft"), f.get("mouthRight")) {
         c.insert("MouthX", r - l);
     }
-    // brows
+
     let up = avg(f, &["browInnerUp", "browOuterUpLeft", "browOuterUpRight"]);
     let down = avg(f, &["browDownLeft", "browDownRight"]).unwrap_or(0.0);
     if let Some(u) = up {
@@ -167,13 +159,13 @@ pub fn channels(f: &Frame) -> HashMap<&'static str, f32> {
     if let Some(v) = f.get("tongueOut") {
         c.insert("TongueOut", v);
     }
-    // the body and the hands
+
     for (n, v) in &f.body {
         if let Some(ch) = CHANNELS.iter().find(|x| x.0 == n.as_str()) {
             c.insert(ch.0, *v);
         }
     }
-    // how far the forearm is turned from the upper arm: the hand slider of a body rig is a turn from the arm
+
     for (side, arm, fore, out) in [("Left", "ArmLeftAngle", "ForearmLeftAngle", "HandLeftTurn"), ("Right", "ArmRightAngle", "ForearmRightAngle", "HandRightTurn")] {
         let _ = side;
         if let (Some(a), Some(b)) = (c.get(arm).copied(), c.get(fore).copied()) {
@@ -183,7 +175,6 @@ pub fn channels(f: &Frame) -> HashMap<&'static str, f32> {
     c
 }
 
-/// How one input moves one slider.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Map {
     pub param: Id,
@@ -192,9 +183,9 @@ pub struct Map {
     pub in_hi: f32,
     pub out_lo: f32,
     pub out_hi: f32,
-    /// Hold the slider inside its output range.
+
     pub clamp: bool,
-    /// 0 follows at once; bigger is smoother and slower.
+
     pub smoothing: f32,
     pub invert: bool,
 }
@@ -203,12 +194,12 @@ pub struct Map {
 #[serde(default)]
 pub struct TrackMapping {
     pub maps: Vec<Map>,
-    /// Blink by itself when the eyes are not tracked.
+
     pub auto_blink: bool,
     pub breathing: bool,
-    /// Eyes and head follow the mouse pointer when the face is not tracked.
+
     pub look_at_mouse: bool,
-    /// What the face did when calibrated, taken off every reading (so the neutral face is the middle of the sliders).
+
     pub neutral: HashMap<String, f32>,
 }
 
@@ -227,13 +218,13 @@ fn range_of(input: &str) -> (f32, f32) {
 }
 
 impl TrackMapping {
-    /// A mapping made from the rig: the settings VTube Studio saved with a Live2D model when it has them, else by the names of the sliders.
+
     pub fn auto(rig: &Rig) -> TrackMapping {
         let mut m = TrackMapping::default();
         if let Some(vt) = rig.vtube.as_ref().filter(|v| !v.params.is_empty()) {
             for p in &vt.params {
                 let Some(param) = rig.params.iter().find(|x| !x.cid.is_empty() && x.cid == p.output) else { continue };
-                // VTube Studio's own inputs have the same names; a few have another spelling
+
                 let input = match p.input.as_str() {
                     "MouthSmile" | "MouthOpen" | "FaceAngleX" | "FaceAngleY" | "FaceAngleZ" | "FacePositionX" | "FacePositionY" | "FacePositionZ" | "EyeOpenLeft" | "EyeOpenRight" | "EyeLeftX" | "EyeLeftY" | "EyeRightX" | "EyeRightY" | "Brows" | "BrowLeftY" | "BrowRightY" | "CheekPuff" | "TongueOut" | "MouthX" | "MousePositionX" | "MousePositionY" => p.input.clone(),
                     _ => continue,
@@ -265,13 +256,13 @@ impl TrackMapping {
                 "breath" | "breathing" => Some(("Breath", p.min, p.max)),
                 _ => None,
             };
-            // the arms of the body rig follow the arms from the camera: hanging is 0, straight out is 90 (the slider is a swing from hanging)
+
             let arm = match n.as_str() {
                 "arml" | "armleft" => Some("ArmLeftAngle"),
                 "armr" | "armright" => Some("ArmRightAngle"),
                 _ => None,
             };
-            // the hand of the body rig turns from the arm
+
             let hand = match n.as_str() {
                 "handl" | "handleft" => Some("HandLeftTurn"),
                 "handr" | "handright" => Some("HandRightTurn"),
@@ -293,7 +284,6 @@ impl TrackMapping {
         m
     }
 
-    /// The face as it is now becomes the middle of the sliders.
     pub fn calibrate(&mut self, ch: &HashMap<&'static str, f32>) {
         self.neutral.clear();
         for name in ["FaceAngleX", "FaceAngleY", "FaceAngleZ", "FacePositionX", "FacePositionY", "FacePositionZ", "EyeX", "EyeY", "EyeLeftX", "EyeLeftY", "EyeRightX", "EyeRightY", "MouthX"] {
@@ -304,7 +294,6 @@ impl TrackMapping {
     }
 }
 
-/// The One Euro filter: smooths a jittery reading without making fast moves lag.
 #[derive(Clone, Debug, Default)]
 pub struct OneEuro {
     x: Option<f32>,
@@ -332,7 +321,6 @@ impl OneEuro {
     }
 }
 
-/// What changes while tracking runs.
 #[derive(Default)]
 pub struct TrackState {
     filters: HashMap<usize, OneEuro>,
@@ -347,7 +335,6 @@ impl TrackState {
         ((self.seed >> 33) as f32) / (1u64 << 31) as f32
     }
 
-    /// The inputs with what fills in where the face is not tracked: a blink now and then, breathing, and the mouse.
     pub fn fill_in(&mut self, ch: &mut HashMap<&'static str, f32>, map: &TrackMapping, t: f64, mouse: Option<[f32; 2]>) {
         if map.auto_blink && !ch.contains_key("EyeOpen") && !ch.contains_key("EyeOpenLeft") {
             if self.next_blink == 0.0 {
@@ -364,7 +351,7 @@ impl TrackState {
                         self.next_blink = t + 2.0 + self.rand() as f64 * 4.0;
                         1.0
                     } else {
-                        // closes quickly, opens a little slower
+
                         if k < 0.4 { 1.0 - k / 0.4 } else { (k - 0.4) / 0.6 }
                     }
                 }
@@ -393,7 +380,6 @@ impl TrackState {
         }
     }
 
-    /// Put the inputs on the sliders of the rig through the mapping.
     pub fn apply(&mut self, map: &TrackMapping, ch: &HashMap<&'static str, f32>, rig: &Rig, values: &mut Values, dt: f32) {
         for (i, m) in map.maps.iter().enumerate() {
             let Some(p) = rig.params.iter().find(|p| p.id == m.param) else { continue };
@@ -440,7 +426,7 @@ mod tests {
         assert!((c["MouthX"] - 0.4).abs() < 1e-6);
         assert!((c["EyeLeftX"] - 0.4).abs() < 1e-6);
         assert!(c["Brows"] > 0.8);
-        // the blink of a model that only has "blink" counts for both eyes
+
         assert_eq!(channels(&frame(&[("blink", 1.0)]))["EyeOpen"], 0.0);
         assert!(channels(&Frame::default()).is_empty());
     }
@@ -457,14 +443,14 @@ mod tests {
         let mut st = TrackState::default();
         let mut v = Values::default();
         let c = channels(&{ let mut f = frame(&[("jawOpen", 0.8), ("eyeBlinkLeft", 0.0), ("eyeBlinkRight", 0.0)]); f.head = Some([15.0, 0.0, 0.0]); f });
-        // many frames: the smoothed sliders settle on the values
+
         for _ in 0..200 {
             st.apply(&map, &c, &rig, &mut v, 1.0 / 60.0);
         }
         assert!((v.0[&x] - 15.0).abs() < 0.5, "{}", v.0[&x]);
         assert!((v.0[&open] - 1.0).abs() < 0.05);
         assert!((v.0[&mouth] - 0.8).abs() < 0.05);
-        // the first reading is not delayed, and a sudden jump is followed, not jumped to at once
+
         let mut st2 = TrackState::default();
         let mut v2 = Values::default();
         st2.apply(&map, &c, &rig, &mut v2, 1.0 / 60.0);
@@ -488,7 +474,7 @@ mod tests {
         map.calibrate(&c);
         st.apply(&map, &c, &rig, &mut v, 0.016);
         assert!(v.0[&x].abs() < 1e-4, "now 10 degrees is the middle: {}", v.0[&x]);
-        // an inverted map turns the other way
+
         map.neutral.clear();
         map.maps[0].invert = true;
         st.apply(&map, &c, &rig, &mut v, 0.016);
@@ -517,7 +503,7 @@ mod tests {
         }
         let spread = out[30..].iter().cloned().fold(f32::MIN, f32::max) - out[30..].iter().cloned().fold(f32::MAX, f32::min);
         assert!(spread < 0.1, "calmer than the jitter of 0.2: {spread}");
-        // a big quick move with a high beta is followed fast
+
         let mut g = OneEuro::default();
         g.filter(0.0, 1.0 / 60.0, 0.5, 5.0);
         let mut last = 0.0;
@@ -540,14 +526,14 @@ mod tests {
             assert_eq!(ch["EyeX"], 0.5);
             assert!((ch["FaceAngleX"] - 6.0).abs() < 1e-5);
         }
-        // 40 seconds: some blinks, mostly open
+
         assert!(closed > 5 && closed < 600 && open > 3000, "{closed} {open}");
-        // a tracked eye is left alone
+
         let mut ch = HashMap::new();
         ch.insert("EyeOpen", 0.7);
         st.fill_in(&mut ch, &map, 99.0, None);
         assert_eq!(ch["EyeOpen"], 0.7);
-        // switched off
+
         let mut off = HashMap::new();
         st.fill_in(&mut off, &TrackMapping { auto_blink: false, breathing: false, ..Default::default() }, 1.0, None);
         assert!(off.is_empty());
@@ -555,7 +541,7 @@ mod tests {
 
     #[test]
     fn packets_of_every_kind_end_up_as_the_same_inputs() {
-        // a phone's VMC packet and an OpenSeeFace packet of the same turn give the same head angle input
+
         let q = [0.0f32, (20.0f32.to_radians() / 2.0).sin(), 0.0, (20.0f32.to_radians() / 2.0).cos()];
         let vmc = net::parse_vmc(&osc_bundle(&[osc_message("/VMC/Ext/Bone/Pos", &[net::Arg::Str("Head".into()), net::Arg::Float(0.0), net::Arg::Float(0.0), net::Arg::Float(0.0), net::Arg::Float(q[0]), net::Arg::Float(q[1]), net::Arg::Float(q[2]), net::Arg::Float(q[3])])])).unwrap();
         let osf = net::parse_osf(&osf_packet([0.0, 20.0, 0.0], 1.0, 1.0, 0.0, 0.0, true)).unwrap();
@@ -571,7 +557,7 @@ mod tests {
         let ml = m.maps.iter().find(|x| x.param == l).expect("a map for Arm L");
         assert_eq!((ml.input.as_str(), ml.in_lo, ml.in_hi, ml.out_lo, ml.out_hi), ("ArmLeftAngle", 0.0, 90.0, 0.0, 45.0));
         assert!(m.maps.iter().any(|x| x.input == "ArmRightAngle"));
-        // the hand turns from the arm: a forearm 30 degrees above the upper arm is a hand turn of 30
+
         let ch = channels(&Frame { body: [("ArmLeftAngle".to_string(), 60.0), ("ForearmLeftAngle".to_string(), 90.0)].into_iter().collect(), ..Default::default() });
         assert_eq!(ch.get("HandLeftTurn"), Some(&30.0));
         let mut rig2 = Rig::default();

@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Parts tab: layers on the left, the picture in the middle with color codes, tags on the right.
-// "L" is the character's own left, which is on the right side of the picture.
-
 use crate::widgets::HelpExt;
 use std::collections::HashMap;
 
@@ -20,24 +17,24 @@ const PREVIEW: u32 = 1024;
 #[derive(Default)]
 pub struct PartsState {
     pub selected: Vec<LayerId>,
-    /// The part the "Clip" button cuts the selected layers to (the face when nothing is picked).
+
     clip_choice: Option<Part>,
     anchor: Option<LayerId>,
     pub suggestions: Vec<Suggestion>,
-    /// Look at layers that already have a tag too.
+
     redo_tagged: bool,
-    /// Your naming rules (kept in a file) and the one being typed.
+
     pub rules: Vec<parts::NameRule>,
     rules_loaded: bool,
     pub new_rule: (String, Option<Part>),
-    /// "Tag everything for me" also uses the guesses made from shapes.
+
     auto_guesses: bool,
     codes: bool,
     zoom: f32,
     pan: Vec2,
     base: Option<TextureHandle>,
     overlay: Option<TextureHandle>,
-    /// The document revision the pictures were made from.
+
     made_for: Option<(u64, usize, u32, u32)>,
     scale: f32,
     bounds: HashMap<(LayerId, u64), Option<(i32, i32, i32, i32)>>,
@@ -45,7 +42,7 @@ pub struct PartsState {
     templates_loaded: bool,
     tpl_name: String,
     message: Option<String>,
-    /// A layer the checklist asked to look at.
+
     flash: Option<LayerId>,
 }
 
@@ -54,11 +51,10 @@ fn layer_pixel(l: &crate::doc::Layer, x: i32, y: i32) -> bool {
     l.tiles.get(&(x.div_euclid(t), y.div_euclid(t))).is_some_and(|tile| tile[(y.rem_euclid(t) * t + x.rem_euclid(t)) as usize].a() > 8)
 }
 
-/// The color codes: every tagged layer tinted in its part's color, at preview size.
 fn overlay_image(d: &Document, scale: f32, w: u32, h: u32) -> egui::ColorImage {
     let mut img = egui::ColorImage::filled([w as usize, h as usize], Color32::TRANSPARENT);
     let t = TILE as i32;
-    // bottom layer first, so the top layer shows where they overlap
+
     for l in d.layers.iter().rev().filter(|l| l.visible && l.part.is_some()) {
         let c = l.part.map(|p| p.color()).unwrap_or(Color32::WHITE);
         let tint = Color32::from_rgba_premultiplied((c.r() as f32 * 0.55) as u8, (c.g() as f32 * 0.55) as u8, (c.b() as f32 * 0.55) as u8, 140);
@@ -75,7 +71,7 @@ fn overlay_image(d: &Document, scale: f32, w: u32, h: u32) -> egui::ColorImage {
             }
         }
     }
-    // the preview is smaller than the page: close the pinholes between sampled pixels
+
     if scale < 0.999 {
         let src = img.pixels.clone();
         let wi = w as usize;
@@ -96,7 +92,7 @@ fn overlay_image(d: &Document, scale: f32, w: u32, h: u32) -> egui::ColorImage {
 }
 
 impl SeviathApp {
-    /// Change the document from the Parts tab as one undo step.
+
     pub(super) fn parts_edit(&mut self, label: &str, now: f64, f: impl FnOnce(&mut Document)) {
         let before: DocState = self.draw.doc.snapshot();
         f(&mut self.draw.doc);
@@ -137,7 +133,6 @@ impl SeviathApp {
         self.tag_selected(part, 0.0);
     }
 
-    /// Make the pictures for the middle when the drawing changed.
     fn parts_pictures(&mut self, ctx: &egui::Context) {
         let d = &self.draw.doc;
         let key = (d.revision, d.layers.iter().filter(|l| l.part.is_some()).count() + d.layers.len() * 1000, d.w, d.h);
@@ -158,7 +153,6 @@ impl SeviathApp {
         self.parts.bounds.clear();
     }
 
-    /// The topmost visible tagged-or-not pixel layer under a point of the page.
     fn part_layer_at(&self, x: i32, y: i32) -> Option<LayerId> {
         self.draw.doc.layers.iter().find(|l| l.visible && parts::is_part_layer(l) && layer_pixel(l, x, y)).map(|l| l.id)
     }
@@ -251,7 +245,7 @@ impl SeviathApp {
     }
 
     fn parts_side(&mut self, ui: &mut Ui, now: f64, act_tag: &mut Option<Part>, act_clear: &mut bool, picked: &mut Option<(LayerId, bool, bool)>) {
-        // 1. tags
+
         section_title(ui, "Tag the selected layers");
         let n = self.parts.selected.len();
         ui.label(RichText::new(if n == 0 { "Pick layers on the left or click the picture.".to_owned() } else { format!("{n} selected") }).size(11.5).color(TEXT_DIM));
@@ -271,7 +265,6 @@ impl SeviathApp {
             *act_clear = true;
         }
 
-        // 3. pairs
         let pairs = parts::pairs(&self.draw.doc.layers);
         if !pairs.is_empty() {
             section_title(ui, "Left and right");
@@ -296,7 +289,6 @@ impl SeviathApp {
             }
         }
 
-        // 4. checklist
         section_title(ui, "Checklist");
         let checks: Vec<Check> = parts::checklist(&self.draw.doc.layers);
         if checks.is_empty() {
@@ -319,7 +311,6 @@ impl SeviathApp {
             });
         }
 
-        // 4b. your name rules
         section_title(ui, "Name rules");
         let mut del_rule: Option<usize> = None;
         let mut rules_changed = false;
@@ -363,7 +354,6 @@ impl SeviathApp {
             parts::save_rules(&self.parts.rules);
         }
 
-        // 5. templates
         section_title(ui, "Tag templates");
         ui.horizontal(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.parts.tpl_name).hint_text("Template name").desired_width(140.0).char_limit(40));
@@ -403,13 +393,11 @@ impl SeviathApp {
             self.parts.message = Some(format!("{n} layers tagged from “{}”.", t.name));
         }
 
-        // 6. the improver
         section_title(ui, "Before rigging");
         if ui.button("Pre-rig improver").help("Finds stray pixels, tiny holes, nearly invisible pixels and light or dark edges. Nothing changes until you say so.").clicked() {
             self.open_prerig();
         }
 
-        // 7. ready
         ui.add_space(8.0);
         let must = checks.iter().any(|c| c.level == Level::Needs);
         let ready = self.draw.doc.meta.parts_ready;
@@ -426,7 +414,6 @@ impl SeviathApp {
             ui.label(RichText::new("Some lines say Must: tag those layers first.").size(11.5).color(TEXT_DIM));
         }
 
-        // 8. clipping, and how to layer
         section_title(ui, "How to layer");
         egui::CollapsingHeader::new(RichText::new("The order that rigs well").size(12.0)).id_salt("how_to_layer").show(ui, |ui| {
             for line in [
@@ -442,7 +429,7 @@ impl SeviathApp {
                 ui.label(RichText::new(format!("• {line}")).size(11.5).color(TEXT_DIM));
             }
         });
-        // clipping: cut layers to the shape of a part
+
         section_title(ui, "Clip the selected layers");
         let to = self.parts.clip_choice.unwrap_or(Part::Face);
         ui.horizontal(|ui| {
@@ -491,7 +478,7 @@ impl SeviathApp {
         let sc = fit * self.parts.zoom;
         let centre = rect.center() + self.parts.pan;
         let page = Rect::from_center_size(centre, vec2(dw * sc, dh * sc));
-        // wheel zoom around the pointer, right or middle drag moves the picture
+
         if resp.hovered() {
             let (scroll, pos) = ui.input(|i| (i.smooth_scroll_delta.y, i.pointer.hover_pos()));
             if scroll != 0.0 {
@@ -517,7 +504,7 @@ impl SeviathApp {
                 p.image(t.id(), page, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
         }
-        // the selected layers: a frame around what they hold
+
         let rev = self.draw.doc.revision;
         let sel = self.parts.selected.clone();
         for id in sel {
@@ -535,7 +522,7 @@ impl SeviathApp {
                 p.rect_stroke(r, 2.0, Stroke::new(2.0, VENOM), egui::StrokeKind::Outside);
             }
         }
-        // hover: the name of the layer under the pointer; click picks it
+
         let to_page = |s: Pos2| ((s.x - page.min.x) / sc, (s.y - page.min.y) / sc);
         if let Some(pos) = resp.hover_pos().filter(|p| page.contains(*p)) {
             let (x, y) = to_page(pos);
@@ -557,7 +544,7 @@ impl SeviathApp {
                 }
             }
         }
-        // the small bar on top of the picture
+
         egui::Area::new(egui::Id::new("parts_bar")).fixed_pos(rect.min + vec2(10.0, 8.0)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
             ui.horizontal(|ui| {
                 ui.checkbox(&mut self.parts.codes, "Color codes");
@@ -568,7 +555,7 @@ impl SeviathApp {
                 ui.label(RichText::new("Wheel: zoom. Right drag: move.").size(11.0).color(TEXT_DIM));
             });
         });
-        // the key to the colors
+
         egui::Area::new(egui::Id::new("parts_key")).fixed_pos(rect.left_bottom() + vec2(10.0, -44.0)).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
             ui.horizontal(|ui| {
                 for g in Group::ALL {

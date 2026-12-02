@@ -1,7 +1,4 @@
 @echo off
-rem Tries CharacterGen on the example picture (a test, run by hand). The first run compiles nvdiffrast for the graphics card with the Visual Studio 2022
-rem build tools and downloads Stable Diffusion 2.1 and a background remover: it takes a while. With target\gen\cg_views from an earlier run only the 3D stage
-rem is done. The answer is in the log next to this file.
 call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul
 set TORCH_CUDA_ARCH_LIST=8.6
 set DISTUTILS_USE_SDK=1

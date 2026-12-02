@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Layer organizer (plan §W2, §W3): filter chips with NOT, sorting, saved filter presets,
-// selecting many layers for batch edits, favorites, "oops" restore of a deleted layer,
-// and the floating quick bar (Ctrl+L).
-
 use crate::widgets::HelpExt;
 use std::collections::{HashMap, HashSet};
 
@@ -24,14 +20,14 @@ pub struct LayerUi {
     pub sort: SortBySafe,
     pub filters_open: bool,
     pub preset_name: String,
-    /// Layers picked together (Ctrl / Shift + click, "select all matching"). Empty = just the active one.
+
     pub multi: HashSet<LayerId>,
-    /// The last layer deleted from the panel, to put back: (the layers with their folder contents, stack position).
+
     pub deleted: Option<(Vec<Layer>, usize)>,
-    /// Layers that were active before, newest first.
+
     pub recent: Vec<LayerId>,
     pub last_active: LayerId,
-    /// Per layer: (pixel revision last seen, when it changed), for "recently edited".
+
     pub stamps: HashMap<LayerId, (u64, u64)>,
     pub counter: u64,
     pub focus_search: bool,
@@ -39,7 +35,6 @@ pub struct LayerUi {
     pub quick_age: u32,
 }
 
-/// `SortBy` with a default (the stack order).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SortBySafe(pub SortBy);
 
@@ -49,7 +44,6 @@ impl Default for SortBySafe {
     }
 }
 
-/// A chip with three looks: off, on, and NOT.
 fn tri_chip(ui: &mut Ui, label: &str, state: Option<bool>) -> Response {
     match state {
         Some(true) => {
@@ -71,7 +65,6 @@ impl DrawState {
         self.lui.filter.is_active() || self.lui.sort.0 != SortBy::Z
     }
 
-    /// Row order of the panel: the folder tree, or a flat list when filtered or sorted.
     pub(super) fn layer_order(&self) -> Vec<usize> {
         let n = self.doc.layers.len();
         if !self.layer_filtering() {
@@ -87,7 +80,7 @@ impl DrawState {
         match self.lui.sort.0 {
             SortBy::Z => {}
             SortBy::Name => v.sort_by_key(|&i| self.doc.layers[i].name.to_lowercase()),
-            // labeled layers first, grouped by label; unlabeled last
+
             SortBy::Label => v.sort_by_key(|&i| {
                 let t = self.doc.layers[i].tag;
                 if t == 0 { 99 } else { t }
@@ -97,7 +90,6 @@ impl DrawState {
         v
     }
 
-    /// Track edits (for "recently edited") and which layers were active (for the quick bar).
     pub(super) fn track_layer_use(&mut self) {
         for l in &self.doc.layers {
             let e = self.lui.stamps.entry(l.id).or_insert((l.rev, 0));
@@ -122,7 +114,6 @@ impl DrawState {
         }
     }
 
-    /// The layers a batch edit applies to, bottom to top of the stack order.
     pub(super) fn selected_layers(&self) -> Vec<LayerId> {
         if self.lui.multi.len() > 1 {
             self.doc.layers.iter().filter(|l| self.lui.multi.contains(&l.id) && l.kind != LayerKind::Paper).map(|l| l.id).collect()
@@ -135,9 +126,6 @@ impl DrawState {
         self.lui.multi.len() > 1
     }
 
-    // ---------- Actions ----------
-
-    /// Delete a layer from the panel, remembering it for "Oops".
     pub(super) fn delete_layer(&mut self, id: LayerId) {
         let Some(i) = self.doc.index_of(id) else { return };
         if self.doc.layers[i].kind == LayerKind::Paper {
@@ -153,11 +141,10 @@ impl DrawState {
         }
     }
 
-    /// Put the last deleted layer (with its folder contents) back where it was.
     pub(super) fn restore_deleted(&mut self) {
         let Some((mut layers, at)) = self.lui.deleted.take() else { return };
         let at = at.min(self.doc.layers.len().saturating_sub(1));
-        // the folder it lived in may be gone too
+
         let top_parent = layers[0].parent.filter(|p| self.doc.index_of(*p).is_some());
         layers[0].parent = top_parent;
         let name = layers[0].name.clone();
@@ -176,7 +163,6 @@ impl DrawState {
         }
     }
 
-    /// A new empty layer just above or below `id`; `clipped` makes it a clipping mask on `id` (above only).
     pub(super) fn new_layer_beside(&mut self, id: LayerId, above: bool, clipped: bool) {
         let name = if clipped { self.next_name_pub("Shade") } else { self.next_name_pub("Layer") };
         let mut l = self.doc.new_layer(&name, LayerKind::Raster);
@@ -198,7 +184,6 @@ impl DrawState {
         }
     }
 
-    /// Select exactly the pixels this layer has paint on.
     pub(super) fn select_layer_pixels(&mut self, id: LayerId) {
         let Some(i) = self.doc.index_of(id) else { return };
         let (w, h) = (self.doc.w, self.doc.h);
@@ -219,7 +204,6 @@ impl DrawState {
         self.label_hint = Some(format!("Select pixels · {name}"));
     }
 
-    /// Apply a change to every selected layer.
     fn batch(&mut self, label: &str, f: impl Fn(&mut Layer)) {
         let ids = self.selected_layers();
         for id in &ids {
@@ -233,12 +217,12 @@ impl DrawState {
 
     fn batch_into_folder(&mut self) {
         let ids = self.selected_layers();
-        // skip layers whose folder is also picked: they travel with it
+
         let ids: Vec<LayerId> = ids.iter().copied().filter(|id| !ids.iter().any(|o| o != id && self.doc.is_inside(*id, *o))).collect();
         let Some(&top) = ids.first() else { return };
         let name = self.next_name_pub("Folder");
         let Some(folder) = self.doc.group(top, &name) else { return };
-        // bottom first, each to the top of the folder: the original order is kept
+
         for id in ids.iter().rev().filter(|id| **id != top) {
             self.doc.move_layer(*id, Drop::Into(folder));
         }
@@ -260,9 +244,6 @@ impl DrawState {
         self.label_hint = Some(format!("Delete {n} layers"));
     }
 
-    // ---------- Panel parts ----------
-
-    /// Search box, label dots and the filter drawer. Returns the search box response.
     pub(super) fn filter_bar(&mut self, ui: &mut Ui) -> Response {
         let mut search = None;
         ui.horizontal(|ui| {
@@ -368,7 +349,7 @@ impl DrawState {
                 }
             });
         });
-        // saved filters
+
         ui.label(RichText::new("Saved filters").size(12.0).color(TEXT_DIM));
         let mut apply = None;
         let mut remove = None;
@@ -415,7 +396,6 @@ impl DrawState {
         ui.add_space(2.0);
     }
 
-    /// Starred layers as a row of chips above the list.
     pub(super) fn favorites_row(&mut self, ui: &mut Ui) {
         let favs: Vec<(LayerId, String)> =
             self.doc.layers.iter().filter(|l| l.fav && l.kind != LayerKind::Paper).map(|l| (l.id, l.name.clone())).collect();
@@ -436,7 +416,6 @@ impl DrawState {
         ui.add_space(2.0);
     }
 
-    /// What to do with several picked layers at once.
     pub(super) fn batch_bar(&mut self, ui: &mut Ui) {
         if !self.is_multi() {
             return;
@@ -511,7 +490,6 @@ impl DrawState {
         });
     }
 
-    /// Floating bar near the pointer (Ctrl+L): new layers, recent and favorite layers, "Oops".
     pub(super) fn layer_quick_bar(&mut self, ctx: &egui::Context) {
         let Some(at) = self.lui.quick else { return };
         self.lui.quick_age += 1;
@@ -578,7 +556,7 @@ impl DrawState {
                 }
             });
         });
-        // a click anywhere else closes it (not on the frame that opened it)
+
         let outside = ctx.input(|i| i.pointer.any_pressed()) && !area.response.contains_pointer() && self.lui.quick_age > 1;
         if close || outside {
             self.lui.quick = None;

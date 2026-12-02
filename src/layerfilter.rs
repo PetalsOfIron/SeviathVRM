@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Layer panel filters (plan §W2): a name search plus stackable chips, each of which can be turned
-// into its NOT ("not locked"). Filters can be saved as presets inside the project.
-
 use crate::doc::{Blend, Layer, LayerKind};
 use crate::files::project::{blend_from_name, blend_name};
 
@@ -19,7 +16,7 @@ pub enum ChipKind {
 }
 
 impl ChipKind {
-    /// The chips that are always offered (blend modes are added from their own menu).
+
     pub const BASIC: [ChipKind; 8] = [
         ChipKind::Raster,
         ChipKind::Vector,
@@ -73,7 +70,6 @@ impl ChipKind {
         })
     }
 
-    /// Does this layer have the property? (`has_children` only matters for folders.)
     fn holds(self, l: &Layer, has_children: bool) -> bool {
         match self {
             ChipKind::Raster => l.kind == LayerKind::Raster,
@@ -96,14 +92,14 @@ impl ChipKind {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Chip {
     pub kind: ChipKind,
-    /// "not": the layer must NOT have the property.
+
     pub not: bool,
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct LayerFilter {
     pub query: String,
-    /// Color label to show (0 = any).
+
     pub label: u8,
     pub chips: Vec<Chip>,
 }
@@ -113,7 +109,6 @@ impl LayerFilter {
         !self.query.trim().is_empty() || self.label != 0 || !self.chips.is_empty()
     }
 
-    /// How many conditions are on (shown on the Filters button).
     pub fn count(&self) -> usize {
         usize::from(self.label != 0) + self.chips.len()
     }
@@ -126,7 +121,6 @@ impl LayerFilter {
         self.chips.iter().find(|c| c.kind == kind).map(|c| c.not)
     }
 
-    /// Click on a chip: off, then on, then NOT, then off again.
     pub fn cycle(&mut self, kind: ChipKind) {
         match self.chips.iter().position(|c| c.kind == kind) {
             None => self.chips.push(Chip { kind, not: false }),
@@ -208,11 +202,11 @@ mod tests {
         let mut f = LayerFilter { query: "hair".into(), ..Default::default() };
         assert_eq!(names(&f).len(), 2);
         f.label = 3;
-        f.cycle(ChipKind::Locked); // on
+        f.cycle(ChipKind::Locked);
         assert_eq!(names(&f), ["Hair back"]);
-        f.cycle(ChipKind::Locked); // NOT
+        f.cycle(ChipKind::Locked);
         assert_eq!(names(&f), ["Hair front"]);
-        f.cycle(ChipKind::Locked); // off
+        f.cycle(ChipKind::Locked);
         assert_eq!(names(&f).len(), 2);
 
         let mut m = LayerFilter::default();

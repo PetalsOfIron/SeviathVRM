@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Files: SeviathStudio projects (.seviath), PSD, OpenRaster (.ora) and flat pictures.
-
 pub mod clip;
 pub mod kra;
 pub mod ora;
@@ -18,11 +16,8 @@ use rayon::prelude::*;
 use crate::blend;
 use crate::doc::{Document, Layer, LayerKind, TILE, TileData, TileKey};
 
-/// Biggest canvas side we open (bigger files are refused instead of eating all memory).
 pub const MAX_SIDE: u32 = 30_000;
 
-/// Unpremultiplied RGBA picture → tiles (empty tiles are left out). `ox, oy` = where the
-/// picture's top-left lands on the canvas.
 pub fn tiles_from_rgba(img: &image::RgbaImage, ox: i32, oy: i32, doc_w: u32, doc_h: u32) -> HashMap<TileKey, TileData> {
     let t = TILE as i32;
     let (w, h) = (img.width() as i32, img.height() as i32);
@@ -68,7 +63,6 @@ pub fn tiles_from_rgba(img: &image::RgbaImage, ox: i32, oy: i32, doc_w: u32, doc
     out
 }
 
-/// A layer's own pixels as one unpremultiplied picture covering `(x, y, w, h)` of the canvas.
 pub fn layer_rgba(layer: &Layer, x: i32, y: i32, w: u32, h: u32) -> image::RgbaImage {
     let mut img = image::RgbaImage::new(w, h);
     let t = TILE as i32;
@@ -94,7 +88,6 @@ pub fn layer_rgba(layer: &Layer, x: i32, y: i32, w: u32, h: u32) -> image::RgbaI
     img
 }
 
-/// The smallest rectangle holding all of a layer's paint, or None when it is empty.
 pub fn layer_bounds(layer: &Layer, doc_w: u32, doc_h: u32) -> Option<(i32, i32, i32, i32)> {
     let t = TILE as i32;
     let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
@@ -115,8 +108,6 @@ pub fn layer_bounds(layer: &Layer, doc_w: u32, doc_h: u32) -> Option<(i32, i32, 
     (x0 < x1 && y0 < y1).then_some((x0, y0, x1, y1))
 }
 
-/// The island isolator: the separate bits of paint of a layer (touching pixels, also across corners) that have fewer than `min_px` pixels. Returns the
-/// number of bits and the number of pixels in them. With `remove` they are rubbed out.
 pub fn specks(layer: &mut Layer, doc_w: u32, doc_h: u32, min_px: usize, remove: bool) -> (usize, usize) {
     let Some((x0, y0, x1, y1)) = layer_bounds(layer, doc_w, doc_h) else { return (0, 0) };
     let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
@@ -127,7 +118,7 @@ pub fn specks(layer: &mut Layer, doc_w: u32, doc_h: u32, min_px: usize, remove: 
         if seen[start] || img.as_raw()[start * 4 + 3] == 0 {
             continue;
         }
-        // one piece of paint: everything joined to this pixel
+
         let mut piece = vec![start];
         seen[start] = true;
         let mut at = 0;
@@ -162,7 +153,6 @@ pub fn specks(layer: &mut Layer, doc_w: u32, doc_h: u32, min_px: usize, remove: 
     (bits, pixels)
 }
 
-/// The whole picture flattened (paper included when it is shown), unpremultiplied.
 pub fn flatten(doc: &Document) -> image::RgbaImage {
     let keys: Vec<TileKey> = (0..doc.tiles_y()).flat_map(|ty| (0..doc.tiles_x()).map(move |tx| (tx, ty))).collect();
     let tiles: Vec<(TileKey, Vec<blend::Px>)> = keys.into_par_iter().map(|k| (k, doc.flatten_tile(k))).collect();
@@ -186,9 +176,6 @@ pub fn flatten(doc: &Document) -> image::RgbaImage {
     img
 }
 
-/// A copy for formats that know nothing of our effects and adjustment layers (PSD, OpenRaster):
-/// effects are drawn into the pixels; each adjustment is applied to the layers below it in its folder
-/// and then dropped. (The flat picture always looks exactly like the canvas; layered files are close.)
 pub fn bake(mut doc: Document) -> Document {
     use std::collections::HashSet;
     let (tx, ty) = (doc.tiles_x(), doc.tiles_y());
@@ -221,7 +208,7 @@ pub fn bake(mut doc: Document) -> Document {
         l.lightfx = None;
         l.rev += 1;
     }
-    // light layers become plain layers with the shading drawn in; depth layers stay as hidden layers
+
     let lights: Vec<usize> = (0..doc.layers.len()).filter(|&i| doc.layers[i].kind == LayerKind::Light).collect();
     for i in lights {
         let keys: Vec<TileKey> = (0..ty).flat_map(|y| (0..tx).map(move |x| (x, y))).collect();
@@ -271,7 +258,6 @@ pub fn bake(mut doc: Document) -> Document {
     doc
 }
 
-/// A small preview (longest side `max`), for project thumbnails.
 pub fn thumbnail(doc: &Document, max: u32) -> image::RgbaImage {
     let full = flatten(doc);
     let k = max as f32 / doc.w.max(doc.h) as f32;
@@ -282,23 +268,20 @@ pub fn thumbnail(doc: &Document, max: u32) -> image::RgbaImage {
     image::imageops::thumbnail(&full, w, h)
 }
 
-/// Picture formats for "Export".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Flat {
     Png,
     Jpeg,
     Webp,
-    /// Targa: uncompressed, with the full alpha (for game engines and video post).
+
     Tga,
 }
 
-/// The app credit written into exported PNGs (as the *software* used — the art stays yours).
 pub const CREDIT: &str = "Made with SeviathStudio — created by Seviath, https://x.com/SnakeSeviath";
 
-/// `credit`: put "Software: SeviathStudio" and the app credit into the PNG's text fields.
 pub fn export_flat(doc: &Document, path: &Path, kind: Flat, jpeg_quality: u8, credit: bool) -> Result<(), String> {
     let mut img = flatten(doc);
-    // wide or special profiles travel with the file (ICC) or are baked into plain sRGB pixels
+
     let profile = doc.meta.rgb_profile.as_str();
     let embed = profile != "srgb" && !doc.meta.export_bake && kind != Flat::Webp && kind != Flat::Tga;
     if profile != "srgb" && !embed {
@@ -311,7 +294,7 @@ pub fn export_flat(doc: &Document, path: &Path, kind: Flat, jpeg_quality: u8, cr
             let mut info = png::Info::with_size(img.width(), img.height());
             info.color_type = png::ColorType::Rgba;
             info.bit_depth = png::BitDepth::Eight;
-            // pixels per metre, so other programs know the print size
+
             let ppm = (doc.meta.dpi as f64 / 0.0254).round() as u32;
             info.pixel_dims = Some(png::PixelDimensions { xppu: ppm, yppu: ppm, unit: png::Unit::Meter });
             if embed {
@@ -330,7 +313,7 @@ pub fn export_flat(doc: &Document, path: &Path, kind: Flat, jpeg_quality: u8, cr
         Flat::Webp => img.write_to(&mut w, image::ImageFormat::WebP).map_err(|e| e.to_string()),
         Flat::Tga => img.write_to(&mut w, image::ImageFormat::Tga).map_err(|e| e.to_string()),
         Flat::Jpeg => {
-            // JPEG has no transparency: put it on the paper color (white when the paper is hidden)
+
             let bg = if doc.paper_visible() { doc.paper } else { Color32::WHITE };
             let rgb = image::RgbImage::from_fn(img.width(), img.height(), |x, y| {
                 let p = img.get_pixel(x, y).0;
@@ -348,7 +331,6 @@ pub fn export_flat(doc: &Document, path: &Path, kind: Flat, jpeg_quality: u8, cr
     }
 }
 
-/// Decode a picture with size limits (also used to start a project from a picture).
 pub fn read_picture(path: &Path) -> Result<image::RgbaImage, String> {
     let mut reader = image::ImageReader::open(path).map_err(|e| e.to_string())?.with_guessed_format().map_err(|e| e.to_string())?;
     let mut limits = image::Limits::default();
@@ -359,7 +341,6 @@ pub fn read_picture(path: &Path) -> Result<image::RgbaImage, String> {
     Ok(reader.decode().map_err(|e| format!("Can't read this picture: {e}"))?.to_rgba8())
 }
 
-/// Decode a picture held in memory, with the same size limits.
 pub fn decode_limited(bytes: Vec<u8>) -> Result<image::RgbaImage, String> {
     let mut r = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     let mut limits = image::Limits::default();
@@ -370,14 +351,13 @@ pub fn decode_limited(bytes: Vec<u8>) -> Result<image::RgbaImage, String> {
     Ok(r.decode().map_err(|e| format!("Can't read this picture: {e}"))?.to_rgba8())
 }
 
-/// A new project made from a picture: the picture becomes Layer 1 on a hidden paper.
 pub fn document_from_picture(img: &image::RgbaImage, name: &str) -> Document {
     let mut doc = Document::new(img.width(), img.height());
     doc.layers[0].name = name.to_owned();
     doc.layers[0].tiles = tiles_from_rgba(img, 0, 0, img.width(), img.height());
     doc.layers[0].rev += 1;
     if img.pixels().any(|p| p.0[3] < 255) {
-        // keep transparent pictures transparent
+
         if let Some(p) = doc.layers.iter_mut().find(|l| l.kind == LayerKind::Paper) {
             p.visible = false;
         }
@@ -391,7 +371,6 @@ pub(crate) mod testdoc {
     use super::*;
     use crate::doc::{Blend, LayerKind};
 
-    /// A small document with a folder, a clipped Multiply layer, a locked layer and a hidden one.
     pub fn sample() -> Document {
         let mut d = Document::new(300, 200);
         d.paper = Color32::from_rgb(250, 245, 230);
@@ -419,7 +398,6 @@ pub(crate) mod testdoc {
         d
     }
 
-    /// Layer structure as plain values, for comparing round trips.
     pub fn shape(d: &Document) -> Vec<(String, LayerKind, bool, bool, bool, u8, Blend, usize)> {
         d.layers
             .iter()
@@ -478,7 +456,7 @@ mod tests {
     #[test]
     fn stray_specks_are_found_and_rubbed_out_and_the_big_piece_stays() {
         let mut d = Document::new(100, 100);
-        // a big square, and two specks: one pixel far away, and two pixels touching across a corner
+
         let img = image::RgbaImage::from_fn(60, 60, |x, y| {
             let big = (10..30).contains(&x) && (10..30).contains(&y);
             let one = x == 50 && y == 50;
@@ -506,11 +484,11 @@ mod tests {
         let dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&png_path).unwrap()));
         let reader = dec.read_info().unwrap();
         let dims = reader.info().pixel_dims.expect("pHYs chunk");
-        assert_eq!((dims.xppu, dims.unit), (11811, png::Unit::Meter)); // 300 dpi
+        assert_eq!((dims.xppu, dims.unit), (11811, png::Unit::Meter));
         let jpg_path = dir.join("a.jpg");
         export_flat(&d, &jpg_path, Flat::Jpeg, 90, false).unwrap();
         let bytes = std::fs::read(&jpg_path).unwrap();
-        // JFIF header: units = 1 (dots per inch), then x and y density 300
+
         let at = bytes.windows(5).position(|w| w == b"JFIF\0").expect("JFIF");
         assert_eq!(&bytes[at + 7..at + 12], &[1, 0x01, 0x2c, 0x01, 0x2c]);
         let psd_bytes = super::psd::write(&d);
@@ -525,7 +503,7 @@ mod tests {
     fn flatten_includes_paper() {
         let d = testdoc::sample();
         let img = flatten(&d);
-        assert_eq!(img.get_pixel(5, 190).0, [250, 245, 230, 255]); // paper only
+        assert_eq!(img.get_pixel(5, 190).0, [250, 245, 230, 255]);
         assert_eq!(img.dimensions(), (300, 200));
     }
 }

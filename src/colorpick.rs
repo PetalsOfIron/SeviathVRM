@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Color picker in the Seviath style: a full-width saturation/brightness square, a hue bar,
-// and old → new swatches. Keeps the hue when the color goes gray so dragging back feels right.
-
 use eframe::egui::{
     self, Color32, CornerRadius, CursorIcon, Mesh, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, ecolor::Hsva, pos2, vec2,
 };
@@ -9,9 +6,8 @@ use eframe::egui::{
 use crate::widgets::HelpExt;
 use crate::theme::*;
 
-/// Returns true when the color changed.
 pub fn picker(ui: &mut Ui, color: &mut Color32, hsv: &mut Hsva) -> bool {
-    // Follow outside changes (swatches, hex field, swap) without losing the hue on grays.
+
     if Color32::from(*hsv) != *color {
         let fresh = Hsva::from(*color);
         hsv.s = fresh.s;
@@ -23,7 +19,6 @@ pub fn picker(ui: &mut Ui, color: &mut Color32, hsv: &mut Hsva) -> bool {
     let before = *color;
     let w = ui.available_width();
 
-    // Saturation × brightness square.
     let (sq, resp) = ui.allocate_exact_size(vec2(w, (w * 0.62).round()), Sense::click_and_drag());
     let resp = resp.on_hover_cursor(CursorIcon::Crosshair);
     if let Some(p) = resp.interact_pointer_pos() {
@@ -40,7 +35,6 @@ pub fn picker(ui: &mut Ui, color: &mut Color32, hsv: &mut Hsva) -> bool {
 
     ui.add_space(4.0);
 
-    // Hue bar.
     let (bar, bresp) = ui.allocate_exact_size(vec2(w, 14.0), Sense::click_and_drag());
     if let Some(p) = bresp.interact_pointer_pos() {
         hsv.h = ((p.x - bar.left()) / bar.width()).clamp(0.0, 0.9999);
@@ -57,7 +51,6 @@ pub fn picker(ui: &mut Ui, color: &mut Color32, hsv: &mut Hsva) -> bool {
     *color != before
 }
 
-/// A rectangle split into a grid of colored quads; `f(u, v)` gives the color at each corner (0..1).
 fn grid_mesh(r: Rect, nx: usize, ny: usize, f: impl Fn(f32, f32) -> Color32) -> Mesh {
     let mut m = Mesh::default();
     for j in 0..=ny {
@@ -78,7 +71,6 @@ fn grid_mesh(r: Rect, nx: usize, ny: usize, f: impl Fn(f32, f32) -> Color32) -> 
     m
 }
 
-/// Old/new swatch pair: shows the color you started with next to the current one.
 pub fn compare(ui: &mut Ui, old: Color32, new: Color32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(44.0, 22.0), Sense::click());
     let p = ui.painter();

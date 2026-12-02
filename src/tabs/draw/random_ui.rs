@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Draw tab: the color randomizer window. Pick what you are coloring and a harmony, lock the
-// swatches you like, reroll the rest, then apply to the selection (or the whole layer).
-
 use crate::widgets::HelpExt;
 use eframe::egui::{self, Align2, Color32, CornerRadius, RichText, Sense, Stroke, StrokeKind, vec2};
 
@@ -41,9 +38,9 @@ pub struct RandState {
     locked: Vec<bool>,
     chosen: usize,
     mode: ApplyMode,
-    /// gradient direction in degrees, 0 = top to bottom
+
     angle: f32,
-    /// speckle patch size in pixels
+
     cell: f32,
     dirty: bool,
 }
@@ -76,7 +73,6 @@ impl RandState {
         self.dirty = false;
     }
 
-    /// A new seed that is not just the next number.
     fn reroll(&mut self) {
         self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223) % 1_000_000;
         self.dirty = true;
@@ -138,7 +134,7 @@ impl DrawState {
                         p.rect_filled(rect, CornerRadius::same(8), Color32::from_rgb(c[0], c[1], c[2]));
                         let on = r.chosen == i;
                         p.rect_stroke(rect, CornerRadius::same(8), Stroke::new(if on { 2.5 } else { 1.0 }, if on { VENOM } else { LINE }), StrokeKind::Inside);
-                        // lock button in the corner
+
                         let lock = egui::Rect::from_min_size(rect.right_top() + vec2(-22.0, 4.0), vec2(18.0, 18.0));
                         let lresp = ui.interact(lock, ui.id().with(("rlock", i)), Sense::click());
                         let lp = ui.painter();
@@ -292,7 +288,7 @@ impl DrawState {
 
 #[cfg(test)]
 impl DrawState {
-    /// Open the window with an intent (index into Intent::ALL) and a seed.
+
     pub fn test_rand_open(&mut self, intent: usize, seed: u32) {
         self.rand.open = true;
         self.rand.intent = Intent::ALL[intent].0;
@@ -304,7 +300,6 @@ impl DrawState {
         self.rand.swatches.clone()
     }
 
-    /// Apply with a mode: 0 flat, 1 gradient, 2 speckle, 3 recolor.
     pub fn test_rand_apply(&mut self, mode: usize) {
         self.rand.mode = ApplyMode::ALL[mode].0;
         self.randomizer_apply();

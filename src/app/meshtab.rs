@@ -1,10 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The 3D tab. Four pages. From a text: a text makes pictures (one object or one standing character) and the picked picture becomes a textured 3D mesh.
-// From a picture or drawing: your own picture, or the drawing of the Draw tab, becomes the mesh the same way. Rig by hand: bones are drawn in the mesh and
-// the weights (which bone moves which part, and how much) are painted, with the tools of a 3D program. Animations: 22 ready motions and a maker for the
-// hand-rigged mesh, saved in the game file (.glb). The AI only makes pictures from a text and 3D meshes from a picture (`aigen.rs`, `ai.rs`,
-// `tools/ai/`); on this computer, one job at a time. Everything else is done by hand.
-
 use crate::widgets::HelpExt;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -32,7 +26,6 @@ pub enum Page {
     Animations,
 }
 
-/// What the mesh is of: a thing (a prop, a weapon, a plant, a building) or a standing character.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Kind {
     #[default]
@@ -45,7 +38,6 @@ struct Pic {
     tex: Option<TextureHandle>,
 }
 
-/// Models and style files of your own (any picture model that is free to use for what you make).
 pub struct Own {
     pub checkpoint: String,
     pub lora: String,
@@ -78,23 +70,23 @@ pub struct MeshUi {
     mesh_job: Option<MeshJob>,
     pub glb: Option<Vec<u8>>,
     pub mesh: Option<AssetMesh>,
-    /// How the mesh is turned (yaw, pitch) and whether the triangles show.
+
     pub view: (f32, f32),
     pub wire: bool,
-    /// Colours, the directions of the surface, or depth.
+
     pub view_mode: View,
     view_tex: Option<((i32, i32, bool, u64, View), TextureHandle)>,
-    /// Counts the meshes that were made (a new one starts a new rig).
+
     pub made: u64,
     pub message: Option<String>,
-    /// Pictures, then the mesh, one after the other without a click in between.
+
     auto: bool,
-    /// What is installed (the base AI files, the picture AI, CharacterGen), and when it was looked at (the folders are not read every frame).
+
     ready: Option<(f64, [bool; 3])>,
-    /// A character's height in metres, and the AI that makes its shape.
+
     pub char_height: f32,
     pub shape_model: ShapeModel,
-    /// The command that starts Python with the AI packages.
+
     pub python: String,
 }
 
@@ -133,7 +125,7 @@ impl Default for MeshUi {
 }
 
 impl MeshUi {
-    /// The name of the files that are saved: from the words, or what kind of thing it is.
+
     pub fn file_name(&self) -> String {
         match self.kind {
             Kind::Prop => asset_file_name(&self.asset),
@@ -144,12 +136,10 @@ impl MeshUi {
         }
     }
 
-    /// The picked picture.
     fn picked_picture(&self) -> Option<RgbaImage> {
         self.picked.and_then(|i| self.pics.get(i)).map(|p| p.img.clone())
     }
 
-    /// A mesh arrived (made, or opened from a file): it is what the pages show, and the rig starts again for it.
     pub fn set_mesh(&mut self, mesh: AssetMesh, glb: Vec<u8>) {
         self.hand.start_for(&mesh);
         self.mesh = Some(mesh);
@@ -219,7 +209,7 @@ impl SeviathApp {
             }
         });
         if matches!(self.m3.page, Page::FromText | Page::FromImage) {
-            // what is installed, and the way to get the rest with one button
+
             let now = ui.input(|i| i.time);
             if self.m3.ready.is_none_or(|(t, _)| now - t > 3.0) {
                 let st = crate::aisetup::status();
@@ -247,7 +237,6 @@ impl SeviathApp {
         }
     }
 
-    /// What is being made now, in words (None when nothing runs).
     pub(super) fn mesh_busy(&self) -> Option<String> {
         if self.m3.pic_job.is_some() {
             Some("Making pictures... the first time the AI models are downloaded (about 10 GB), after that it takes a minute or two.".into())
@@ -261,9 +250,6 @@ impl SeviathApp {
         }
     }
 
-    // ------------------------------------------------------------------ jobs
-
-    /// Takes the answers of the AI jobs, whichever tab is open (so a job that was started is not left waiting when you look at another tab).
     pub(super) fn mesh_poll(&mut self, ctx: &egui::Context) {
         self.bases_poll(ctx);
         let pics = self.m3.pic_job.as_ref().map(|rx| rx.try_recv());
@@ -338,7 +324,6 @@ impl SeviathApp {
         self.m3.message = None;
     }
 
-    /// The picked picture becomes the mesh (a thing with TripoSR, a character with CharacterGen or TripoSR), in the background.
     fn mesh_make_model(&mut self) {
         let Some(img) = self.m3.picked_picture() else {
             self.m3.message = Some("Pick a picture first.".into());
@@ -359,8 +344,6 @@ impl SeviathApp {
         self.m3.mesh_job = Some(rx);
         self.m3.message = None;
     }
-
-    // ------------------------------------------------------------------ the middle
 
     fn mesh_pictures_ui(&mut self, ui: &mut Ui) {
         section_title(ui, if self.m3.page == Page::FromText { "Pictures" } else { "Your picture" });
@@ -454,14 +437,11 @@ impl SeviathApp {
         );
     }
 
-    // ------------------------------------------------------------------ the left side
-
     fn mesh_text(ui: &mut Ui, label: &str, hint: &str, text: &mut String, rows: usize) {
         ui.label(RichText::new(label).size(12.0).color(TEXT_DIM));
         ui.add(egui::TextEdit::multiline(text).desired_rows(rows).desired_width(f32::INFINITY).hint_text(hint));
     }
 
-    /// A thing, or a character.
     fn mesh_kind_row(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             for (k, label, tip) in [(Kind::Prop, "A thing", "A prop, a weapon, a plant, a building: a textured mesh for a game engine"), (Kind::Character, "A character", "One standing character, in the standard A-pose, to rig by hand")] {
@@ -575,7 +555,6 @@ impl SeviathApp {
         self.mesh_settings_ui(ui);
     }
 
-    /// The size and the quality of the mesh.
     fn mesh_settings_ui(&mut self, ui: &mut Ui) {
         section_title(ui, "3D mesh");
         match self.m3.kind {
@@ -637,7 +616,6 @@ impl SeviathApp {
         }
     }
 
-    /// Your own picture model and style file, and the text the AI is given.
     fn mesh_own_and_prompt(&mut self, ui: &mut Ui, prompt: &str, negative: &str) {
         egui::CollapsingHeader::new(RichText::new("The text the AI gets").size(12.5).strong()).id_salt("mesh_prompt").default_open(false).show(ui, |ui| {
             ui.label(RichText::new(prompt).size(11.0).color(TEXT_DIM));
@@ -661,8 +639,6 @@ impl SeviathApp {
             ui.label(RichText::new("The pose of a character is held exactly (a pose model) only with Stable Diffusion XL.").size(11.0).color(TEXT_DIM));
         });
     }
-
-    // ------------------------------------------------------------------ the right side
 
     fn mesh_make_and_save(&mut self, ui: &mut Ui) {
         let busy = self.mesh_busy().is_some();
@@ -783,7 +759,6 @@ impl SeviathApp {
     }
 }
 
-/// The character made by CharacterGen from a picture: its mesh, standing on the floor at the height asked for, as a .glb.
 fn character_glb(python: &str, picture: &RgbaImage, height_m: f32) -> Result<Vec<u8>, String> {
     let bytes = crate::ai::make_shape(python, picture, ShapeModel::CharacterGen)?;
     let mut mesh = AssetMesh::from_glb(&bytes)?;
@@ -796,7 +771,6 @@ fn nonempty(s: &str) -> Option<String> {
     (!t.is_empty()).then(|| t.to_owned())
 }
 
-/// The sliders every picture page has: how many, how detailed, how closely it follows the words, and the seed.
 fn mesh_knobs(ui: &mut Ui, count: &mut usize, steps: &mut u32, guidance: &mut f32, seed: &mut Option<u32>) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("How many").size(12.0).color(TEXT_DIM));
@@ -819,19 +793,16 @@ fn mesh_knobs(ui: &mut Ui, count: &mut usize, steps: &mut u32, guidance: &mut f3
     });
 }
 
-/// A file name from what the asset is.
 pub fn asset_file_name(a: &AssetLook) -> String {
     let base = if a.what.trim().is_empty() { a.kind().label.to_lowercase() } else { a.what.trim().to_lowercase() };
     let words: Vec<String> = base.split_whitespace().take(3).map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>()).filter(|w| !w.is_empty()).collect();
     if words.is_empty() { "asset".into() } else { words.join("_") }
 }
 
-/// The mesh as a Wavefront .obj text (points, texture coordinates, triangles) that uses `<name>.mtl`.
 pub fn obj_text(m: &AssetMesh, name: &str) -> String {
     obj_text_polys(m, name, None)
 }
 
-/// The same, with quads where triangles were paired (the quads, and the triangles that were left).
 pub fn obj_text_polys(m: &AssetMesh, name: &str, quads: Option<(Vec<[u32; 4]>, Vec<[u32; 3]>)>) -> String {
     let mut s = format!("mtllib {name}.mtl\nusemtl {name}\n");
     for v in &m.verts {

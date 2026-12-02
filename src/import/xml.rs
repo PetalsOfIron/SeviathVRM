@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A small XML tree for model files: every element with its attributes, text and children, and the "xs.id" / "xs.ref"
-// links the Cubism files use to point at an element defined somewhere else.
-
 use std::collections::HashMap;
 
 use quick_xml::events::Event;
@@ -20,7 +17,7 @@ pub struct Node {
 
 pub struct Dom {
     pub nodes: Vec<Node>,
-    /// xs.id value to element.
+
     pub ids: HashMap<String, NodeId>,
 }
 
@@ -112,7 +109,6 @@ impl Dom {
         self.attr(n, key).and_then(|v| v.parse().ok())
     }
 
-    /// Follow an xs.ref link (an element that is not a link is itself).
     pub fn resolve(&self, n: NodeId) -> NodeId {
         match self.attr(n, "xs.ref") {
             Some(r) => self.ids.get(r).copied().unwrap_or(n),
@@ -120,12 +116,10 @@ impl Dom {
         }
     }
 
-    /// The link key of a guid element: its own id, or the one it points to.
     pub fn key(&self, n: NodeId) -> Option<&str> {
         self.attr(n, "xs.ref").or_else(|| self.attr(n, "xs.id"))
     }
 
-    /// The child with this xs.n name (links followed when asked).
     pub fn child(&self, n: NodeId, name: &str) -> Option<NodeId> {
         self.nodes[n].kids.iter().copied().find(|k| self.attr(*k, "xs.n") == Some(name))
     }
@@ -142,7 +136,6 @@ impl Dom {
         self.nodes[n].text.trim()
     }
 
-    /// The text of the child with this name.
     pub fn child_text(&self, n: NodeId, name: &str) -> Option<&str> {
         self.child(n, name).map(|c| self.text(self.resolve(c)))
     }
@@ -155,12 +148,10 @@ impl Dom {
         self.child_text(n, name).and_then(|t| t.parse().ok())
     }
 
-    /// The numbers of a float-array or int-array element (links followed).
     pub fn numbers(&self, n: NodeId) -> Vec<f32> {
         self.text(self.resolve(n)).split_ascii_whitespace().filter_map(|t| t.parse().ok()).collect()
     }
 
-    /// Every element below `n` (and `n` itself) with this tag, outermost first.
     pub fn find_all(&self, n: NodeId, tag: &str, out: &mut Vec<NodeId>) {
         if self.nodes[n].tag == tag {
             out.push(n);

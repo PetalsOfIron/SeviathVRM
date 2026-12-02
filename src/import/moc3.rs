@@ -1,27 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Reads the binary `.moc3` of a Live2D model (the file VTube Studio and games load) and opens it like a `.cmo3`: the file is read
-// into flat arrays, written out as the same kind of XML tree a `.cmo3` has, and the `.cmo3` importer does the rest (meshes cut out of
-// the textures, deformers as changers, sliders with their shapes).
-//
-// The layout (little endian, versions 1 to 5, checked on real models): `MOC3`, the version, a flag for big endian; at 0x40 a table of
-// 160 section offsets. Section 0 is a table of counts, section 1 the canvas, and then one flat array per field of every kind of
-// object (parts, deformers, warp and rotation deformers, art meshes, sliders and their shapes), each starting on a 64 byte border.
-// Positions of a shape are in the space of its parent: canvas units around the origin at the top (a unit is `pixels per unit` pixels),
-// 0 to 1 inside a warp, pixels inside a rotation. Like the `.cmo3` tree they run downward.
-//
-// Not read: the colour blending of versions 4 and 5 (multiply and screen colours, blend modes), the glue, the draw order groups
-// and the masks (clipping is not supported by the importer either).
-
 use super::cmo3::{Imported, import_dom};
 use super::xml::Dom;
 
 const MAX_COUNT: u32 = 8_000_000;
 
-/// The numbers of one model, as they are in the file.
 #[derive(Default, Debug)]
 pub struct Moc3 {
     pub version: u8,
-    /// Pixels per unit, origin and size of the canvas.
+
     pub ppu: f32,
     pub origin: [f32; 2],
     pub size: [f32; 2],
@@ -31,9 +17,9 @@ pub struct Moc3 {
     pub def_ids: Vec<String>,
     pub def_kfbind: Vec<i32>,
     pub def_parent: Vec<i32>,
-    /// 0 warp, 1 rotation.
+
     pub def_type: Vec<i32>,
-    /// The number in the list of warps or of rotations.
+
     pub def_spec: Vec<i32>,
     pub warp_kfbind: Vec<i32>,
     pub warp_kfbegin: Vec<i32>,
@@ -73,10 +59,10 @@ pub struct Moc3 {
     pub mesh_kf_order: Vec<f32>,
     pub mesh_kf_pos: Vec<i32>,
     pub positions: Vec<f32>,
-    /// Keyform binding: where its list of slider bindings starts and how long it is.
+
     pub kb_begin: Vec<i32>,
     pub kb_count: Vec<i32>,
-    /// The slider bindings a keyform binding lists, and for each slider binding where its keys start and how many there are.
+
     pub binding_list: Vec<i32>,
     pub pb_key_begin: Vec<i32>,
     pub pb_key_count: Vec<i32>,
@@ -207,7 +193,6 @@ pub fn parse(d: &[u8]) -> Result<Moc3, String> {
     Ok(m)
 }
 
-/// Where the shapes of an object are measured from.
 #[derive(Clone, Copy, PartialEq)]
 enum Parent {
     Root,
@@ -215,7 +200,6 @@ enum Parent {
     Rot,
 }
 
-/// One slider of a keyform grid and its key points.
 struct Axis {
     param: usize,
     keys: Vec<f32>,
@@ -278,7 +262,6 @@ impl Moc3 {
         v.get(i).copied().unwrap_or(0)
     }
 
-    /// The sliders and key points a keyform binding is made of.
     fn axes_of(&self, kb: i32) -> Option<Vec<Axis>> {
         let kb = usize::try_from(kb).ok()?;
         let (begin, count) = (Self::get(&self.kb_begin, kb), Self::get(&self.kb_count, kb));
@@ -296,8 +279,6 @@ impl Moc3 {
         Some(out)
     }
 
-    /// Is the space a deformer's shapes are measured in made of canvas units (the chain of its parents has no rotation, which would
-    /// bring in pixels)? Then a rotation inside it has a size that turns its pixels into those units.
     fn in_units(&self, mut def: i32) -> bool {
         for _ in 0..self.def_ids.len() + 1 {
             let Some(d) = usize::try_from(def).ok().filter(|d| *d < self.def_ids.len()) else { return true };
@@ -317,7 +298,6 @@ impl Moc3 {
         }
     }
 
-    /// A pair of the file's numbers as the `.cmo3` tree has it (mirrored upward to downward).
     fn pt(&self, parent: Parent, x: f32, y: f32) -> [f32; 2] {
         match parent {
             Parent::Root => [self.origin[0] + x * self.ppu, self.origin[1] + y * self.ppu],
@@ -330,8 +310,6 @@ impl Moc3 {
         Some(src.chunks_exact(2).flat_map(|p| self.pt(parent, p[0], p[1])).collect())
     }
 
-    /// The keyform grid of an object, written the way a `.cmo3` does. Returns how many keyforms there are, or None when the numbers do
-    /// not agree. `form` writes the keyform number `k` (with its guid already placed by this function through `guid_slot`).
     fn grid(&self, w: &mut Writer, axes: &[Axis], count: usize, param_guid: &[String], form_ids: &[String]) -> Option<()> {
         let total: usize = axes.iter().map(|a| a.keys.len().max(1)).product();
         if total != count || form_ids.len() != count {
@@ -380,7 +358,6 @@ impl Moc3 {
         Some(())
     }
 
-    /// The model as the XML tree of a `.cmo3`. Returns it with a note for everything that was left out.
     pub fn to_xml(&self, name: &str, textures: usize) -> (String, Vec<String>) {
         let mut notes = Vec::new();
         let mut w = Writer { s: String::new(), ids: 0 };
@@ -390,7 +367,7 @@ impl Moc3 {
         w.leaf("i", "pixelWidth", &(self.size[0].round() as i64).to_string());
         w.leaf("i", "pixelHeight", &(self.size[1].round() as i64).to_string());
         w.close("CanvasInfo");
-        // textures: the numbers of the UV map are in the picture upward, the tree wants them downward
+
         for t in 0..textures {
             w.open("CTextureInput", &[("xs.id", &format!("#tex{t}"))]);
             w.open("CImageResource", &[("xs.n", "srcImageResource")]);
@@ -399,7 +376,7 @@ impl Moc3 {
             w.empty("CAffine", &[("xs.n", "transformImageResource01toLogical01"), ("m00", "1"), ("m01", "0"), ("m02", "0"), ("m10", "0"), ("m11", "1"), ("m12", "0")]);
             w.close("CTextureInput");
         }
-        // sliders
+
         let mut param_guid = Vec::new();
         for (i, id) in self.param_ids.iter().enumerate() {
             let g = format!("#gparam{i}");
@@ -414,7 +391,7 @@ impl Moc3 {
             w.close("CParameterSource");
             param_guid.push(g);
         }
-        // deformers
+
         let guid_of_def = |i: usize| format!("#gdef{i}");
         for (di, dname) in self.def_ids.iter().enumerate() {
             let (ty, spec) = (Self::get(&self.def_type, di), Self::get(&self.def_spec, di).max(0) as usize);
@@ -496,7 +473,7 @@ impl Moc3 {
             w.s.push_str(&forms.s);
             w.close(tag);
         }
-        // parts
+
         for (pi, pname) in self.part_ids.iter().enumerate() {
             w.open("CPartSource", &[("xs.id", &format!("#part{pi}"))]);
             w.empty("guid", &[("xs.n", "guid"), ("xs.id", &format!("#gpart{pi}"))]);
@@ -522,7 +499,7 @@ impl Moc3 {
             w.close("list");
             w.close("CPartSource");
         }
-        // art meshes
+
         let mut masked = 0usize;
         for (mi, mname) in self.mesh_ids.iter().enumerate() {
             let parent_def = Self::get(&self.mesh_parent, mi);
@@ -607,7 +584,6 @@ impl Moc3 {
     }
 }
 
-/// Open a `.moc3` with its texture pictures (the bytes of the files, in the order of the model's list).
 pub fn import_bytes(data: &[u8], textures: Vec<Vec<u8>>, name: &str) -> Result<Imported, String> {
     let moc = parse(data)?;
     let (xml, notes) = moc.to_xml(name, textures.len());
@@ -618,8 +594,6 @@ pub fn import_bytes(data: &[u8], textures: Vec<Vec<u8>>, name: &str) -> Result<I
     Ok(imported)
 }
 
-/// Open a `.moc3` from a folder as VTube Studio and games keep them: the `.model3.json` next to it (or the one given instead) names the
-/// textures; its physics, expressions, motions and VTube Studio settings go onto the rig as well.
 pub fn import_file(path: &std::path::Path) -> Result<Imported, String> {
     use super::runtime;
     let dir = path.parent().unwrap_or(std::path::Path::new("."));
@@ -671,10 +645,8 @@ mod tests {
     use super::*;
     use crate::rig::Values;
 
-    /// A `.moc3` written by hand: one slider (Angle, -30 to 30), a rotation at the middle of the canvas that follows it, and a square
-    /// mesh inside the rotation.
     pub(crate) fn tiny_moc3() -> Vec<u8> {
-        // (section, count, item size) of everything the reader takes
+
         let (parts, defs, warps, rots, meshes, params, pkf, wkf, rkf, mkf, npos, npbi, nkb, npb, nkeys, nuv, nidx) = (1usize, 1, 0, 1, 1, 1, 1, 0, 3, 1, 8, 1, 2, 1, 3, 8, 6);
         let mut spec: Vec<(usize, usize, usize)> = vec![(2, parts, 8), (3, parts, 64)];
         spec.extend((4..=9).map(|s| (s, parts, 4)));
@@ -713,10 +685,10 @@ mod tests {
         sections.insert(16, i(&[-1]));
         sections.insert(17, i(&[1]));
         sections.insert(18, i(&[0]));
-        // the rotation: the first keyform binding, three keyforms from 0
+
         sections.insert(27, i(&[3]));
         sections.insert(33, id("Square"));
-        sections.insert(34, i(&[1])); // the mesh's keyform binding: the second, which has no slider
+        sections.insert(34, i(&[1]));
         sections.insert(36, i(&[1]));
         sections.insert(37, i(&[1]));
         sections.insert(40, i(&[0]));
@@ -742,7 +714,7 @@ mod tests {
         sections.insert(77, f(&[-30.0, 0.0, 30.0]));
         sections.insert(78, f(&[0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0]));
         sections.insert(79, [0u16, 1, 2, 0, 2, 3].iter().flat_map(|x| x.to_le_bytes()).collect());
-        // lay it out: header, the table of offsets, then every section on a 64 byte border
+
         let mut out = vec![0u8; 0x40 + 160 * 4];
         out[..4].copy_from_slice(b"MOC3");
         out[4] = 3;
@@ -775,13 +747,13 @@ mod tests {
         assert_eq!((imp.report.params, imp.report.rotations, imp.report.meshes), (1, 1, 1), "{:?}", imp.report.notes);
         let rig = &*imp.doc.rig;
         assert_eq!(rig.params[0].cid, "ParamAngle");
-        // the rotation sits at the origin of the canvas and turns with the slider
+
         let rot = rig.changers.iter().find(|c| c.name == "Rotation").unwrap();
         assert!(matches!(rot.kind, crate::rig::Kind::Rotation { pivot } if pivot == [200.0, 200.0]));
         let mut v = Values::default();
         v.set(rig.params[0].id, 30.0);
         assert_eq!(rig.pose(&v).rot[&rot.id], 30.0);
-        // the mesh is the square around the pivot, as the units of the rotation say (0.01 of a unit of 100 pixels is one pixel)
+
         let mesh = &rig.meshes[0];
         assert_eq!(mesh.verts[0], [150.0, 150.0]);
         assert_eq!(mesh.verts[2], [250.0, 250.0]);
@@ -795,7 +767,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("a.2048")).unwrap();
         std::fs::write(dir.join("a.moc3"), tiny_moc3()).unwrap();
         std::fs::write(dir.join("a.2048").join("texture_00.png"), crate::import::tests::texture_png()).unwrap();
-        // no .model3.json: the textures cannot be found
+
         assert!(import_file(&dir.join("a.moc3")).err().unwrap().contains("textures"));
         std::fs::write(dir.join("a.model3.json"), "{\"Version\":3,\"FileReferences\":{\"Moc\":\"a.moc3\",\"Textures\":[\"a.2048/texture_00.png\"]}}").unwrap();
         for p in ["a.moc3", "a.model3.json"] {
@@ -814,7 +786,7 @@ mod tests {
         let mut data = tiny_moc3();
         data[4] = 9;
         assert!(parse(&data).unwrap_err().contains("version 9"));
-        // cut short: a section past the end
+
         let data = tiny_moc3();
         assert!(parse(&data[..data.len() / 2]).is_err());
     }
